@@ -108,9 +108,9 @@ export function computeGlobalMarketValue(
   const basePeak = 25_000 * Math.pow(10, (overall - 51) / 10.6);
   const ageMult = getAgeValueMultiplier(age);
   const posMult = getPositionValueMultiplier(position);
-  // Young wonderkids with high potential command a transfer premium
+  // Young wonderkids with high potential command a realistic transfer premium
   const potGap = Math.max(0, potential - overall);
-  const potMult = age <= 23 ? 1 + Math.min(0.45, potGap * 0.03) : 1;
+  const potMult = age <= 23 ? 1 + Math.min(0.18, potGap * 0.018) : 1;
   // Performance momentum from recent season
   let formMult = 1.0;
   if (avgRating >= 7.4) formMult += 0.16;
@@ -326,6 +326,8 @@ export interface PlayerClubHistoryEntry {
   goals: number;
   assists: number;
   avgRating: number;
+  marketValueEur?: number;
+  wageEur?: number;
 }
 
 export function getSponsorSlotLabel(slot: SponsorSlotType): string {

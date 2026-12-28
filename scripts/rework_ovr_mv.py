@@ -63,13 +63,13 @@ LEAGUE_MV_FALLBACK: dict[str, tuple[int, int, int, int]] = {
     "chn-liga-2": (60_000, 240_000, 150_000, 500_000),
     "hkg-liga-1": (50_000, 200_000, 100_000, 380_000),
     "hkg-liga-2": (25_000, 80_000, 40_000, 140_000),
-    # West Asia (Locals realistic & below J1; Foreign stars high!)
-    "sau-liga-1": (150_000, 750_000, 2_500_000, 14_000_000),
-    "sau-liga-2": (75_000, 280_000, 350_000, 1_400_000),
-    "uae-liga-1": (140_000, 650_000, 1_200_000, 5_500_000),
-    "uae-liga-2": (60_000, 220_000, 200_000, 750_000),
-    "qat-liga-1": (130_000, 600_000, 1_200_000, 5_000_000),
-    "qat-liga-2": (55_000, 200_000, 180_000, 650_000),
+    # West Asia (Locals realistic & below J1; Foreign stars scaled by club tier!)
+    "sau-liga-1": (120_000, 650_000, 450_000, 2_800_000),
+    "sau-liga-2": (60_000, 240_000, 200_000, 850_000),
+    "uae-liga-1": (120_000, 550_000, 500_000, 3_000_000),
+    "uae-liga-2": (55_000, 200_000, 150_000, 550_000),
+    "qat-liga-1": (110_000, 500_000, 500_000, 3_000_000),
+    "qat-liga-2": (50_000, 180_000, 140_000, 500_000),
     "irn-liga-1": (150_000, 750_000, 350_000, 1_400_000),
     "irn-liga-2": (55_000, 200_000, 120_000, 400_000),
     # South Asia
@@ -120,6 +120,18 @@ LEAGUE_MV_FALLBACK: dict[str, tuple[int, int, int, int]] = {
     "tls-liga-1": (25_000, 90_000, 50_000, 150_000),
     "gum-liga-1": (25_000, 75_000, 40_000, 120_000),
     "nmi-liga-1": (25_000, 70_000, 35_000, 100_000),
+}
+
+
+SAUDI_ELITE_CLUBS = {"al-hilal", "al-nassr", "al-ittihad", "al-ahli-sa", "al-qadsiah"}
+
+NAT_ALIAS_TO_CANONICAL: dict[str, str] = {
+    "KSA": "SAU", "SIN": "SGP", "INA": "IDN", "IRA": "IRN", "IRI": "IRN",
+    "BAH": "BHR", "MAL": "MAS", "JAP": "JPN", "ROK": "KOR", "PAL": "PLE",
+    "LIB": "LBN", "KWT": "KUW", "SER": "SRB", "NGR": "NGA", "SPA": "ESP",
+    "NET": "NED", "MOR": "MAR", "DRC": "COD", "SLO": "SVN", "EQU": "EQG",
+    "THE": "GAM", "TGO": "TOG", "SOU": "RSA", "ROM": "ROU", "LIT": "LTU",
+    "KVX": "KOS", "GIN": "GUI", "GDL": "GLP",
 }
 
 
@@ -362,12 +374,16 @@ def rework_dataset(data: dict[str, Any], tm_lookup: dict[str, list[dict[str, Any
     matched_age = 0
 
     for p in data["players"]:
+        # Normalize Wikipedia/IOC nationality aliases (KSA -> SAU, SIN -> SGP, SER -> SRB, etc.)
+        raw_nat = (p.get("nationality") or "").strip().upper()
+        p["nationality"] = NAT_ALIAS_TO_CANONICAL.get(raw_nat, raw_nat)
+
         cid = p.get("clubId")
         club = club_by_id.get(cid) if cid else None
         league_id = club["leagueId"] if club else "idn-liga-1"
         prefix = league_id.split("-")[0]
         local_fifa = LEAGUE_LOCAL_FIFA.get(prefix, "IDN")
-        is_foreign = p["nationality"].upper() != local_fifa
+        is_foreign = p["nationality"] != local_fifa
 
         club_norm = norm_text(club["name"]) if club else ""
         club_tokens = {t for t in club_norm.split() if len(t) >= 4}
@@ -400,6 +416,9 @@ def rework_dataset(data: dict[str, Any], tm_lookup: dict[str, list[dict[str, Any
                 league_id, (50_000, 250_000, 150_000, 500_000)
             )
             lo, hi = (f_min, f_max) if is_foreign else (l_min, l_max)
+            # Only Saudi Big 5 clubs have €2M-€12M foreign fallback stars; mid/lower Saudi clubs stay realistic
+            if is_foreign and cid in SAUDI_ELITE_CLUBS:
+                lo, hi = (1_800_000, 11_000_000)
             # Slight boost based on club reputation within its league
             rep = club["reputation"] if club else 65
             rep_factor = max(0.75, min(1.30, rep / 76.0))

@@ -7,7 +7,6 @@ import {
   Calendar,
   LayoutDashboard,
   Moon,
-  PlayCircle,
   Settings,
   Sun,
   Trophy,
@@ -34,15 +33,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const t = getT(language);
   const userClub = clubs.find((c) => c.id === userClubId);
 
-  const navItems: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
-    { id: 'squad', label: t.nav.squad, icon: Users },
-    { id: 'calendar', label: t.nav.calendar, icon: Calendar },
-    { id: 'transfers', label: t.nav.transfers, icon: ArrowLeftRight },
-    { id: 'club', label: t.nav.club, icon: Building2 },
-    { id: 'competitions', label: t.nav.competitions, icon: Trophy },
-    { id: 'matchday', label: t.nav.matchday, icon: PlayCircle },
-    { id: 'settings', label: t.nav.settings, icon: Settings },
+  // Compact 5-item primary navigation (clean on desktop & single-row 5-col on mobile)
+  const primaryNav: { id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'dashboard', label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },
+    { id: 'squad', label: 'Skuad', shortLabel: 'Skuad', icon: Users },
+    { id: 'transfers', label: t.nav.transfers, shortLabel: 'Transfer', icon: ArrowLeftRight },
+    { id: 'club', label: t.nav.club, shortLabel: 'Klub', icon: Building2 },
+    { id: 'competitions', label: t.nav.competitions, shortLabel: 'Kompetisi', icon: Trophy },
   ];
 
   return (
@@ -52,9 +49,12 @@ export function AppShell({ children }: { children: ReactNode }) {
         {userClub && (
           <div className="h-1 w-full" style={{ backgroundColor: userClub.primaryColor }} />
         )}
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
           {/* Club Identity */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            onClick={() => setActiveTab('dashboard')}
+            className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+          >
             {userClub && <ClubBadge club={userClub} size="sm" />}
             <div className="min-w-0">
               <div className="font-bold text-sm leading-tight truncate">
@@ -64,34 +64,33 @@ export function AppShell({ children }: { children: ReactNode }) {
                 {season} • {t.common.matchday} {currentMatchday}
               </div>
             </div>
-          </div>
+          </button>
 
-          {/* Desktop Navigation */}
+          {/* Desktop Primary Navigation (5 clean text tabs) */}
           <nav className="hidden md:flex items-center gap-1 h-full">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
+            {primaryNav.map((item) => {
+              const active =
+                activeTab === item.id || (item.id === 'dashboard' && activeTab === 'matchday');
               return (
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`h-full px-3.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+                  className={`h-full px-4 text-xs font-semibold flex items-center border-b-2 transition-colors cursor-pointer ${
                     active
                       ? 'border-zinc-950 dark:border-emerald-400 text-zinc-950 dark:text-white'
                       : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
                   {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Right Status: Budget + Theme */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Right Status: Budget + Compact Utilities (Calendar, Settings, Theme) */}
+          <div className="flex items-center gap-1.5 shrink-0">
             {userClub && (
-              <div className="hidden sm:flex flex-col items-end pr-2 border-r border-zinc-200 dark:border-zinc-800">
+              <div className="hidden sm:flex flex-col items-end pr-2 mr-0.5 border-r border-zinc-200 dark:border-zinc-800">
                 <span className="text-[10px] font-mono uppercase text-zinc-400 leading-none">
                   {t.common.budget}
                 </span>
@@ -105,9 +104,34 @@ export function AppShell({ children }: { children: ReactNode }) {
               </div>
             )}
             <button
+              onClick={() => setActiveTab('calendar')}
+              title={t.nav.calendar}
+              aria-label={t.nav.calendar}
+              className={`p-2 border transition-colors cursor-pointer ${
+                activeTab === 'calendar'
+                  ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
+                  : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setActiveTab('settings')}
+              title={t.nav.settings}
+              aria-label={t.nav.settings}
+              className={`p-2 border transition-colors cursor-pointer ${
+                activeTab === 'settings'
+                  ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
+                  : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+            <button
               onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-              className="p-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              title="Ubah Tema"
               aria-label="Toggle theme"
+              className="p-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               {theme === 'light' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
             </button>
@@ -118,11 +142,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-6">{children}</main>
 
-      {/* Mobile Bottom Nav */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#111418] border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-4 sm:grid-cols-8">
-        {navItems.map((item) => {
+      {/* Mobile Bottom Nav (Clean 1-row 5-column bar) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white dark:bg-[#111418] border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-5">
+        {primaryNav.map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active =
+            activeTab === item.id || (item.id === 'dashboard' && activeTab === 'matchday');
           return (
             <button
               key={item.id}
@@ -134,7 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }`}
             >
               <Icon className="w-4 h-4" />
-              <span className="truncate max-w-full px-1">{item.label}</span>
+              <span className="truncate max-w-full px-1">{item.shortLabel}</span>
             </button>
           );
         })}

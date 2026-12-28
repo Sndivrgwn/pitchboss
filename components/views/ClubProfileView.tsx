@@ -1,0 +1,570 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { ClubBadge } from '@/components/ClubBadge';
+import { CountryFlag } from '@/components/CountryFlag';
+import { computeStandings } from '@/lib/competition/competitionEngine';
+import { getCountryByLeagueId } from '@/lib/constants/countries';
+import { FORMATIONS } from '@/lib/constants/formations';
+import { useGameStore } from '@/lib/store/useGameStore';
+import { POSITIONS } from '@/lib/types/game';
+import { convertFromEur, formatMoney } from '@/lib/utils/currency';
+import { getEffectiveSlotRating, POSITION_ZONE } from '@/lib/utils/positions';
+
+export function ClubProfileView() {
+  const {
+    currency,
+    season,
+    leagues,
+    clubs,
+    players,
+    fixtures,
+    inspectedClubId,
+    goBack,
+    openPlayerProfile,
+    openClubProfile,
+  } = useGameStore();
+
+  const [tab, setTab] = useState<'overview' | 'xi' | 'squad' | 'matches'>('overview');
+  const [xiMode, setXiMode] = useState<'formation' | 'list'>('formation');
+  const [squadSortBy, setSquadSortBy] = useState<
+    'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+  >('overall');
+  const [squadSortDir, setSquadSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSquadSort = (
+    field: 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+  ) => {
+    if (squadSortBy === field) {
+      setSquadSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSquadSortBy(field);
+      setSquadSortDir(
+        field === 'name' || field === 'position' || field === 'age' ? 'asc' : 'desc'
+      );
+    }
+  };
+
+  const club = clubs.find((c) => c.id === inspectedClubId);
+  const league = leagues.find((l) => l.id === club?.leagueId);
+  const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
+
+  const squad = useMemo(() => {
+    if (!club) return [];
+    const dir = squadSortDir === 'asc' ? 1 : -1;
+    return players
+      .filter((p) => p.clubId === club.id)
+      .sort((a, b) => {
+        if (squadSortBy === 'name') return a.name.localeCompare(b.name) * dir;
+        if (squadSortBy === 'position') {
+          return (POSITIONS.indexOf(a.position) - POSITIONS.indexOf(b.position)) * dir;
+        }
+        if (squadSortBy === 'age') return (a.age - b.age) * dir || b.overall - a.overall;
+        if (squadSortBy === 'marketValue') return (a.marketValue - b.marketValue) * dir;
+        if (squadSortBy === 'wage') return (a.wage - b.wage) * dir;
+        return (a.overall - b.overall) * dir || b.potential - a.potential;
+      });
+  }, [club, players, squadSortBy, squadSortDir]);
+
+  const playersById = useMemo(() => new Map(squad.map((p) => [p.id, p])), [squad]);
+
+  const standingInfo = useMemo(() => {
+    if (!club || !league) return { rank: 0, row: undefined };
+    const lgFixtures = fixtures.filter((f) => f.leagueId === league.id);
+    const ids =
+      league.format === 'REGIONAL_GROUPS_PLAYOFF' && club.groupId
+        ? league.groups?.find((g) => g.id === club.groupId)?.clubIds ?? []
+        : clubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
+    const tb = computeStandings(
+      ids,
+      league.format === 'REGIONAL_GROUPS_PLAYOFF' && club.groupId
+        ? lgFixtures.filter((f) => f.groupId === club.groupId && f.stage === 'GROUP')
+        : lgFixtures
+    );
+    const idx = tb.findIndex((r) => r.clubId === club.id);
+    return { rank: idx >= 0 ? idx + 1 : 0, row: idx >= 0 ? tb[idx] : undefined };
+  }, [club, league, clubs, fixtures]);
+
+  const clubMatches = useMemo(() => {
+    if (!club) return [];
+    return fixtures
+      .filter((f) => f.homeClubId === club.id || f.awayClubId === club.id)
+      .sort((a, b) => a.matchday - b.matchday);
+  }, [club, fixtures]);
+
+  const totalMV = useMemo(() => squad.reduce((s, p) => s + p.marketValue, 0), [squad]);
+  const totalWage = useMemo(() => squad.reduce((s, p) => s + p.wage, 0), [squad]);
+
+  // 5-season squad MV trend chart (synthesizes realistic 4 prior seasons + current live value)
+  const mvTrendData = useMemo(() => {
+    if (!club) return [];
+    const startYear = parseInt(season.split('/')[0], 10) || 2025;
+    const factors = [0.78, 0.85, 0.91, 0.96, 1.0];
+    return factors.map((f, idx) => {
+      const y = startYear - (4 - idx);
+      const valEur = Math.round((totalMV * f) / 10000) * 10000;
+      return {
+        season: `${String(y).slice(-2)}/${String(y + 1).slice(-2)}`,
+        mvDisplay: Number(convertFromEur(valEur, currency).toFixed(0)),
+      };
+    });
+  }, [club, season, totalMV, currency]);
+
+  // Zone MV & Wage distribution chart
+  const zoneFinanceData = useMemo(() => {
+    const zones = ['GK', 'DEF', 'MID', 'ATK'] as const;
+    return zones.map((z) => {
+      const zp = squad.filter((p) => POSITION_ZONE[p.position] === z);
+      const mvEur = zp.reduce((s, p) => s + p.marketValue, 0);
+      const wageEur = zp.reduce((s, p) => s + p.wage, 0);
+      return {
+        zone: z,
+        mvDisplay: Number(convertFromEur(mvEur, currency).toFixed(0)),
+        wageDisplay: Number(convertFromEur(wageEur, currency).toFixed(0)),
+      };
+    });
+  }, [squad, currency]);
+
+  if (!club || !league) {
+    return (
+      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center space-y-3">
+        <p className="text-xs text-zinc-500">Klub tidak ditemukan.</p>
+        <button
+          onClick={goBack}
+          className="px-4 py-2 bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
+        >
+          Kembali
+        </button>
+      </div>
+    );
+  }
+
+  const country = getCountryByLeagueId(club.leagueId);
+  const formDef = FORMATIONS[club.tactics.formation];
+  const xiOvr = Math.round(
+    formDef.slots.reduce((s, slot) => {
+      const p = playersById.get(club.tactics.lineup[slot.slotKey]);
+      return s + (p ? getEffectiveSlotRating(p, slot.position) : 50);
+    }, 0) / 11
+  );
+
+  return (
+    <div className="space-y-5">
+      {/* Top Back Bar */}
+      <div className="flex items-center justify-between gap-3">
+        <button
+          onClick={goBack}
+          className="px-3 py-1.5 text-xs font-bold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#13161B] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          Kembali
+        </button>
+        <span className="text-[11px] font-mono uppercase text-zinc-500">
+          Profil Klub • Musim {season}
+        </span>
+      </div>
+
+      {/* Hero Club Card */}
+      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+        <div className="h-2 w-full" style={{ backgroundColor: club.primaryColor }} />
+        <div className="p-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            <ClubBadge club={club} size="lg" />
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-zinc-500">
+                <CountryFlag code={country.fifaCode} size="xs" />
+                <span>{league.name}</span>
+                {standingInfo.rank > 0 && <span>• Peringkat #{standingInfo.rank}</span>}
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight truncate">
+                {club.name}
+              </h1>
+              <div className="text-xs text-zinc-500">
+                {club.city} • {club.stadiumName} ({(club.stadiumCapacity ?? 15000).toLocaleString('id-ID')})
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-right">
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-500">OVR XI</div>
+              <div className="text-lg font-mono font-black">{xiOvr}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-500">Total MV</div>
+              <div className="text-base font-mono font-black text-emerald-600">
+                {formatMoney(totalMV, currency)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-500">Gaji / Mgg</div>
+              <div className="text-base font-mono font-black text-sky-600">
+                {formatMoney(totalWage, currency)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-500">Reputasi</div>
+              <div className="text-lg font-mono font-black">{club.reputation}</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Sub Tabs */}
+        <div className="px-5 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-1">
+          {(
+            [
+              ['overview', 'Ringkasan & Grafik'],
+              ['xi', `Starting XI (${club.tactics.formation})`],
+              ['squad', `Skuad (${squad.length})`],
+              ['matches', 'Jadwal & Hasil'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`px-3.5 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${
+                tab === k
+                  ? 'border-zinc-950 dark:border-emerald-400 text-zinc-950 dark:text-white'
+                  : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* TAB 1: OVERVIEW + MV & WAGE CHARTS */}
+      {tab === 'overview' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div>
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Tren Total Market Value Skuad
+              </h2>
+              <p className="text-[11px] text-zinc-400">Valuasi skuad 5 musim terakhir ({currency})</p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={mvTrendData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="clubMvGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#059669" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
+                  <XAxis dataKey="season" tick={{ fontSize: 11 }} />
+                  <YAxis
+                    tick={{ fontSize: 10 }}
+                    width={64}
+                    tickFormatter={(v) =>
+                      formatMoney(Number(v) / (convertFromEur(1, currency) || 1), currency)
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value) => [
+                      formatMoney(
+                        Number(value ?? 0) / (convertFromEur(1, currency) || 1),
+                        currency
+                      ),
+                      'Total MV',
+                    ]}
+                    contentStyle={{
+                      fontSize: '12px',
+                      borderRadius: 0,
+                      borderColor: '#3f3f46',
+                      backgroundColor: '#111418',
+                      color: '#f4f4f5',
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="mvDisplay"
+                    stroke="#059669"
+                    strokeWidth={2.5}
+                    fill="url(#clubMvGrad)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div>
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Alokasi Gaji Mingguan per Lini
+              </h2>
+              <p className="text-[11px] text-zinc-400">Pengeluaran gaji mingguan GK / DEF / MID / ATK ({currency})</p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={zoneFinanceData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
+                  <XAxis dataKey="zone" tick={{ fontSize: 11 }} />
+                  <YAxis
+                    tick={{ fontSize: 10 }}
+                    width={64}
+                    tickFormatter={(v) =>
+                      formatMoney(Number(v) / (convertFromEur(1, currency) || 1), currency)
+                    }
+                  />
+                  <Tooltip
+                    formatter={(value) => [
+                      formatMoney(
+                        Number(value ?? 0) / (convertFromEur(1, currency) || 1),
+                        currency
+                      ),
+                      'Gaji/Minggu',
+                    ]}
+                    contentStyle={{
+                      fontSize: '12px',
+                      borderRadius: 0,
+                      borderColor: '#3f3f46',
+                      backgroundColor: '#111418',
+                      color: '#f4f4f5',
+                    }}
+                  />
+                  <Bar dataKey="wageDisplay" fill="#0284c7" radius={[2, 2, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: STARTING XI (2D Formation Pitch + List Toggle) */}
+      {tab === 'xi' && (
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-mono uppercase text-zinc-500 font-bold">
+              Formasi {club.tactics.formation} • Mentalitas {club.tactics.mentality} • OVR XI {xiOvr}
+            </div>
+            <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
+              <button
+                onClick={() => setXiMode('formation')}
+                className={`px-3 py-1 text-xs font-bold cursor-pointer ${
+                  xiMode === 'formation'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                    : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                Formasi
+              </button>
+              <button
+                onClick={() => setXiMode('list')}
+                className={`px-3 py-1 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+                  xiMode === 'list'
+                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                    : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                Daftar
+              </button>
+            </div>
+          </div>
+
+          {xiMode === 'formation' ? (
+            <div className="relative mx-auto w-full max-w-2xl aspect-[4/5] sm:aspect-[10/11] bg-emerald-800 border-2 border-emerald-950 overflow-hidden select-none">
+              {/* Pitch Lines */}
+              <div className="absolute inset-3 border border-white/30 pointer-events-none" />
+              <div className="absolute left-3 right-3 top-1/2 h-px bg-white/30 pointer-events-none" />
+              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border border-white/30 pointer-events-none" />
+              <div className="absolute left-1/2 top-3 -translate-x-1/2 w-44 h-16 border-b border-x border-white/30 pointer-events-none" />
+              <div className="absolute left-1/2 bottom-3 -translate-x-1/2 w-44 h-16 border-t border-x border-white/30 pointer-events-none" />
+
+              {formDef.slots.map((slot) => {
+                const p = playersById.get(club.tactics.lineup[slot.slotKey]);
+                if (!p) return null;
+                return (
+                  <button
+                    key={slot.slotKey}
+                    onClick={() => openPlayerProfile(p.id)}
+                    style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer"
+                  >
+                    <div className="w-11 h-11 rounded-full bg-emerald-600 group-hover:bg-emerald-500 border-2 border-white shadow-md flex flex-col items-center justify-center text-white leading-none transition-transform group-hover:scale-105">
+                      <span className="text-xs font-mono font-black">{p.overall}</span>
+                      <span className="text-[8px] font-mono opacity-90">{slot.position}</span>
+                    </div>
+                    <span className="mt-1 px-1.5 py-0.5 bg-zinc-950/85 text-white text-[10px] font-semibold leading-none max-w-[104px] inline-flex items-center gap-1">
+                      <CountryFlag code={p.nationality} size="xs" />
+                      <span className="truncate">{p.name.split(' ').slice(-1)[0]}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {formDef.slots.map((slot) => {
+                const p = playersById.get(club.tactics.lineup[slot.slotKey]);
+                if (!p) return null;
+                return (
+                  <button
+                    key={slot.slotKey}
+                    onClick={() => openPlayerProfile(p.id)}
+                    className="p-3 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-900 dark:hover:border-emerald-400 flex items-center justify-between gap-2 text-left cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                          {slot.position}
+                        </span>
+                        <CountryFlag code={p.nationality} size="xs" />
+                        <span className="text-xs font-bold truncate">{p.name}</span>
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-500 mt-1">
+                        {p.age}th • MV {formatMoney(p.marketValue, currency)}
+                      </div>
+                    </div>
+                    <span className="text-base font-mono font-black text-emerald-600">
+                      {p.overall}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: FULL SQUAD */}
+      {tab === 'squad' && (
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500 select-none">
+                <th
+                  onClick={() => toggleSquadSort('name')}
+                  className="py-2.5 pl-4 pr-1 text-left cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  Pemain {squadSortBy === 'name' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  onClick={() => toggleSquadSort('position')}
+                  className="py-2.5 px-1.5 text-left cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  Posisi {squadSortBy === 'position' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  onClick={() => toggleSquadSort('age')}
+                  className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  Usia {squadSortBy === 'age' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  onClick={() => toggleSquadSort('overall')}
+                  className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  OVR / POT {squadSortBy === 'overall' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  onClick={() => toggleSquadSort('marketValue')}
+                  className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  Market Value {squadSortBy === 'marketValue' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
+                  onClick={() => toggleSquadSort('wage')}
+                  className="py-2.5 pl-1.5 pr-4 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
+                  Gaji/Mgg {squadSortBy === 'wage' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {squad.map((p) => (
+                <tr
+                  key={p.id}
+                  onClick={() => openPlayerProfile(p.id)}
+                  className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
+                >
+                  <td className="py-2 pl-4 pr-1">
+                    <div className="flex items-center gap-2">
+                      <CountryFlag code={p.nationality} size="xs" />
+                      <span className="font-bold hover:underline">{p.name}</span>
+                    </div>
+                  </td>
+                  <td className="py-2 px-1.5 font-mono">{p.position}</td>
+                  <td className="py-2 px-1.5 text-right font-mono">{p.age}</td>
+                  <td className="py-2 px-1.5 text-right font-mono font-black">
+                    {p.overall} <span className="text-zinc-400 font-normal">/ {p.potential}</span>
+                  </td>
+                  <td className="py-2 px-1.5 text-right font-mono">
+                    {formatMoney(p.marketValue, currency)}
+                  </td>
+                  <td className="py-2 pl-1.5 pr-4 text-right font-mono text-zinc-500">
+                    {formatMoney(p.wage, currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {/* TAB 4: MATCHES */}
+      {tab === 'matches' && (
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800/70">
+          {clubMatches.map((f) => {
+            const isHome = f.homeClubId === club.id;
+            const opp = clubMap.get(isHome ? f.awayClubId : f.homeClubId);
+            if (!opp) return null;
+            return (
+              <div
+                key={f.id}
+                className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+              >
+                <span className="font-mono text-zinc-400 w-16">Pekan {f.matchday}</span>
+                <button
+                  onClick={() => openClubProfile(opp.id)}
+                  className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:underline"
+                >
+                  <span className="text-[10px] font-mono text-zinc-400 w-8">
+                    {isHome ? 'KDG' : 'TDG'}
+                  </span>
+                  <ClubBadge club={opp} size="xs" />
+                  <span className="font-semibold truncate">{opp.name}</span>
+                </button>
+                {f.played ? (
+                  (() => {
+                    const gf = isHome ? f.homeGoals ?? 0 : f.awayGoals ?? 0;
+                    const ga = isHome ? f.awayGoals ?? 0 : f.homeGoals ?? 0;
+                    const badgeCls =
+                      gf > ga
+                        ? 'bg-emerald-600 text-white'
+                        : gf < ga
+                        ? 'bg-red-600 text-white'
+                        : 'bg-zinc-500 text-white';
+                    return (
+                      <span className={`px-2 py-0.5 font-mono font-black text-[11px] min-w-[52px] text-center ${badgeCls}`}>
+                        {f.homeGoals} – {f.awayGoals}
+                      </span>
+                    );
+                  })()
+                ) : (
+                  <span className="font-mono text-zinc-400 text-[11px] min-w-[52px] text-center">
+                    vs
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -99,7 +99,9 @@ export type NavTab =
   | 'club'
   | 'competitions'
   | 'matchday'
-  | 'settings';
+  | 'settings'
+  | 'player_profile'
+  | 'club_profile';
 export type ThemeMode = 'light' | 'dark';
 
 interface GameSettings {
@@ -160,9 +162,18 @@ interface GameState extends GameSettings {
   consecutiveDeficitSeasons: number;
   gameOverReason: string | null;
 
+  // Profile page inspection & navigation history stack
+  inspectedPlayerId: string | null;
+  inspectedPlayerInitialMode: 'none' | 'renew' | 'buy';
+  inspectedClubId: string | null;
+  navHistory: { tab: NavTab; playerId?: string | null; clubId?: string | null }[];
+
   // Actions
   initApp: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
+  openPlayerProfile: (playerId: string, initialMode?: 'none' | 'renew' | 'buy') => void;
+  openClubProfile: (clubId: string) => void;
+  goBack: () => void;
   setLanguage: (lang: LanguageCode) => void;
   setCurrency: (currency: CurrencyCode) => void;
   setTheme: (theme: ThemeMode) => void;
@@ -445,6 +456,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   afcCoefficients: createInitialAfcCoefficients(),
   consecutiveDeficitSeasons: 0,
   gameOverReason: null,
+  inspectedPlayerId: null,
+  inspectedPlayerInitialMode: 'none',
+  inspectedClubId: null,
+  navHistory: [],
 
   initApp: async () => {
     const stored = loadStoredSettings();
@@ -501,7 +516,63 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
+  setActiveTab: (tab) =>
+    set({
+      activeTab: tab,
+      navHistory: [],
+      inspectedPlayerInitialMode: 'none',
+    }),
+
+  openPlayerProfile: (playerId, initialMode = 'none') => {
+    const s = get();
+    const nextHist = [
+      ...s.navHistory.slice(-8),
+      {
+        tab: s.activeTab,
+        playerId: s.inspectedPlayerId,
+        clubId: s.inspectedClubId,
+      },
+    ];
+    set({
+      activeTab: 'player_profile',
+      inspectedPlayerId: playerId,
+      inspectedPlayerInitialMode: initialMode,
+      navHistory: nextHist,
+    });
+  },
+
+  openClubProfile: (clubId) => {
+    const s = get();
+    const nextHist = [
+      ...s.navHistory.slice(-8),
+      {
+        tab: s.activeTab,
+        playerId: s.inspectedPlayerId,
+        clubId: s.inspectedClubId,
+      },
+    ];
+    set({
+      activeTab: 'club_profile',
+      inspectedClubId: clubId,
+      navHistory: nextHist,
+    });
+  },
+
+  goBack: () => {
+    const s = get();
+    if (s.navHistory.length === 0) {
+      set({ activeTab: 'dashboard', inspectedPlayerId: null, inspectedClubId: null });
+      return;
+    }
+    const prev = s.navHistory[s.navHistory.length - 1];
+    set({
+      activeTab: prev.tab,
+      inspectedPlayerId: prev.playerId ?? null,
+      inspectedClubId: prev.clubId ?? null,
+      inspectedPlayerInitialMode: 'none',
+      navHistory: s.navHistory.slice(0, -1),
+    });
+  },
 
   setLanguage: (language) => {
     set({ language });
@@ -2613,6 +2684,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           goals: p.seasonStats.goals,
           assists: p.seasonStats.assists,
           avgRating: p.seasonStats.avgRating,
+          marketValueEur: p.marketValue,
+          wageEur: p.wage,
         };
         nextPlayerHistory[p.id] = [entry, ...(nextPlayerHistory[p.id] ?? [])].slice(0, 12);
       }

@@ -5,9 +5,11 @@ import { AppShell } from '@/components/AppShell';
 import { ClubPicker } from '@/components/ClubPicker';
 import { CalendarView } from '@/components/views/CalendarView';
 import { ClubManagementView } from '@/components/views/ClubManagementView';
+import { ClubProfileView } from '@/components/views/ClubProfileView';
 import { CompetitionsView } from '@/components/views/CompetitionsView';
 import { DashboardView } from '@/components/views/DashboardView';
 import { MatchdayView } from '@/components/views/MatchdayView';
+import { PlayerProfileView } from '@/components/views/PlayerProfileView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { SquadTacticsView } from '@/components/views/SquadTacticsView';
 import { TransferView } from '@/components/views/TransferView';
@@ -92,6 +94,8 @@ export default function HomePage() {
       {activeTab === 'competitions' && <CompetitionsView />}
       {activeTab === 'matchday' && <MatchdayView />}
       {activeTab === 'settings' && <SettingsView />}
+      {activeTab === 'player_profile' && <PlayerProfileView />}
+      {activeTab === 'club_profile' && <ClubProfileView />}
     </AppShell>
   );
 }

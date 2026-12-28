@@ -850,7 +850,7 @@ export function DashboardView() {
                 </tr>
               </thead>
               <tbody>
-                {standings.slice(0, 12).map((row, idx) => {
+                {standings.map((row, idx) => {
                   const club = clubMap.get(row.clubId);
                   if (!club) return null;
                   const isUser = row.clubId === userClubId;
@@ -862,22 +862,22 @@ export function DashboardView() {
                         isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
                       }`}
                     >
-                      <td className="py-2 pl-3 pr-1 font-mono tabular-nums text-zinc-500">
+                      <td className="py-1.5 pl-3 pr-1 font-mono tabular-nums text-zinc-500">
                         {idx + 1}
                       </td>
-                      <td className="py-2 px-1">
+                      <td className="py-1.5 px-1">
                         <div className="flex items-center gap-2 min-w-0">
                           <ClubBadge club={club} size="xs" />
                           <span className="truncate hover:underline">{club.name}</span>
                         </div>
                       </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                      <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
                         {row.played}
                       </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                      <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
                         {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
                       </td>
-                      <td className="py-2 pl-1.5 pr-3 text-right font-mono font-bold tabular-nums">
+                      <td className="py-1.5 pl-1.5 pr-3 text-right font-mono font-bold tabular-nums">
                         {row.points}
                       </td>
                     </tr>
