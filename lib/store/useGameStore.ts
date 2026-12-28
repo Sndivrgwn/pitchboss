@@ -37,12 +37,15 @@ import {
   type WeeklySnapshot,
 } from '@/lib/db/dexie';
 import {
+  applyEndOfSeasonDevelopment,
   applyWeeklyTraining,
   computeDomesticMeritPaymentEur,
   computeGlobalMarketValue,
   computeNextStadiumCapacity,
   computeRealisticWeeklyWage,
   countForeignPlayers,
+  ensureMinimumSquadSizes,
+  ensurePlayerPotentialMetadata,
   estimateMatchAttendance,
   evaluateClubTransferBid,
   evaluateContractRenewal,
@@ -66,7 +69,9 @@ import {
   getWeeklyMerchandiseIncome,
   isForeignPlayer,
   isTransferWindowOpen,
+  maintainAnnualYouthPopulation,
   MAX_FACILITY_LEVEL,
+  MIN_SQUAD_SIZE,
   promoteProspectToPlayer,
   resolveScoutSearchMission,
   runAIClubManagement,
@@ -465,14 +470,59 @@ function autoRegisterForeignPlayers(players: Player[], clubId: string, leagueId:
     .map((p) => p.id);
 }
 
+/**
+ * Returns the set of league IDs that should be simulated this season:
+ * 1) User's own domestic country leagues (Tier 1 + Tier 2 if any)
+ * 2) Any league that has at least one club competing in the current season's AFC main tournaments (ACLE, ACL2, ACGL)
+ * Non-simulated leagues remain in the DB and can still qualify via AFC coefficient;
+ * once a country enters AFC main stage, its league is automatically simulated that season.
+ */
+function getSimulatedLeagueIds(
+  leagues: League[],
+  clubs: Club[],
+  userClubId: string | null,
+  afcTournaments: AfcTournament[]
+): Set<string> {
+  const active = new Set<string>();
+  const clubMap = new Map(clubs.map((c) => [c.id, c]));
+
+  // Always simulate the user's domestic country (Tier 1 & Tier 2 for promotion/relegation)
+  const userClub = userClubId ? clubMap.get(userClubId) : undefined;
+  const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : AFC_COUNTRIES[0];
+  active.add(userCountry.tier1LeagueId);
+  if (userCountry.hasTier2) {
+    active.add(userCountry.tier2LeagueId);
+  }
+  // Always keep Indonesia Liga 1 & Liga 2 active if user plays in Indonesia (already covered above)
+  if (userClub) active.add(userClub.leagueId);
+
+  // Add every league that has a club participating in ACLE / ACL2 / ACGL main groups
+  for (const tourn of afcTournaments) {
+    for (const grp of tourn.groups) {
+      for (const cid of grp.clubIds) {
+        const c = clubMap.get(cid);
+        if (c) active.add(c.leagueId);
+      }
+    }
+  }
+
+  // Filter to leagues that actually exist
+  const existing = new Set(leagues.map((l) => l.id));
+  for (const id of Array.from(active)) {
+    if (!existing.has(id)) active.delete(id);
+  }
+  return active;
+}
+
 function normalizeBalancedWages(
   clubs: Club[],
   players: Player[],
   userClubId?: string | null,
   assignAiFormations = false
 ): void {
-  // Normalize Market Value (no €256M bloat) & OVR-scaled Weekly Wages (OVR 90+ >= Rp10M, 80+ >= Rp4M, 70+ >= Rp800Jt)
+  // Normalize Market Value (no €256M bloat), Dynamic Potential metadata & OVR-scaled Weekly Wages
   for (const p of players) {
+    ensurePlayerPotentialMetadata(p);
     p.marketValue = computeGlobalMarketValue(
       p.overall,
       p.age,
@@ -727,13 +777,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const leagues = structuredClone(baseDb.leagues);
     const clubs = structuredClone(baseDb.clubs);
     const players = structuredClone(baseDb.players);
+    ensureMinimumSquadSizes(clubs, players, baseDb.season, clubId, false);
     normalizeBalancedWages(clubs, players, clubId, true);
-
-    const fixtures: Fixture[] = [];
-    for (const league of leagues) {
-      const leagueClubIds = clubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
-      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
-    }
 
     const userClubObj = clubs.find((c) => c.id === clubId);
     const userCountry = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
@@ -751,6 +796,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       computeAfcCoefficientRankings(initialCoeff, [], clubs)
     );
     const initialAfc = generateAfcTournaments(baseDb.season, clubs, undefined, initialSlots);
+
+    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in AFC main stage
+    const simLeagueIds = getSimulatedLeagueIds(leagues, clubs, clubId, initialAfc);
+    const fixtures: Fixture[] = [];
+    for (const league of leagues) {
+      if (!simLeagueIds.has(league.id)) continue;
+      const leagueClubIds = clubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
+      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
+    }
 
     const saveId = `save-${clubId}-${Date.now()}`;
     set({
@@ -857,17 +911,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextPlayers = players.map((p) =>
       p.clubId === replacedClub.id ? { ...p, clubId: customId } : p
     );
+    ensureMinimumSquadSizes(nextClubs, nextPlayers, baseDb.season, customId, false);
 
     if (liga2?.groups) {
       for (const g of liga2.groups) {
         g.clubIds = g.clubIds.map((id) => (id === replacedClub.id ? customId : id));
       }
-    }
-
-    const fixtures: Fixture[] = [];
-    for (const league of leagues) {
-      const leagueClubIds = nextClubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
-      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
     }
 
     const initialProspects = generateYouthProspects(customClub, 4, 0);
@@ -882,6 +931,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       computeAfcCoefficientRankings(initialCoeff, [], nextClubs)
     );
     const initialAfc = generateAfcTournaments(baseDb.season, nextClubs, undefined, initialSlots);
+
+    const simLeagueIds = getSimulatedLeagueIds(leagues, nextClubs, customId, initialAfc);
+    const fixtures: Fixture[] = [];
+    for (const league of leagues) {
+      if (!simLeagueIds.has(league.id)) continue;
+      const leagueClubIds = nextClubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
+      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
+    }
     const saveId = `save-${customId}`;
 
     set({
@@ -965,6 +1022,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       name: cleanPlayerName(p.name),
       age: isInitialSeason && baseAgeById.has(p.id) ? baseAgeById.get(p.id)! : p.age,
     }));
+    // Repair any AI clubs below MIN_SQUAD_SIZE (23) & replenish U23 youth pool on legacy saves
+    ensureMinimumSquadSizes(rec.clubs, cleanedPlayers, rec.season, rec.clubId, true);
+    const u23FreeCount = cleanedPlayers.filter((p) => p.clubId === null && p.age <= 22).length;
+    if (u23FreeCount < 25) {
+      maintainAnnualYouthPopulation(rec.clubs, cleanedPlayers, rec.season, rec.clubId, 120);
+    }
     // Normalize legacy high wages so older saves immediately benefit from balanced economy
     // Never overwrite saved formations on load!
     normalizeBalancedWages(rec.clubs, cleanedPlayers, rec.clubId, false);
@@ -1710,8 +1773,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const clubSquad = players.filter((p) => p.clubId === userClubId);
-    if (clubSquad.length <= 16) {
-      return { ok: false, message: 'Skuad minimal harus memiliki 16 pemain.' };
+    if (clubSquad.length <= 20) {
+      return { ok: false, message: `Skuad terlalu tipis (minimal 20 pemain untuk melepas; butuh ${MIN_SQUAD_SIZE} pemain untuk bertanding).` };
     }
 
     // Quick Sell gives 55% of Market Value (use Daftar Jual for 85-120% MV via incoming offers!)
@@ -1895,8 +1958,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { ok: false, message: 'Pemain sudah tidak berada di skuad Anda.' };
     }
     const clubSquad = players.filter((p) => p.clubId === userClubId);
-    if (clubSquad.length <= 16) {
-      return { ok: false, message: 'Skuad minimal harus memiliki 16 pemain.' };
+    if (clubSquad.length <= 20) {
+      return { ok: false, message: `Skuad terlalu tipis (minimal 20 pemain untuk melepas; butuh ${MIN_SQUAD_SIZE} pemain untuk bertanding).` };
     }
 
     const feeEur = offer.offerFeeEur;
@@ -1924,7 +1987,11 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const updatedPlayers = players.map((p) =>
       p.id === player.id
-        ? { ...p, clubId: buyerClub ? buyerClub.id : null, contractYears: buyerClub ? 3 : 0 }
+        ? {
+            ...p,
+            clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
+            contractYears: 3,
+          }
         : p
     );
 
@@ -2701,9 +2768,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Smart AI Club Management (transfers, financial balancing, facility upgrades, training)
+    // Focused on currently simulated leagues for lightweight performance
     const aiClubsList = Array.from(clubsById.values());
     const allPlayersList = Array.from(playersById.values());
     const nextRecentlySigned = { ...state.recentlySignedPlayers };
+    const activeLeagueIds = new Set(fixtures.map((f) => f.leagueId));
     const aiNews = state.userClubId
       ? runAIClubManagement(
           aiClubsList,
@@ -2711,7 +2780,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           state.userClubId,
           state.season,
           md,
-          nextRecentlySigned
+          nextRecentlySigned,
+          activeLeagueIds
         )
       : [];
     const championNews: ClubNewsItem[] = [];
@@ -3766,9 +3836,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Capture final Tier 1 league rankings BEFORE promotion/relegation for next season's AFC qualification
+    // For simulated leagues, use actual table standings; for non-simulated leagues, generateAfcTournaments
+    // automatically ranks by club reputation so every AFC country still has fair coefficient representation.
+    const simulatedThisSeason = new Set(state.fixtures.map((f) => f.leagueId));
     const afcLeagueRankings: Record<string, string[]> = {};
     for (const country of AFC_COUNTRIES) {
       const t1Id = country.tier1LeagueId;
+      if (!simulatedThisSeason.has(t1Id)) continue;
       const t1Clubs = clubs.filter((c) => c.leagueId === t1Id);
       if (t1Clubs.length === 0) continue;
       const t1Table = computeStandings(
@@ -3778,12 +3852,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcLeagueRankings[t1Id] = t1Table.map((r) => r.clubId);
     }
 
-    // Swap promoted & relegated across ALL active countries (generic Tier 1 <-> Tier 2)
+    // Swap promoted & relegated across active countries that simulated BOTH Tier 1 and Tier 2
     for (const country of AFC_COUNTRIES) {
       if (country.code === 'idn') continue; // Handled by Indonesia regional playoff below
       const t1League = leagues.find((l) => l.id === country.tier1LeagueId);
       const t2League = leagues.find((l) => l.id === country.tier2LeagueId);
-      if (!t1League || !t2League || t1League.relegationSpots <= 0) continue;
+      if (
+        !t1League ||
+        !t2League ||
+        t1League.relegationSpots <= 0 ||
+        !simulatedThisSeason.has(t1League.id) ||
+        !simulatedThisSeason.has(t2League.id)
+      ) {
+        continue;
+      }
       const t1Clubs = clubs.filter((c) => c.leagueId === t1League.id);
       const t2Clubs = clubs.filter((c) => c.leagueId === t2League.id);
       if (t1Clubs.length === 0 || t2Clubs.length === 0) continue;
@@ -3885,25 +3967,42 @@ export const useGameStore = create<GameState>((set, get) => ({
       ...state.leagueChampionsHistory,
     ];
 
-    // Age players by 1 year, tick contracts, retire age >= 36, reset season stats
+    // Age players by 1 year, tick contracts, permanently retire veterans (never reused!), apply dynamic potential & growth
     const remainingPlayers: Player[] = [];
+    let retiredCount = 0;
     for (const p of players) {
       p.age += 1;
-      if (p.age >= 36 && Math.random() < 0.75) {
-        continue; // Player retires
+      const isGk = p.position === 'GK';
+      const retireAge = isGk ? p.age - 1 : p.age;
+      const retireChance =
+        retireAge >= 40
+          ? 1.0
+          : retireAge === 39
+          ? 0.9
+          : retireAge === 38
+          ? 0.75
+          : retireAge === 37
+          ? 0.55
+          : retireAge === 36
+          ? 0.35
+          : 0;
+      if (retireChance > 0 && Math.random() < retireChance) {
+        retiredCount += 1;
+        continue; // Permanently retired — never reused
       }
-      if (p.clubId) {
+      if (p.clubId && p.clubId !== EXTERNAL_CLUB_ID) {
         p.contractYears = Math.max(0, p.contractYears - 1);
         if (p.contractYears === 0) {
           // AI clubs auto-renew most players; user's expired players become Free Agents
-          if (p.clubId !== state.userClubId && p.overall >= 58) {
+          if (p.clubId !== state.userClubId && p.overall >= 55) {
             p.contractYears = 2;
           } else {
             p.clubId = null;
           }
         }
       }
-      const prevAvgRtg = p.seasonStats.appearances >= 5 ? p.seasonStats.avgRating : 0;
+      const prevApps = p.seasonStats.appearances;
+      const prevAvgRtg = prevApps >= 5 ? p.seasonStats.avgRating : 0;
       const prevGA = p.seasonStats.goals + p.seasonStats.assists;
       p.stamina = 95;
       p.yellowCards = 0;
@@ -3911,11 +4010,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       p.suspendedMatches = 0;
       p.injuryWeeks = 0;
       p.seasonStats = { appearances: 0, goals: 0, assists: 0, cleanSheets: 0, avgRating: 0 };
-      if (p.age <= 24 && p.overall < p.potential) {
-        p.overall = Math.min(p.potential, p.overall + (prevAvgRtg >= 7.2 ? 2 : 1));
-      } else if (p.age >= 33 && p.overall > 48) {
-        p.overall -= 1;
-      }
+
+      applyEndOfSeasonDevelopment(p, prevApps, prevAvgRtg, prevGA);
+
       // Dynamic Market Value re-valuation based on new OVR, age curve, potential & last season's form
       p.marketValue = computeGlobalMarketValue(
         p.overall,
@@ -3925,6 +4022,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         prevAvgRtg,
         prevGA
       );
+      p.wage = computeRealisticWeeklyWage(p.marketValue, p.overall);
       remainingPlayers.push(p);
     }
 
@@ -3954,12 +4052,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       nextMgr.clubsManaged.push(userClubNext.name);
     }
     nextMgr.level = 1 + Math.floor(nextMgr.xp / 600);
-
-    const fixtures: Fixture[] = [];
-    for (const league of leagues) {
-      const leagueClubIds = clubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
-      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
-    }
 
     const nextSeasonLabel = incrementSeasonLabel(state.season);
 
@@ -4002,10 +4094,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     );
     const afcRankByCountry = new Map(afcRankRowsEnd.map((r) => [r.countryCode, r.overallRank]));
     for (const lg of leagues) {
+      const lgFixtures = state.fixtures.filter((f) => f.leagueId === lg.id);
+      if (lgFixtures.length === 0) continue;
       const lgCountry = getCountryByLeagueId(lg.id);
       const lgAfcRank = afcRankByCountry.get(lgCountry.code) ?? 8;
       const lgClubs = clubs.filter((c) => c.leagueId === lg.id);
-      const lgFixtures = state.fixtures.filter((f) => f.leagueId === lg.id);
       const lgTable = computeStandings(
         lgClubs.map((c) => c.id),
         lgFixtures
@@ -4059,6 +4152,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       clubs,
       afcLeagueRankings,
       nextDynamicSlots
+    );
+
+    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in next season's AFC main stage
+    const nextSimLeagueIds = getSimulatedLeagueIds(leagues, clubs, targetClubId, nextAfc);
+    const fixtures: Fixture[] = [];
+    for (const league of leagues) {
+      if (!nextSimLeagueIds.has(league.id)) continue;
+      const leagueClubIds = clubs.filter((c) => c.leagueId === league.id).map((c) => c.id);
+      fixtures.push(...generateLeagueRegularFixtures(league, leagueClubIds));
+    }
+
+    // Replenish AI squads to >= MIN_SQUAD_SIZE (23) & maintain U23 youth population proportional to retirements
+    maintainAnnualYouthPopulation(
+      clubs,
+      remainingPlayers,
+      nextSeasonLabel,
+      targetClubId,
+      retiredCount,
+      nextSimLeagueIds
     );
 
     // Pay official 2024/25+ AFC Participation Fees ($800K ACLE, $300K ACL2, $100K ACGL) to all qualified clubs!

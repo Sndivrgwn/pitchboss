@@ -3,9 +3,40 @@ import { normalizeNationalityCode } from '@/lib/utils/flags';
 import {
   POSITIONS,
   type Club,
+  type GrowthRate,
   type Player,
   type Position,
 } from '@/lib/types/game';
+
+export const GROWTH_RATE_LABELS: Record<GrowthRate, string> = {
+  FAST: 'Cepat',
+  STANDARD: 'Standar',
+  SLOW: 'Lambat',
+};
+
+export function getPlayerGrowthRate(player: Pick<Player, 'id' | 'growthRate'>): GrowthRate {
+  if (player.growthRate) return player.growthRate;
+  let hash = 0;
+  for (let i = 0; i < player.id.length; i++) {
+    hash = (hash * 31 + player.id.charCodeAt(i)) >>> 0;
+  }
+  const mod = hash % 100;
+  if (mod < 22) return 'FAST';
+  if (mod < 78) return 'STANDARD';
+  return 'SLOW';
+}
+
+export function ensurePlayerPotentialMetadata(player: Player): void {
+  if (!player.growthRate) {
+    player.growthRate = getPlayerGrowthRate(player);
+  }
+  if (player.basePotential === undefined) {
+    player.basePotential = Math.max(player.overall, player.potential);
+  }
+  if (player.potential < player.overall) {
+    player.potential = player.overall;
+  }
+}
 
 export type TrainingFocus = 'BALANCED' | 'PHYSICAL' | 'ATTACK' | 'DEFENSE' | 'TACTICS';
 export type FacilityKey = 'stadium' | 'training' | 'academy';
@@ -322,7 +353,7 @@ export interface SeasonHistoryEntry {
   endingBudgetEur: number;
 }
 
-export const MIN_SQUAD_SIZE = 21;
+export const MIN_SQUAD_SIZE = 23;
 export const MAX_FACILITY_LEVEL = 20;
 export const MAX_STADIUM_CAPACITY = 115_000;
 
@@ -1271,8 +1302,71 @@ export function evaluatePlayerContractOffer(
   };
 }
 
+const GLOBAL_FOREIGN_BUYERS: {
+  minOvr: number;
+  clubs: { name: string; league: string }[];
+}[] = [
+  {
+    minOvr: 85,
+    clubs: [
+      { name: 'Real Madrid', league: 'La Liga (Spanyol)' },
+      { name: 'Manchester City', league: 'Premier League (Inggris)' },
+      { name: 'Bayern Munich', league: 'Bundesliga (Jerman)' },
+      { name: 'Paris Saint-Germain', league: 'Ligue 1 (Prancis)' },
+      { name: 'Liverpool FC', league: 'Premier League (Inggris)' },
+      { name: 'Arsenal FC', league: 'Premier League (Inggris)' },
+      { name: 'Inter Milan', league: 'Serie A (Italia)' },
+      { name: 'FC Barcelona', league: 'La Liga (Spanyol)' },
+    ],
+  },
+  {
+    minOvr: 78,
+    clubs: [
+      { name: 'Bayer Leverkusen', league: 'Bundesliga (Jerman)' },
+      { name: 'Atalanta BC', league: 'Serie A (Italia)' },
+      { name: 'SL Benfica', league: 'Liga Portugal' },
+      { name: 'Sporting CP', league: 'Liga Portugal' },
+      { name: 'AFC Ajax', league: 'Eredivisie (Belanda)' },
+      { name: 'Brighton & Hove Albion', league: 'Premier League (Inggris)' },
+      { name: 'Sevilla FC', league: 'La Liga (Spanyol)' },
+      { name: 'Olympique Lyonnais', league: 'Ligue 1 (Prancis)' },
+    ],
+  },
+  {
+    minOvr: 70,
+    clubs: [
+      { name: 'Feyenoord Rotterdam', league: 'Eredivisie (Belanda)' },
+      { name: 'Celtic FC', league: 'Scottish Premiership' },
+      { name: 'Club Brugge', league: 'Belgian Pro League' },
+      { name: 'KRC Genk', league: 'Belgian Pro League' },
+      { name: 'RSC Anderlecht', league: 'Belgian Pro League' },
+      { name: 'FC Basel', league: 'Swiss Super League' },
+      { name: 'LA Galaxy', league: 'MLS (Amerika Serikat)' },
+      { name: 'Al-Qadsiah FC', league: 'Liga Luar Negeri' },
+    ],
+  },
+  {
+    minOvr: 0,
+    clubs: [
+      { name: 'FK Crvena Zvezda', league: 'Liga Eropa' },
+      { name: 'Ferencvaros TC', league: 'Liga Eropa' },
+      { name: 'SK Slavia Praha', league: 'Liga Eropa' },
+      { name: 'FC Copenhagen', league: 'Liga Eropa' },
+      { name: 'Klub Liga Luar Negeri', league: 'Liga Internasional' },
+    ],
+  },
+];
+
+function pickExternalBuyerForPlayer(player: Player): { name: string; league: string } {
+  const tier =
+    GLOBAL_FOREIGN_BUYERS.find((t) => player.overall >= t.minOvr) ??
+    GLOBAL_FOREIGN_BUYERS[GLOBAL_FOREIGN_BUYERS.length - 1];
+  return tier.clubs[Math.floor(Math.random() * tier.clubs.length)];
+}
+
 /**
- * Generates realistic incoming transfer offers from AI clubs for user's players during open transfer windows.
+ * Generates realistic incoming transfer offers from AI clubs (and European/Global clubs for star/expensive players)
+ * for user's players during open transfer windows.
  */
 export function generateIncomingOffersForUserClub(
   userClub: Club,
@@ -1285,10 +1379,9 @@ export function generateIncomingOffersForUserClub(
   transferListedIds: string[] = []
 ): { offers: IncomingTransferOffer[]; news: ClubNewsItem[] } {
   if (!isTransferWindowOpen(matchday)) return { offers: [], news: [] };
-  if (userSquad.length <= 18) return { offers: [], news: [] };
 
   const pendingOffers = existingOffers.filter((o) => o.status === 'PENDING');
-  if (pendingOffers.length >= 4) return { offers: [], news: [] };
+  if (pendingOffers.length >= 6) return { offers: [], news: [] };
 
   const pendingPlayerIds = new Set(pendingOffers.map((o) => o.playerId));
   const listedSet = new Set(transferListedIds);
@@ -1296,14 +1389,25 @@ export function generateIncomingOffersForUserClub(
     (p) => listedSet.has(p.id) && !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0
   );
 
+  // Guard squad floor for unsolicited bids, but always allow bids for explicitly transfer-listed players down to 20
+  if (listedCandidates.length === 0 && userSquad.length <= MIN_SQUAD_SIZE) {
+    return { offers: [], news: [] };
+  }
+  if (userSquad.length <= 20) return { offers: [], news: [] };
+
   // Much higher trigger chance when user actively listed players on Transfer List!
   const triggerChance =
-    listedCandidates.length > 0 ? 0.92 : matchday === 1 || matchday === 17 ? 0.85 : 0.55;
+    listedCandidates.length > 0 ? 0.96 : matchday === 1 || matchday === 17 ? 0.8 : 0.45;
   if (Math.random() > triggerChance) return { offers: [], news: [] };
 
-  const candidates =
+  const leagueNameMap = new Map(leagues.map((l) => [l.id, l.name]));
+  const offers: IncomingTransferOffer[] = [];
+  const news: ClubNewsItem[] = [];
+
+  // Build candidate queue: prioritize transfer-listed players (up to 2 offers/matchday), otherwise 1 unsolicited star bid
+  const pool =
     listedCandidates.length > 0
-      ? listedCandidates
+      ? [...listedCandidates].sort(() => Math.random() - 0.5)
       : userSquad
           .filter((p) => !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0)
           .sort((a, b) => {
@@ -1311,67 +1415,112 @@ export function generateIncomingOffersForUserClub(
             const scoreB = b.overall * 1.4 + (b.age <= 23 ? 8 : 0) + b.seasonStats.goals * 1.2;
             return scoreB - scoreA;
           })
-          .slice(0, 10);
+          .slice(0, 10)
+          .sort(() => Math.random() - 0.5);
 
-  if (candidates.length === 0) return { offers: [], news: [] };
-  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  const maxOffersThisMd = listedCandidates.length > 0 ? Math.min(2, 6 - pendingOffers.length) : 1;
 
-  const leagueNameMap = new Map(leagues.map((l) => [l.id, l.name]));
-  const eligibleBuyers = allClubs.filter(
-    (c) =>
-      c.id !== userClub.id &&
-      c.budget >= target.marketValue * 0.95 &&
-      c.reputation >= Math.max(50, target.overall - 10)
-  );
-  if (eligibleBuyers.length === 0) return { offers: [], news: [] };
+  for (const target of pool) {
+    if (offers.length >= maxOffersThisMd) break;
+    const isListed = listedSet.has(target.id);
 
-  const buyer = eligibleBuyers[Math.floor(Math.random() * eligibleBuyers.length)];
-  const baseMult = 0.88 + Math.random() * 0.27; // 88% to 115% of market value
-  const offerFeeEur = Math.max(
-    20_000,
-    Math.min(Math.floor(buyer.budget * 0.85), Math.round((target.marketValue * baseMult) / 5000) * 5000)
-  );
-  const maxWillingFeeEur = Math.min(
-    Math.floor(buyer.budget * 0.92),
-    Math.round((offerFeeEur * (1.12 + Math.random() * 0.16)) / 5000) * 5000
-  );
+    // 1) Look for Asian AI clubs that can afford the player (slightly relaxed when transfer-listed)
+    const minBudgetRatio = isListed ? 0.72 : 0.9;
+    const repTolerance = isListed ? 14 : 10;
+    const eligibleBuyers = allClubs.filter(
+      (c) =>
+        c.id !== userClub.id &&
+        c.budget >= target.marketValue * minBudgetRatio &&
+        c.reputation >= Math.max(48, target.overall - repTolerance)
+    );
 
-  const offerId = `in-offer-${matchday}-${target.id}-${Date.now()}`;
-  const offer: IncomingTransferOffer = {
-    id: offerId,
-    season,
-    matchday,
-    expiresMatchday: matchday + 2,
-    playerId: target.id,
-    playerName: target.name,
-    playerPosition: target.position,
-    playerOvr: target.overall,
-    playerAge: target.age,
-    fromClubId: buyer.id,
-    fromClubName: buyer.name,
-    fromLeagueName: leagueNameMap.get(buyer.leagueId) ?? 'Liga Asia',
-    offerFeeEur,
-    marketValueEur: target.marketValue,
-    maxWillingFeeEur,
-    status: 'PENDING',
-    message: `${buyer.name} tertarik merekrut ${target.name} (${target.position}, OVR ${target.overall}) dan mengajukan penawaran resmi.`,
-  };
+    let fromClubId: string;
+    let fromClubName: string;
+    let fromLeagueName: string;
+    let offerFeeEur: number;
+    let maxWillingFeeEur: number;
 
-  const newsItem: ClubNewsItem = {
-    id: `news-offer-${offerId}`,
-    season,
-    matchday,
-    category: 'OFFER',
-    title: `Tawaran Masuk: ${buyer.name} Incar ${target.name}`,
-    body: `${buyer.name} (${offer.fromLeagueName}) resmi mengajukan penawaran transfer untuk ${target.name}. Buka tab Tawaran Masuk untuk menerima, menego harga, atau menolak.`,
-    isBreaking: target.overall >= 72,
-    read: false,
-    relatedOfferId: offerId,
-    relatedPlayerId: target.id,
-    relatedClubId: buyer.id,
-  };
+    // 2) For expensive / elite players (or when no Asian club can afford a listed player), European / Global clubs step in!
+    const preferExternal =
+      eligibleBuyers.length === 0 ||
+      (target.overall >= 78 && Math.random() < 0.65) ||
+      (target.marketValue >= 5_000_000 && Math.random() < 0.55);
 
-  return { offers: [offer], news: [newsItem] };
+    if (!preferExternal && eligibleBuyers.length > 0) {
+      const buyer = eligibleBuyers[Math.floor(Math.random() * eligibleBuyers.length)];
+      fromClubId = buyer.id;
+      fromClubName = buyer.name;
+      fromLeagueName = leagueNameMap.get(buyer.leagueId) ?? 'Liga Asia';
+      const baseMult = isListed ? 0.84 + Math.random() * 0.24 : 0.9 + Math.random() * 0.25;
+      offerFeeEur = Math.max(
+        20_000,
+        Math.min(
+          Math.floor(buyer.budget * 0.88),
+          Math.round((target.marketValue * baseMult) / 5000) * 5000
+        )
+      );
+      maxWillingFeeEur = Math.max(
+        offerFeeEur,
+        Math.min(
+          Math.floor(buyer.budget * 0.95),
+          Math.round((offerFeeEur * (1.12 + Math.random() * 0.16)) / 5000) * 5000
+        )
+      );
+    } else if (isListed || target.overall >= 72 || target.marketValue >= 1_500_000) {
+      const ext = pickExternalBuyerForPlayer(target);
+      fromClubId = EXTERNAL_CLUB_ID;
+      fromClubName = ext.name;
+      fromLeagueName = ext.league;
+      const baseMult = isListed ? 0.88 + Math.random() * 0.24 : 0.95 + Math.random() * 0.25;
+      offerFeeEur = Math.max(
+        25_000,
+        Math.round((target.marketValue * baseMult) / 5000) * 5000
+      );
+      maxWillingFeeEur = Math.round((offerFeeEur * (1.14 + Math.random() * 0.18)) / 5000) * 5000;
+    } else {
+      continue;
+    }
+
+    const offerId = `in-offer-${matchday}-${target.id}-${Date.now()}-${offers.length}`;
+    const offer: IncomingTransferOffer = {
+      id: offerId,
+      season,
+      matchday,
+      expiresMatchday: matchday + 2,
+      playerId: target.id,
+      playerName: target.name,
+      playerPosition: target.position,
+      playerOvr: target.overall,
+      playerAge: target.age,
+      fromClubId,
+      fromClubName,
+      fromLeagueName,
+      offerFeeEur,
+      marketValueEur: target.marketValue,
+      maxWillingFeeEur,
+      status: 'PENDING',
+      message: `${fromClubName} (${fromLeagueName}) tertarik merekrut ${target.name} (${target.position}, OVR ${target.overall}) dan mengajukan penawaran resmi.`,
+    };
+
+    const newsItem: ClubNewsItem = {
+      id: `news-offer-${offerId}`,
+      season,
+      matchday,
+      category: 'OFFER',
+      title: `Tawaran Masuk: ${fromClubName} Incar ${target.name}`,
+      body: `${fromClubName} (${fromLeagueName}) resmi mengajukan penawaran transfer untuk ${target.name}. Buka tab Tawaran Masuk untuk menerima, menego harga, atau menolak.`,
+      isBreaking: target.overall >= 72 || offerFeeEur >= 1_000_000,
+      read: false,
+      relatedOfferId: offerId,
+      relatedPlayerId: target.id,
+      relatedClubId: fromClubId === EXTERNAL_CLUB_ID ? undefined : fromClubId,
+    };
+
+    offers.push(offer);
+    news.push(newsItem);
+  }
+
+  return { offers, news };
 }
 
 export function evaluateIncomingOfferCounter(
@@ -1456,31 +1605,114 @@ export function evaluateContractRenewal(
 }
 
 // ---------------------------------------------------------------------------
-// Weekly Training Progression
+// Weekly Training & Dynamic Potential Progression
 // ---------------------------------------------------------------------------
 
+/**
+ * Realistic weekly training progression:
+ * - Respects individual growthRate (FAST 1.45x / STANDARD 1.0x / SLOW 0.65x)
+ * - Prevents jumping 80 -> 90 in a single season (~1.5 to 3.5 OVR/season depending on trait, training, and form)
+ * - Even players at/near their basePotential can break through up to +3 if performing well
+ */
 export function applyWeeklyTraining(
   squad: Player[],
   focus: TrainingFocus,
   trainingLevel: number
 ): { improvedCount: number } {
   let improvedCount = 0;
-  // Higher training ground level (1..20) = higher weekly chance of stat progression (5%..24%)
-  const baseGrowChance = 0.04 + trainingLevel * 0.01;
+  // Balanced weekly base chance: Lv1 = 1.0%, Lv10 = 3.0%, Lv20 = 5.2% per week
+  const baseGrowChance = 0.008 + trainingLevel * 0.0022;
 
   for (const p of squad) {
     if (p.injuryWeeks > 0) continue;
+    ensurePlayerPotentialMetadata(p);
 
     // Physical focus gives extra stamina boost
     if (focus === 'PHYSICAL') {
       p.stamina = Math.min(100, p.stamina + 8);
     }
 
-    // Only players below potential (and generally <= 27) grow regularly
-    if (p.overall >= p.potential || p.age > 28) continue;
+    // Gradual in-season decline for players over 32 years old
+    if (p.age > 32 && p.overall > 46) {
+      const yearsOver32 = p.age - 32;
+      const gkFactor = p.position === 'GK' ? 0.55 : 1.0;
+      const trainingCushion = Math.max(0.65, 1 - trainingLevel * 0.015);
+      const weeklyDeclineChance = Math.min(0.08, (0.012 + yearsOver32 * 0.008) * gkFactor * trainingCushion);
+      if (Math.random() < weeklyDeclineChance) {
+        if (p.position === 'GK') p.stats.gk = Math.max(30, p.stats.gk - 1);
+        else if (['CB', 'LB', 'RB'].includes(p.position)) p.stats.def = Math.max(30, p.stats.def - 1);
+        else if (['LW', 'RW', 'CF', 'ST'].includes(p.position)) p.stats.atk = Math.max(30, p.stats.atk - 1);
+        else p.stats.mid = Math.max(30, p.stats.mid - 1);
+        p.overall = Math.max(46, p.overall - 1);
+        p.potential = Math.max(p.overall, Math.min(p.potential, p.overall));
+        p.marketValue = computeGlobalMarketValue(
+          p.overall,
+          p.age,
+          p.position,
+          p.potential,
+          p.seasonStats.avgRating
+        );
+      }
+      continue;
+    }
 
-    const ageBoost = p.age <= 21 ? 1.35 : p.age <= 24 ? 1.05 : 0.65;
-    if (Math.random() > baseGrowChance * ageBoost) continue;
+    const growthRate = getPlayerGrowthRate(p);
+    const basePot = p.basePotential ?? p.potential;
+    const isLowPotential = basePot <= p.overall + 2;
+    // Every player has a dynamic ceiling so nobody is permanently stuck:
+    // Low-potential players max out at basePotential + 3; high-potential players can push up to basePotential + 5
+    const dynamicCeiling = Math.min(99, basePot + (isLowPotential ? 3 : 5));
+    const effectiveCap = Math.max(p.potential, Math.min(dynamicCeiling, p.potential + 1));
+
+    // Max development age: SLOW late bloomers can still grow up to 30; others up to 28 (or 29 in top form)
+    const maxGrowAge = growthRate === 'SLOW' ? 30 : p.seasonStats.avgRating >= 7.3 ? 29 : 27;
+    if (p.age > maxGrowAge) continue;
+
+    // Can grow if below current potential, OR in standout form to break past potential up to dynamicCeiling
+    const canBreakthrough =
+      p.overall >= p.potential &&
+      p.overall < dynamicCeiling &&
+      p.seasonStats.appearances >= 8 &&
+      p.seasonStats.avgRating >= 7.35;
+    if (p.overall >= p.potential && !canBreakthrough) continue;
+
+    const rateMult = growthRate === 'FAST' ? 1.45 : growthRate === 'SLOW' ? 0.65 : 1.0;
+    const ageMult =
+      p.age <= 20
+        ? 1.25
+        : p.age <= 24
+        ? 1.0
+        : p.age <= 27
+        ? growthRate === 'SLOW'
+          ? 0.9
+          : 0.55
+        : 0.3;
+
+    // Playing time & form factor
+    const formMult =
+      p.seasonStats.appearances >= 3
+        ? p.seasonStats.avgRating >= 7.2 || p.form >= 78
+          ? 1.3
+          : p.seasonStats.avgRating >= 6.6
+          ? 1.0
+          : 0.7
+        : 0.5;
+
+    // Natural high-OVR dampener so 80 -> 90 takes multiple realistic seasons
+    const ovrDampener =
+      p.overall >= 88
+        ? 0.45
+        : p.overall >= 84
+        ? 0.6
+        : p.overall >= 79
+        ? 0.78
+        : 1.0;
+
+    const breakthroughMult = canBreakthrough ? 0.35 : 1.0;
+    const finalChance =
+      baseGrowChance * rateMult * ageMult * formMult * ovrDampener * breakthroughMult;
+
+    if (Math.random() > finalChance) continue;
 
     let grew = false;
     if (focus === 'ATTACK' && ['LW', 'RW', 'CF', 'ST', 'CAM', 'LM', 'RM'].includes(p.position)) {
@@ -1503,7 +1735,10 @@ export function applyWeeklyTraining(
     }
 
     if (grew) {
-      p.overall = Math.min(p.potential, p.overall + 1);
+      p.overall = Math.min(effectiveCap, p.overall + 1);
+      if (p.overall > p.potential) {
+        p.potential = p.overall;
+      }
       p.marketValue = Math.max(
         p.marketValue,
         computeGlobalMarketValue(p.overall, p.age, p.position, p.potential, p.seasonStats.avgRating)
@@ -1513,6 +1748,75 @@ export function applyWeeklyTraining(
   }
 
   return { improvedCount };
+}
+
+/**
+ * End-of-season Dynamic Potential & OVR evolution:
+ * - Potential can rise above basePotential (up to +3 for low-potential players, up to +5 for high-potential talents)
+ * - Potential can drop if a player plays poorly or barely plays
+ * - OVR growth/decline scales realistically with growthRate, age, and match performance
+ */
+export function applyEndOfSeasonDevelopment(
+  p: Player,
+  prevApps: number,
+  prevAvgRtg: number,
+  prevGA: number
+): void {
+  ensurePlayerPotentialMetadata(p);
+  const growthRate = getPlayerGrowthRate(p);
+  const basePot = p.basePotential ?? p.potential;
+  const isLowPotential = basePot <= p.overall + 2;
+  const maxDynamicPot = Math.min(99, basePot + (isLowPotential ? 3 : 5));
+
+  // 1) Dynamic Potential shift based on actual season performance
+  if (p.age <= 29) {
+    if (prevApps >= 14 && (prevAvgRtg >= 7.35 || prevGA >= 16)) {
+      const potGain = prevAvgRtg >= 7.7 ? 2 : 1;
+      p.potential = Math.min(maxDynamicPot, p.potential + potGain);
+    } else if (prevApps >= 8 && prevAvgRtg >= 7.05 && Math.random() < 0.45) {
+      p.potential = Math.min(maxDynamicPot, p.potential + 1);
+    } else if (
+      p.age >= 21 &&
+      p.potential > p.overall &&
+      ((prevApps >= 8 && prevAvgRtg < 6.35) || (prevApps < 4 && Math.random() < 0.55))
+    ) {
+      const potDrop = prevAvgRtg > 0 && prevAvgRtg < 6.1 ? 2 : 1;
+      p.potential = Math.max(p.overall, p.potential - potDrop);
+    }
+  }
+
+  // 2) End-of-season OVR evolution (modest & realistic; main growth happens gradually across seasons)
+  const maxGrowAge = growthRate === 'SLOW' ? 29 : 26;
+  if (p.age <= maxGrowAge && p.overall < p.potential) {
+    const rateChance = growthRate === 'FAST' ? 0.75 : growthRate === 'SLOW' ? 0.38 : 0.55;
+    const perfBonus = prevApps >= 10 && prevAvgRtg >= 7.15 ? 0.28 : prevApps < 4 ? -0.25 : 0;
+    if (Math.random() < Math.max(0.1, rateChance + perfBonus)) {
+      const step =
+        growthRate === 'FAST' && p.age <= 21 && prevAvgRtg >= 7.4 && p.overall < 80 ? 2 : 1;
+      p.overall = Math.min(p.potential, p.overall + step);
+    }
+  } else if (p.age > 32 && p.overall > 46) {
+    // Gradual age-related performance decline for players over 32 (both OVR & core stats)
+    const yearsOver32 = p.age - 32;
+    const isGk = p.position === 'GK';
+    const declineChance = isGk
+      ? Math.min(0.95, 0.45 + yearsOver32 * 0.12)
+      : Math.min(0.98, (prevAvgRtg >= 7.3 ? 0.65 : 0.85) + yearsOver32 * 0.05);
+    if (Math.random() < declineChance) {
+      const baseDrop =
+        yearsOver32 >= 5 ? 3 : yearsOver32 >= 3 ? 2 : yearsOver32 >= 2 && Math.random() < 0.45 ? 2 : 1;
+      const drop = isGk ? Math.max(1, Math.round(baseDrop * 0.7)) : baseDrop;
+      p.overall = Math.max(46, p.overall - drop);
+      p.potential = Math.max(p.overall, Math.min(p.potential, p.overall));
+      if (isGk) {
+        p.stats.gk = Math.max(30, p.stats.gk - drop);
+      } else {
+        p.stats.atk = Math.max(20, p.stats.atk - (['LW', 'RW', 'CF', 'ST', 'CAM'].includes(p.position) ? drop : Math.ceil(drop / 2)));
+        p.stats.mid = Math.max(20, p.stats.mid - (['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(p.position) ? drop : Math.ceil(drop / 2)));
+        p.stats.def = Math.max(20, p.stats.def - (['CB', 'LB', 'RB', 'CDM'].includes(p.position) ? drop : Math.ceil(drop / 2)));
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1618,6 +1922,8 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
     prospect.potential
   );
   const wage = computeRealisticWeeklyWage(marketValue, prospect.overall);
+  const r = Math.random();
+  const growthRate: GrowthRate = r < 0.24 ? 'FAST' : r < 0.78 ? 'STANDARD' : 'SLOW';
 
   return {
     id: prospect.id,
@@ -1631,6 +1937,8 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
     stats: prospect.stats,
     overall: prospect.overall,
     potential: prospect.potential,
+    basePotential: prospect.potential,
+    growthRate,
     stamina: 96,
     morale: 82,
     form: 70,
@@ -1652,6 +1960,315 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
 }
 
 // ---------------------------------------------------------------------------
+// Regional Youth Regen Generator & Global Population Maintenance
+// (Retired players are permanently removed and NEVER reused)
+// ---------------------------------------------------------------------------
+
+const REGIONAL_NAMES: Record<string, { first: string[]; last: string[] }> = {
+  AFF: {
+    first: [
+      'Arkhan', 'Bagas', 'Daffa', 'Farel', 'Gibran', 'Hafizh', 'Ihsan', 'Kadek', 'Marselino',
+      'Nabil', 'Pratama', 'Rafi', 'Rayhan', 'Saddil', 'Witan', 'Zaki', 'Supachai', 'Chanathip',
+      'Arif', 'Safawi', 'Quang', 'Hoang', 'Ikhsan', 'Ilhan', 'Lachlan', 'Riley',
+    ],
+    last: [
+      'Aditya', 'Alfarizi', 'Ardiansyah', 'Ferdinan', 'Hakim', 'Hidayat', 'Mahendra', 'Nugraha',
+      'Prasetyo', 'Putra', 'Ramadhan', 'Ridho', 'Saputra', 'Setiawan', 'Wijaya', 'Chaided',
+      'Aiman', 'Hai', 'Fandi', 'McGree', 'Boyle', 'Irvine',
+    ],
+  },
+  EAFF: {
+    first: [
+      'Haruto', 'Ren', 'Yuto', 'Sota', 'Kaito', 'Riku', 'Takumi', 'Kaoru', 'Daichi',
+      'Min-jae', 'Kang-in', 'Jae-sung', 'Hyun-jun', 'Seung-ho', 'Wei', 'Jun', 'Yuning', 'Hao',
+    ],
+    last: [
+      'Tanaka', 'Sato', 'Suzuki', 'Takahashi', 'Watanabe', 'Nakamura', 'Kobayashi', 'Kubo',
+      'Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Son', 'Zhang', 'Wang', 'Li', 'Chen', 'Wu',
+    ],
+  },
+  WAFF: {
+    first: [
+      'Salem', 'Firas', 'Abdullah', 'Mohammed', 'Sultan', 'Nasser', 'Hassan', 'Ali', 'Yasser',
+      'Khalid', 'Tariq', 'Omar', 'Faisal', 'Zaid', 'Akram', 'Almoez', 'Aymen', 'Musa',
+    ],
+    last: [
+      'Al-Dawsari', 'Al-Buraikan', 'Al-Shahrani', 'Al-Harbi', 'Al-Malki', 'Al-Ghamdi',
+      'Al-Mansoori', 'Al-Hashimi', 'Afif', 'Al-Haydos', 'Al-Tamari', 'Al-Naimat', 'Hussein',
+    ],
+  },
+  CAFA: {
+    first: [
+      'Mehdi', 'Sardar', 'Alireza', 'Saeid', 'Omid', 'Eldor', 'Abbosbek', 'Jaloliddin',
+      'Oston', 'Rustam', 'Manuchekhr', 'Alisher', 'Gulzhigit', 'Beknaz',
+    ],
+    last: [
+      'Taremi', 'Azmoun', 'Jahanbakhsh', 'Ezatolahi', 'Hosseini', 'Shomurodov',
+      'Fayzullaev', 'Masharipov', 'Urunov', 'Ashurmatov', 'Dzhalilov', 'Alykulov',
+    ],
+  },
+  SAFF: {
+    first: [
+      'Sunil', 'Lallianzuala', 'Anirudh', 'Sahal', 'Manvir', 'Apuia', 'Vikram', 'Nikhil',
+      'Jamal', 'Rakib', 'Shekh', 'Ali', 'Anjan', 'Bimal', 'Otis',
+    ],
+    last: [
+      'Chhetri', 'Chhangte', 'Thapa', 'Samad', 'Singh', 'Ralte', 'Partap', 'Poojary',
+      'Bhuyan', 'Hossain', 'Morsalin', 'Ashfaq', 'Bista', 'Magar', 'Khan',
+    ],
+  },
+};
+
+let regenSeqCounter = 1;
+
+export function createRegenPlayer(
+  clubId: string | null,
+  leagueId: string,
+  clubReputation: number,
+  academyLevel: number,
+  season: string,
+  preferredPos?: Position,
+  ageOverride?: number
+): Player {
+  const country = getCountryByLeagueId(leagueId);
+  const namePool = REGIONAL_NAMES[country.zone] ?? REGIONAL_NAMES.AFF;
+  const fn = namePool.first[Math.floor(Math.random() * namePool.first.length)];
+  const ln = namePool.last[Math.floor(Math.random() * namePool.last.length)];
+  const pos = preferredPos ?? POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
+  const age = ageOverride ?? 16 + Math.floor(Math.random() * 4); // 16-19
+
+  const repBase = Math.max(46, Math.min(73, Math.round(clubReputation * 0.8 + academyLevel * 0.35)));
+  const overall = Math.max(46, Math.min(74, repBase - 3 + Math.floor(Math.random() * 7)));
+
+  const wonderkidRoll = Math.random();
+  const wonderkidThreshold = 0.015 + academyLevel * 0.003;
+  let potential: number;
+  if (wonderkidRoll < wonderkidThreshold) {
+    potential = Math.min(95, Math.max(overall + 10, 84 + Math.floor(Math.random() * 10)));
+  } else {
+    const potBonus = 4 + Math.floor(Math.random() * (10 + Math.round(academyLevel * 0.45)));
+    potential = Math.min(92, Math.max(overall + 2, overall + potBonus));
+  }
+
+  const r = Math.random();
+  const growthRate: GrowthRate = r < 0.22 ? 'FAST' : r < 0.78 ? 'STANDARD' : 'SLOW';
+
+  const secPool = SECONDARY_MAP[pos];
+  const secCount = secPool.length === 0 ? 0 : Math.floor(Math.random() * Math.min(2, secPool.length + 1));
+  const secondaryPositions = secPool.slice(0, secCount);
+  const adaptability = 55 + Math.floor(Math.random() * 35);
+
+  const clamp = (v: number) => Math.max(20, Math.min(95, v));
+  const stats =
+    pos === 'GK'
+      ? { atk: 24, mid: 34, def: 38, gk: clamp(overall + 2) }
+      : ['CB', 'LB', 'RB'].includes(pos)
+      ? { atk: clamp(overall - 16), mid: clamp(overall - 8), def: clamp(overall + 2), gk: 16 }
+      : ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(pos)
+      ? { atk: clamp(overall - 6), mid: clamp(overall + 2), def: clamp(overall - 8), gk: 16 }
+      : { atk: clamp(overall + 3), mid: clamp(overall - 8), def: clamp(overall - 22), gk: 16 };
+
+  const marketValue = computeGlobalMarketValue(overall, age, pos, potential);
+  const wage = computeRealisticWeeklyWage(marketValue, overall);
+  const id = `regen-${season.replace('/', '-')}-${clubId ?? 'fa'}-${Date.now()}-${regenSeqCounter++}`;
+
+  return {
+    id,
+    clubId,
+    name: `${fn} ${ln}`,
+    age,
+    nationality: country.fifaCode,
+    position: pos,
+    secondaryPositions,
+    adaptability,
+    stats,
+    overall,
+    potential,
+    basePotential: potential,
+    growthRate,
+    stamina: 95,
+    morale: 80,
+    form: 70,
+    marketValue,
+    wage,
+    contractYears: clubId ? 3 : 0,
+    injuryWeeks: 0,
+    yellowCards: 0,
+    redCards: 0,
+    suspendedMatches: 0,
+    seasonStats: {
+      appearances: 0,
+      goals: 0,
+      assists: 0,
+      cleanSheets: 0,
+      avgRating: 0,
+    },
+  };
+}
+
+function pickNeededPositionForSquad(squad: Player[]): Position {
+  const gkCount = squad.filter((p) => p.position === 'GK').length;
+  if (gkCount < 2) return 'GK';
+  const defCount = squad.filter((p) => ['CB', 'LB', 'RB'].includes(p.position)).length;
+  if (defCount < 7) {
+    const defs: Position[] = ['CB', 'CB', 'LB', 'RB'];
+    return defs[Math.floor(Math.random() * defs.length)];
+  }
+  const midCount = squad.filter((p) => ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(p.position)).length;
+  if (midCount < 7) {
+    const mids: Position[] = ['CDM', 'CM', 'CM', 'CAM', 'LM', 'RM'];
+    return mids[Math.floor(Math.random() * mids.length)];
+  }
+  const atks: Position[] = ['LW', 'RW', 'CF', 'ST', 'ST'];
+  return atks[Math.floor(Math.random() * atks.length)];
+}
+
+/**
+ * Ensures EVERY club (or every AI club when skipUserClub=true) has at least MIN_SQUAD_SIZE (23) players.
+ * Pulls suitable Free Agents first, then promotes brand-new academy regens so squads never shrink to 14!
+ */
+export function ensureMinimumSquadSizes(
+  clubs: Club[],
+  players: Player[],
+  season: string,
+  userClubId?: string | null,
+  skipUserClub = false
+): number {
+  const squadMap = new Map<string, Player[]>();
+  const freeAgents: Player[] = [];
+  for (const p of players) {
+    if (p.clubId === EXTERNAL_CLUB_ID) continue;
+    if (!p.clubId) {
+      freeAgents.push(p);
+    } else {
+      const list = squadMap.get(p.clubId) ?? [];
+      list.push(p);
+      squadMap.set(p.clubId, list);
+    }
+  }
+
+  let addedCount = 0;
+  for (const club of clubs) {
+    if (skipUserClub && club.id === userClubId) continue;
+    const squad = squadMap.get(club.id) ?? [];
+    if (!squadMap.has(club.id)) squadMap.set(club.id, squad);
+
+    while (squad.length < MIN_SQUAD_SIZE) {
+      const neededPos = pickNeededPositionForSquad(squad);
+      // Try signing an affordable free agent matching position & tier first
+      const faIdx = freeAgents.findIndex(
+        (fa) =>
+          fa.clubId === null &&
+          (fa.position === neededPos || neededPos !== 'GK') &&
+          fa.overall <= club.reputation + 8 &&
+          fa.wage <= Math.max(2_500, club.wageBudget * 0.08)
+      );
+      if (faIdx >= 0) {
+        const fa = freeAgents.splice(faIdx, 1)[0];
+        fa.clubId = club.id;
+        fa.contractYears = 2;
+        squad.push(fa);
+      } else {
+        const regen = createRegenPlayer(
+          club.id,
+          club.leagueId,
+          club.reputation,
+          club.facilities.academy,
+          season,
+          neededPos
+        );
+        players.push(regen);
+        squad.push(regen);
+        addedCount += 1;
+      }
+    }
+  }
+
+  return addedCount;
+}
+
+/**
+ * Maintains a healthy global population of U23 players across clubs & free agents every season
+ * proportional to retirements so young talents (< 23) NEVER disappear after multiple seasons.
+ */
+export function maintainAnnualYouthPopulation(
+  clubs: Club[],
+  players: Player[],
+  season: string,
+  userClubId: string | null,
+  retiredCount: number,
+  activeLeagueIds?: Set<string>
+): number {
+  let created = 0;
+  const squadMap = new Map<string, Player[]>();
+  for (const p of players) {
+    if (!p.clubId || p.clubId === EXTERNAL_CLUB_ID) continue;
+    const list = squadMap.get(p.clubId) ?? [];
+    list.push(p);
+    squadMap.set(p.clubId, list);
+  }
+
+  // 1) Annual Youth Intake for AI clubs (especially in active leagues or clubs with few U23 players)
+  for (const club of clubs) {
+    if (club.id === userClubId) continue;
+    const squad = squadMap.get(club.id) ?? [];
+    const u23Count = squad.filter((p) => p.age <= 22).length;
+    const isActiveLeague = !activeLeagueIds || activeLeagueIds.has(club.leagueId);
+    const maxSquadCap = isActiveLeague ? 28 : 25;
+
+    if (squad.length < maxSquadCap && (u23Count < 5 || (isActiveLeague && squad.length < 25))) {
+      const intakeCount = u23Count < 3 ? 2 : 1;
+      for (let i = 0; i < intakeCount && squad.length < maxSquadCap; i++) {
+        const pos = pickNeededPositionForSquad(squad);
+        const regen = createRegenPlayer(
+          club.id,
+          club.leagueId,
+          club.reputation,
+          club.facilities.academy,
+          season,
+          pos,
+          16 + Math.floor(Math.random() * 4)
+        );
+        players.push(regen);
+        squad.push(regen);
+        created += 1;
+      }
+    }
+  }
+
+  // 2) Ensure every AI club meets MIN_SQUAD_SIZE (23)
+  created += ensureMinimumSquadSizes(clubs, players, season, userClubId, true);
+
+  // 3) Maintain a lively U22 Free Agent market (proportional to retirements, min 45 young free agents globally)
+  const existingYoungFAs = players.filter(
+    (p) => p.clubId === null && p.age <= 22
+  ).length;
+  const targetYoungFAs = Math.max(45, Math.min(90, Math.round(retiredCount * 0.25)));
+  const neededYoungFAs = Math.max(0, targetYoungFAs - existingYoungFAs);
+  const sampleClubs = activeLeagueIds
+    ? clubs.filter((c) => activeLeagueIds.has(c.leagueId))
+    : clubs;
+  const sourceClubs = sampleClubs.length > 0 ? sampleClubs : clubs;
+
+  for (let i = 0; i < neededYoungFAs && sourceClubs.length > 0; i++) {
+    const refClub = sourceClubs[Math.floor(Math.random() * sourceClubs.length)];
+    const regen = createRegenPlayer(
+      null,
+      refClub.leagueId,
+      refClub.reputation,
+      Math.max(4, refClub.facilities.academy),
+      season,
+      undefined,
+      17 + Math.floor(Math.random() * 5) // 17-21
+    );
+    players.push(regen);
+    created += 1;
+  }
+
+  return created;
+}
+
+// ---------------------------------------------------------------------------
 // Smart Financial & Squad-Aware AI Club Management
 // ---------------------------------------------------------------------------
 
@@ -1661,7 +2278,8 @@ export function runAIClubManagement(
   userClubId: string,
   season: string,
   matchday: number,
-  recentlySignedPlayers?: Record<string, { season: string; matchday: number }>
+  recentlySignedPlayers?: Record<string, { season: string; matchday: number }>,
+  activeLeagueIds?: Set<string>
 ): TransferNewsItem[] {
   const news: TransferNewsItem[] = [];
   const windowOpen = isTransferWindowOpen(matchday);
@@ -1708,8 +2326,11 @@ export function runAIClubManagement(
     if (idx >= 0) freeAgents.splice(idx, 1);
   };
 
-  // Shuffle club processing order each matchday so the same clubs don't always get first pick
-  const shuffledClubs = [...clubs];
+  // Focus weekly AI club management on active/simulated leagues for lightweight performance
+  const targetClubs = activeLeagueIds
+    ? clubs.filter((c) => activeLeagueIds.has(c.leagueId))
+    : clubs;
+  const shuffledClubs = [...targetClubs];
   for (let i = shuffledClubs.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [shuffledClubs[i], shuffledClubs[j]] = [shuffledClubs[j], shuffledClubs[i]];
@@ -1723,11 +2344,43 @@ export function runAIClubManagement(
   for (const club of shuffledClubs) {
     if (club.id === userClubId) continue;
     const squad = playersByClub.get(club.id) ?? [];
+    if (!playersByClub.has(club.id)) playersByClub.set(club.id, squad);
+
+    // 0) Enforce MIN_SQUAD_SIZE (23) for AI clubs as well!
+    while (squad.length < MIN_SQUAD_SIZE) {
+      const neededPos = pickNeededPositionForSquad(squad);
+      const faIdx = freeAgents.findIndex(
+        (fa) =>
+          fa.clubId === null &&
+          !isOnCooldown(fa.id) &&
+          (fa.position === neededPos || neededPos !== 'GK') &&
+          fa.wage <= Math.max(2_500, club.wageBudget * 0.08)
+      );
+      if (faIdx >= 0) {
+        const fa = freeAgents.splice(faIdx, 1)[0];
+        fa.clubId = club.id;
+        fa.contractYears = 2;
+        squad.push(fa);
+        markMoved(fa.id);
+      } else {
+        const regen = createRegenPlayer(
+          club.id,
+          club.leagueId,
+          club.reputation,
+          club.facilities.academy,
+          season,
+          neededPos
+        );
+        players.push(regen);
+        squad.push(regen);
+        markMoved(regen.id);
+      }
+    }
+
     const totalWages = squad.reduce((s, p) => s + p.wage, 0);
 
-    // 1) Financial protection: if budget is low or wages exceed 115% of wageBudget, offload a surplus player
-    if (windowOpen && (club.budget < 80_000 || totalWages > club.wageBudget * 1.15) && squad.length > 21) {
-      // Find a non-essential high-wage or aging player not on transfer cooldown
+    // 1) Financial protection: if budget is low or wages exceed 115% of wageBudget, offload a surplus player (NEVER below MIN_SQUAD_SIZE)
+    if (windowOpen && (club.budget < 80_000 || totalWages > club.wageBudget * 1.15) && squad.length > MIN_SQUAD_SIZE) {
       const candidate = [...squad]
         .filter((p) => p.position !== 'GK' && !isOnCooldown(p.id))
         .sort((a, b) => b.wage - a.wage)[0];
@@ -1735,7 +2388,7 @@ export function runAIClubManagement(
         const fee = Math.round((candidate.marketValue * 0.85) / 5000) * 5000;
         club.budget += fee;
         removeFromClubSquad(club.id, candidate.id);
-        candidate.clubId = null; // Moves to free market / external league
+        candidate.clubId = null;
         candidate.contractYears = 0;
         freeAgents.push(candidate);
         markMoved(candidate.id);
@@ -1791,7 +2444,7 @@ export function runAIClubManagement(
           }
           const sellerClub = clubById.get(p.clubId);
           const sellerSquad = playersByClub.get(p.clubId);
-          if (!sellerClub || !sellerSquad || sellerSquad.length <= 21) continue;
+          if (!sellerClub || !sellerSquad || sellerSquad.length <= MIN_SQUAD_SIZE) continue;
           // Prefer domestic / same-country targets (85% domestic, 15% cross-league)
           const sellerCountry = getCountryByLeagueId(sellerClub.leagueId).code;
           if (sellerCountry !== buyerCountry && Math.random() > 0.15) continue;

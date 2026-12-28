@@ -488,6 +488,11 @@ export function CompetitionsView() {
         </div>
       ) : subView === 'standings' ? (
         <div className="space-y-5">
+          {leagueFixtures.length === 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+              <strong>Mode Simulasi Ringan:</strong> Liga ini tidak disimulasikan musim ini karena tidak memiliki wakil di fase utama kompetisi AFC. Klub dari negara ini tetap berpeluang lolos melalui jatah koefisien AFC — saat lolos, liga akan otomatis disimulasikan.
+            </div>
+          )}
           <div
             className={`grid grid-cols-1 ${
               standingsTables.length > 1 ? 'xl:grid-cols-2' : ''
@@ -792,38 +797,58 @@ export function CompetitionsView() {
           </div>
 
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-            {mdFixtures.map((f) => {
-              const h = clubMap.get(f.homeClubId);
-              const a = clubMap.get(f.awayClubId);
-              if (!h || !a) return null;
-              const isUserMatch = f.homeClubId === userClubId || f.awayClubId === userClubId;
-              return (
-                <div
-                  key={f.id}
-                  className={`px-4 py-3 grid grid-cols-12 items-center gap-2 text-xs ${
-                    isUserMatch ? 'bg-emerald-50/60 dark:bg-emerald-950/25 font-bold' : ''
-                  }`}
-                >
-                  <div className="col-span-5 flex items-center justify-end gap-2 min-w-0">
-                    <span className="truncate text-right">{h.name}</span>
-                    <ClubBadge club={h} size="xs" />
-                  </div>
-                  <div className="col-span-2 text-center font-mono font-black">
-                    {f.played ? (
-                      <span className="px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 tabular-nums">
-                        {f.homeGoals} – {f.awayGoals}
+            {mdFixtures.length === 0 ? (
+              <div className="p-6 text-center text-xs text-zinc-500">
+                Liga ini tidak disimulasikan pada musim ini karena tidak memiliki wakil di fase utama kompetisi AFC. Jika klub dari negara ini lolos ke AFC musim depan, liga akan disimulasikan otomatis.
+              </div>
+            ) : (
+              mdFixtures.map((f) => {
+                const h = clubMap.get(f.homeClubId);
+                const a = clubMap.get(f.awayClubId);
+                if (!h || !a) return null;
+                const isUserMatch = f.homeClubId === userClubId || f.awayClubId === userClubId;
+                return (
+                  <div
+                    key={f.id}
+                    className={`px-3 sm:px-4 py-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 text-xs ${
+                      isUserMatch ? 'bg-emerald-50/60 dark:bg-emerald-950/25 font-bold' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setInspectClubId(h.id)}
+                      className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0 cursor-pointer hover:underline"
+                    >
+                      <span className="truncate text-right">{h.name}</span>
+                      <span className="shrink-0">
+                        <ClubBadge club={h} size="xs" />
                       </span>
-                    ) : (
-                      <span className="text-zinc-400">vs</span>
-                    )}
+                    </button>
+                    <div className="text-center font-mono font-black shrink-0">
+                      {f.played ? (
+                        <span className="inline-flex items-center justify-center whitespace-nowrap min-w-[54px] px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 tabular-nums">
+                          {f.homeGoals} - {f.awayGoals}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center justify-center whitespace-nowrap min-w-[44px] text-zinc-400">
+                          vs
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInspectClubId(a.id)}
+                      className="flex items-center justify-start gap-1.5 sm:gap-2 min-w-0 cursor-pointer hover:underline"
+                    >
+                      <span className="shrink-0">
+                        <ClubBadge club={a} size="xs" />
+                      </span>
+                      <span className="truncate text-left">{a.name}</span>
+                    </button>
                   </div>
-                  <div className="col-span-5 flex items-center gap-2 min-w-0">
-                    <ClubBadge club={a} size="xs" />
-                    <span className="truncate">{a.name}</span>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
       )}

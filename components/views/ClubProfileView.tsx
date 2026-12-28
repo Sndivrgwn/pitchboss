@@ -107,6 +107,38 @@ export function ClubProfileView() {
   const totalMV = useMemo(() => squad.reduce((s, p) => s + p.marketValue, 0), [squad]);
   const totalWage = useMemo(() => squad.reduce((s, p) => s + p.wage, 0), [squad]);
 
+  const financeStatus = useMemo(() => {
+    if (!club) return { label: 'Stabil', cls: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' };
+    if (club.budget < 0) {
+      return {
+        label: 'Defisit / Krisis',
+        cls: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300',
+      };
+    }
+    if (club.budget >= Math.max(10_000_000, totalWage * 40)) {
+      return {
+        label: 'Sangat Kaya',
+        cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300',
+      };
+    }
+    if (club.budget >= Math.max(1_000_000, totalWage * 16)) {
+      return {
+        label: 'Keuangan Sehat',
+        cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+      };
+    }
+    if (club.budget < Math.max(120_000, totalWage * 4)) {
+      return {
+        label: 'Ketat',
+        cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+      };
+    }
+    return {
+      label: 'Stabil',
+      cls: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+    };
+  }, [club, totalWage]);
+
   // 5-season squad MV trend chart (synthesizes realistic 4 prior seasons + current live value)
   const mvTrendData = useMemo(() => {
     if (!club) return [];
@@ -246,9 +278,74 @@ export function ClubProfileView() {
         </div>
       </section>
 
-      {/* TAB 1: OVERVIEW + MV & WAGE CHARTS */}
+      {/* TAB 1: OVERVIEW + FINANCE + MV & WAGE CHARTS */}
       {tab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="space-y-5">
+          {/* Club Financial Condition & Facilities */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Kondisi Keuangan &amp; Fasilitas Klub
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Ringkasan kas transfer, anggaran gaji mingguan, dan level infrastruktur {club.name}
+                </p>
+              </div>
+              <span className={`px-2.5 py-1 text-[11px] font-mono font-bold uppercase ${financeStatus.cls}`}>
+                {financeStatus.label}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="text-[10px] font-mono uppercase text-zinc-500">Kas / Budget Transfer</div>
+                <div
+                  className={`text-base sm:text-lg font-mono font-black mt-1 ${
+                    club.budget < 0 ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'
+                  }`}
+                >
+                  {formatMoney(club.budget, currency)}
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">Dana aktif klub</div>
+              </div>
+              <div className="border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="text-[10px] font-mono uppercase text-zinc-500">Anggaran Gaji / Mgg</div>
+                <div className="text-base sm:text-lg font-mono font-black mt-1">
+                  {formatMoney(club.wageBudget, currency)}
+                </div>
+                <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                  Terpakai {club.wageBudget > 0 ? Math.round((totalWage / club.wageBudget) * 100) : 0}% ({formatMoney(totalWage, currency)})
+                </div>
+              </div>
+              <div className="border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="text-[10px] font-mono uppercase text-zinc-500">Valuasi Skuad</div>
+                <div className="text-base sm:text-lg font-mono font-black mt-1">
+                  {formatMoney(totalMV, currency)}
+                </div>
+                <div className="text-[10px] text-zinc-400 mt-0.5">{squad.length} pemain terdaftar</div>
+              </div>
+              <div className="border border-zinc-200 dark:border-zinc-800 p-3">
+                <div className="text-[10px] font-mono uppercase text-zinc-500">Level Fasilitas</div>
+                <div className="text-xs font-mono font-bold mt-1.5 space-y-0.5">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Stadion</span>
+                    <span>Lv.{club.facilities.stadium}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Training</span>
+                    <span>Lv.{club.facilities.training}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500">Akademi</span>
+                    <span>Lv.{club.facilities.academy}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
             <div>
               <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
@@ -342,6 +439,7 @@ export function ClubProfileView() {
               </ResponsiveContainer>
             </div>
           </section>
+          </div>
         </div>
       )}
 

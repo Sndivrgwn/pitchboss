@@ -6,6 +6,7 @@ import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import { computeClubPowerRankings, type ClubRankingTier } from '@/lib/competition/clubRankingEngine';
 import { useGameStore } from '@/lib/store/useGameStore';
+import { formatMoney } from '@/lib/utils/currency';
 
 const PAGE_SIZE = 20;
 
@@ -20,6 +21,7 @@ const TIER_STYLES: Record<ClubRankingTier, string> = {
 
 export function ClubRankingPanel({ onInspectClub }: { onInspectClub: (clubId: string) => void }) {
   const {
+    currency,
     userClubId,
     clubs,
     players,
@@ -259,6 +261,7 @@ export function ClubRankingPanel({ onInspectClub }: { onInspectClub: (clubId: st
                 <th className="py-2.5 px-1.5 text-left">Klub</th>
                 <th className="py-2.5 px-1.5 text-left hidden sm:table-cell">Liga</th>
                 <th className="py-2.5 px-1.5 text-right">OVR</th>
+                <th className="py-2.5 px-1.5 text-right hidden md:table-cell">Kas</th>
                 <th className="py-2.5 px-1.5 text-right">Poin</th>
                 <th className="py-2.5 pl-1.5 pr-3 text-right">Tier Sponsor</th>
               </tr>
@@ -308,6 +311,15 @@ export function ClubRankingPanel({ onInspectClub }: { onInspectClub: (clubId: st
                       </div>
                     </td>
                     <td className="py-2.5 px-1.5 text-right font-mono font-bold">{r.xiOvr}</td>
+                    <td
+                      className={`py-2.5 px-1.5 text-right font-mono tabular-nums whitespace-nowrap hidden md:table-cell ${
+                        (c?.budget ?? 0) < 0
+                          ? 'text-red-600 font-bold'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {c ? formatMoney(c.budget, currency) : '—'}
+                    </td>
                     <td className="py-2.5 px-1.5 text-right font-mono font-black tabular-nums">
                       {r.points}
                     </td>

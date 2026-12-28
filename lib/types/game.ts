@@ -104,6 +104,10 @@ export const PlayerSeasonStatsSchema = z.object({
 });
 export type PlayerSeasonStats = z.infer<typeof PlayerSeasonStatsSchema>;
 
+export const GROWTH_RATES = ['FAST', 'STANDARD', 'SLOW'] as const;
+export const GrowthRateSchema = z.enum(GROWTH_RATES);
+export type GrowthRate = z.infer<typeof GrowthRateSchema>;
+
 export const PlayerSchema = z.object({
   id: z.string(),
   clubId: z.string().nullable(),
@@ -116,6 +120,8 @@ export const PlayerSchema = z.object({
   stats: PlayerStatsSchema,
   overall: z.number().int().min(1).max(99),
   potential: z.number().int().min(1).max(99),
+  basePotential: z.number().int().min(1).max(99).optional(),
+  growthRate: GrowthRateSchema.optional(),
   stamina: z.number().min(0).max(100),
   morale: z.number().min(0).max(100),
   form: z.number().min(0).max(100),
