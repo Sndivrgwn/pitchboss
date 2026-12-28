@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CheckCircle2, FileSignature, ShieldAlert, XCircle } from 'lucide-react';
+import { ArrowLeft, Binoculars, FileSignature } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -15,14 +15,13 @@ import {
 } from 'recharts';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
+import { NegotiationModal } from '@/components/NegotiationModal';
 import {
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
-  getExpectedRenewalWage,
   isForeignPlayer,
   isTransferWindowOpen,
   type PlayerClubHistoryEntry,
-  type TransferNegotiationResult,
 } from '@/lib/engine/managementEngine';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Player } from '@/lib/types/game';
@@ -93,13 +92,20 @@ export function PlayerProfileView() {
     clubs,
     players,
     playerHistory,
+    transferListedIds,
+    recentlySignedPlayers,
+    pendingTransfers,
+    hiredScouts,
+    scoutAssignments,
+    scoutReports,
     inspectedPlayerId,
     inspectedPlayerInitialMode,
     goBack,
     openClubProfile,
-    attemptTransfer,
+    setActiveTab,
     sellUserPlayer,
-    renewPlayerContract,
+    toggleTransferList,
+    assignScoutToPlayer,
   } = useGameStore();
 
   const player = players.find((p) => p.id === inspectedPlayerId);
@@ -108,14 +114,16 @@ export function PlayerProfileView() {
   const isOwnPlayer = player?.clubId === userClubId;
   const windowOpen = isTransferWindowOpen(currentMatchday);
 
-  const [mode, setMode] = useState<'none' | 'renew' | 'buy'>(inspectedPlayerInitialMode);
-  const [offerFee, setOfferFee] = useState(0);
-  const [offerWage, setOfferWage] = useState(500);
-  const [renewYears, setRenewYears] = useState(2);
-  const [feedback, setFeedback] = useState<TransferNegotiationResult | null>(null);
+  const [negoMode, setNegoMode] = useState<'buy' | 'renew' | null>(
+    inspectedPlayerInitialMode === 'renew'
+      ? 'renew'
+      : inspectedPlayerInitialMode === 'buy'
+      ? 'buy'
+      : null
+  );
   const [sellMsg, setSellMsg] = useState<string | null>(null);
+  const [scoutMsg, setScoutMsg] = useState<string | null>(null);
 
-  const renewalExpectation = player ? getExpectedRenewalWage(player) : null;
   const history = useMemo(
     () => (player ? playerHistory[player.id] ?? [] : []),
     [player, playerHistory]
@@ -135,17 +143,14 @@ export function PlayerProfileView() {
 
   useEffect(() => {
     if (!player) return;
-    setMode(inspectedPlayerInitialMode);
-    setFeedback(null);
-    setSellMsg(null);
-    setOfferFee(player.clubId === null ? 0 : player.marketValue);
-    const exp = getExpectedRenewalWage(player).expectedWageEur;
-    setOfferWage(
+    setNegoMode(
       inspectedPlayerInitialMode === 'renew'
-        ? exp
-        : Math.max(350, Math.round((player.wage * 1.08) / 50) * 50)
+        ? 'renew'
+        : inspectedPlayerInitialMode === 'buy'
+        ? 'buy'
+        : null
     );
-    setRenewYears(Math.min(4, Math.max(2, player.contractYears + 1)));
+    setSellMsg(null);
   }, [player?.id, inspectedPlayerInitialMode]);
 
   if (!player) {
@@ -166,23 +171,31 @@ export function PlayerProfileView() {
     ? isForeignPlayer(player.nationality, userClub.leagueId)
     : player.nationality !== 'IDN';
 
-  const handleRenewSubmit = () => {
-    const res = renewPlayerContract(player.id, renewYears, offerWage);
-    setFeedback(res);
-    if (res.counterWageEur) setOfferWage(res.counterWageEur);
-    if (res.accepted) setMode('none');
-  };
+  const isTransferListed = transferListedIds.includes(player.id);
+  const signedInfo = recentlySignedPlayers[player.id];
+  const onSellCooldown = Boolean(
+    signedInfo && signedInfo.season === season && currentMatchday - signedInfo.matchday < 12
+  );
 
-  const handleBuySubmit = () => {
-    const res = attemptTransfer(player.id, offerFee, offerWage);
-    setFeedback(res);
-    if (res.counterFeeEur !== undefined) setOfferFee(res.counterFeeEur);
-    if (res.counterWageEur !== undefined) setOfferWage(res.counterWageEur);
-    if (res.accepted) setMode('none');
+  const pendingTransfer = pendingTransfers.find((pt) => pt.playerId === player.id);
+  const scoutReport = scoutReports[player.id];
+  const pendingScoutTask = scoutAssignments.find(
+    (a) => a.type === 'PLAYER' && a.targetPlayerId === player.id
+  );
+  const idleScouts = hiredScouts.filter((s) => s.status === 'IDLE');
+
+  const handleDispatchScout = (scoutId: string) => {
+    const res = assignScoutToPlayer(scoutId, player.id);
+    setScoutMsg(res.message);
   };
 
   const handleSell = () => {
     const res = sellUserPlayer(player.id);
+    setSellMsg(res.message);
+  };
+
+  const handleToggleList = () => {
+    const res = toggleTransferList(player.id);
     setSellMsg(res.message);
   };
 
@@ -194,7 +207,13 @@ export function PlayerProfileView() {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
+      <NegotiationModal
+        open={negoMode !== null}
+        mode={negoMode ?? 'buy'}
+        playerId={player.id}
+        onClose={() => setNegoMode(null)}
+      />
       {/* Top Back Bar */}
       <div className="flex items-center justify-between gap-3">
         <button
@@ -219,7 +238,11 @@ export function PlayerProfileView() {
           <div className="flex items-center gap-4 min-w-0">
             <div className="w-16 h-16 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex flex-col items-center justify-center shrink-0">
               <span className="text-2xl font-mono font-black leading-none">{player.overall}</span>
-              <span className="text-[10px] font-mono opacity-75 mt-0.5">POT {player.potential}</span>
+              <span className="text-[9px] font-mono opacity-75 mt-0.5">
+                {scoutReport
+                  ? `POT ${scoutReport.estimatedPotMin}-${scoutReport.estimatedPotMax}`
+                  : 'POT ?'}
+              </span>
             </div>
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -361,155 +384,141 @@ export function PlayerProfileView() {
           </section>
 
           {/* Contract & Transfer Actions */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3">
             <h2 className="text-xs font-mono font-bold uppercase text-zinc-500 flex items-center gap-1.5">
               <FileSignature className="w-3.5 h-3.5" />
               Aksi Kontrak &amp; Transfer
             </h2>
 
-            {feedback && (
-              <div
-                className={`p-2.5 text-xs border flex items-start gap-2 ${
-                  feedback.accepted
-                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200'
-                }`}
-              >
-                {feedback.accepted ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-                ) : (
-                  <XCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                )}
-                <span>{feedback.reason}</span>
-              </div>
-            )}
-
             {sellMsg && (
-              <div className="p-2.5 text-xs border bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700">
+              <div className="p-2.5 text-xs border bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 rounded-lg">
                 {sellMsg}
               </div>
             )}
 
             {isOwnPlayer ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap gap-2">
+              <div className="space-y-2">
+                <button
+                  onClick={() => setNegoMode('renew')}
+                  className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                >
+                  Negosiasi Perpanjangan Kontrak
+                </button>
+                <div className="grid grid-cols-2 gap-2">
                   <button
-                    onClick={() => setMode(mode === 'renew' ? 'none' : 'renew')}
-                    className="flex-1 py-2 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
+                    onClick={handleToggleList}
+                    disabled={onSellCooldown && !isTransferListed}
+                    className={`py-2 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer ${
+                      isTransferListed
+                        ? 'bg-amber-500 text-zinc-950'
+                        : 'border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                    }`}
                   >
-                    Perpanjang Kontrak
+                    {isTransferListed ? 'Cabut Daftar Jual' : '+ Daftar Jual'}
                   </button>
                   <button
                     onClick={handleSell}
-                    disabled={!windowOpen}
-                    className="px-4 py-2 border border-red-300 dark:border-red-800 text-red-600 text-xs font-bold disabled:opacity-40 cursor-pointer"
+                    disabled={onSellCooldown}
+                    className="py-2 border border-red-300 dark:border-red-800 text-red-600 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
                   >
-                    Jual Pemain
+                    Jual Cepat (55% MV)
                   </button>
                 </div>
-
-                {mode === 'renew' && (
-                  <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-2.5 text-xs">
-                    {renewalExpectation?.demandReason && (
-                      <div className="flex items-start gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                        <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                        <span>
-                          Pemain {renewalExpectation.demandReason} (harapan:{' '}
-                          <strong>{formatMoney(renewalExpectation.expectedWageEur, currency)}/mgg</strong>).
-                        </span>
-                      </div>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-mono text-zinc-500">DURASI (TAHUN)</span>
-                        <select
-                          value={renewYears}
-                          onChange={(e) => setRenewYears(Number(e.target.value))}
-                          className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700"
-                        >
-                          {[1, 2, 3, 4, 5].map((y) => (
-                            <option key={y} value={y}>
-                              {y} Tahun
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="space-y-1">
-                        <span className="text-[10px] font-mono text-zinc-500">
-                          GAJI / MINGGU ({formatMoney(offerWage, currency)})
-                        </span>
-                        <input
-                          type="number"
-                          step={50}
-                          min={250}
-                          value={offerWage}
-                          onChange={(e) => setOfferWage(Number(e.target.value))}
-                          className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                        />
-                      </label>
-                    </div>
-                    <button
-                      onClick={handleRenewSubmit}
-                      className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
-                    >
-                      Kirim Tawaran Perpanjangan
-                    </button>
-                  </div>
+                {onSellCooldown && (
+                  <p className="text-[11px] text-zinc-500">
+                    Pemain baru direkrut (Pekan {signedInfo?.matchday}). Baru bisa masuk Daftar Jual / dijual pada bursa transfer berikutnya.
+                  </p>
                 )}
               </div>
             ) : (
-              <div className="space-y-3">
-                <button
-                  onClick={() => setMode(mode === 'buy' ? 'none' : 'buy')}
-                  disabled={!windowOpen && player.clubId !== null}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
-                >
-                  {player.clubId === null
-                    ? 'Rekrut Free Agent'
-                    : windowOpen
-                    ? 'Ajukan Tawaran Transfer'
-                    : 'Bursa Transfer Tutup (Buka Pekan 1–4 & 17–20)'}
-                </button>
+              <button
+                onClick={() => setNegoMode('buy')}
+                disabled={Boolean(pendingTransfer)}
+                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+              >
+                {pendingTransfer
+                  ? `Pra-Kontrak Disepakati (Gabung ${
+                      pendingTransfer.effectiveSeason === season
+                        ? `Pekan ${pendingTransfer.effectiveMatchday}`
+                        : `Musim ${pendingTransfer.effectiveSeason}`
+                    })`
+                  : player.clubId === null
+                  ? 'Negosiasi Rekrut Free Agent'
+                  : windowOpen
+                  ? 'Mulai Negosiasi Transfer (2 Tahap)'
+                  : 'Ajukan Pra-Kontrak Transfer (Gabung Bursa Berikutnya)'}
+              </button>
+            )}
+          </section>
 
-                {mode === 'buy' && (
-                  <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-2.5 text-xs">
-                    {player.clubId !== null && (
-                      <label className="block space-y-1">
-                        <span className="text-[10px] font-mono text-zinc-500">
-                          BIAYA TRANSFER EUR ({formatMoney(offerFee, currency)})
-                        </span>
-                        <input
-                          type="number"
-                          step={5000}
-                          min={0}
-                          value={offerFee}
-                          onChange={(e) => setOfferFee(Number(e.target.value))}
-                          className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                        />
-                      </label>
-                    )}
-                    <label className="block space-y-1">
-                      <span className="text-[10px] font-mono text-zinc-500">
-                        TAWARAN GAJI / MINGGU EUR ({formatMoney(offerWage, currency)})
-                      </span>
-                      <input
-                        type="number"
-                        step={50}
-                        min={250}
-                        value={offerWage}
-                        onChange={(e) => setOfferWage(Number(e.target.value))}
-                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                      />
-                    </label>
-                    <button
-                      onClick={handleBuySubmit}
-                      className="w-full py-2 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 font-bold cursor-pointer"
-                    >
-                      Konfirmasi Tawaran
-                    </button>
-                  </div>
-                )}
+          {/* Laporan Pencari Bakat (Hidden Potential System) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500 flex items-center gap-1.5">
+                <Binoculars className="w-3.5 h-3.5" />
+                Laporan Pencari Bakat
+              </h2>
+              {scoutReport && (
+                <span className="px-2 py-0.5 text-[10px] font-mono font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  GRADE {scoutReport.grade}
+                </span>
+              )}
+            </div>
+
+            {scoutMsg && (
+              <div className="p-2.5 text-xs border bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 rounded-lg">
+                {scoutMsg}
               </div>
+            )}
+
+            {scoutReport ? (
+              <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-500">Estimasi Potensi:</span>
+                  <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">
+                    {scoutReport.estimatedPotMin} – {scoutReport.estimatedPotMax}
+                  </strong>
+                </div>
+                <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                  {scoutReport.summary}
+                </p>
+                <div className="text-[10px] font-mono text-zinc-400 pt-1">
+                  Dipantau oleh {scoutReport.scoutName} ({scoutReport.scoutStars}★) • Pekan {scoutReport.matchday}
+                </div>
+              </div>
+            ) : pendingScoutTask ? (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+                <strong>{pendingScoutTask.scoutName} ({pendingScoutTask.scoutStars}★)</strong> sedang memantau pemain ini. Laporan selesai pada <strong>Pekan {pendingScoutTask.completesMatchday}</strong>.
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                Potensi asli pemain ini belum diketahui. Kirim pencari bakat untuk menilai potensi dan kualitas perkembangannya.
+              </p>
+            )}
+
+            {!pendingScoutTask && (
+              idleScouts.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {idleScouts.map((sc) => (
+                    <button
+                      key={sc.id}
+                      onClick={() => handleDispatchScout(sc.id)}
+                      className="px-3 py-1.5 rounded-lg sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Kirim {sc.name} ({sc.stars}★)
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  onClick={() => setActiveTab('transfers')}
+                  className="w-full py-2 rounded-lg sm:rounded-none border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold cursor-pointer"
+                >
+                  {hiredScouts.length === 0
+                    ? 'Rekrut Pencari Bakat di Menu Transfer →'
+                    : 'Semua Pencari Bakat Sedang Bertugas'}
+                </button>
+              )
             )}
           </section>
         </div>
@@ -667,6 +676,77 @@ export function PlayerProfileView() {
                   </tbody>
                 </table>
               </div>
+            )}
+          </section>
+
+          {/* Laporan Pencari Bakat (Hidden Potential System) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500 flex items-center gap-1.5">
+                <Binoculars className="w-3.5 h-3.5" />
+                Laporan Pencari Bakat
+              </h2>
+              {scoutReport && (
+                <span className="px-2 py-0.5 text-[10px] font-mono font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                  GRADE {scoutReport.grade}
+                </span>
+              )}
+            </div>
+
+            {scoutMsg && (
+              <div className="p-2.5 text-xs border bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 rounded-lg">
+                {scoutMsg}
+              </div>
+            )}
+
+            {scoutReport ? (
+              <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-500">Estimasi Potensi:</span>
+                  <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">
+                    {scoutReport.estimatedPotMin} – {scoutReport.estimatedPotMax}
+                  </strong>
+                </div>
+                <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                  {scoutReport.summary}
+                </p>
+                <div className="text-[10px] font-mono text-zinc-400 pt-1">
+                  Dipantau oleh {scoutReport.scoutName} ({scoutReport.scoutStars}★) • Pekan {scoutReport.matchday}
+                </div>
+              </div>
+            ) : pendingScoutTask ? (
+              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+                <strong>{pendingScoutTask.scoutName} ({pendingScoutTask.scoutStars}★)</strong> sedang memantau pemain ini. Laporan selesai pada <strong>Pekan {pendingScoutTask.completesMatchday}</strong>.
+              </div>
+            ) : (
+              <p className="text-xs text-zinc-500">
+                Potensi asli pemain ini belum diketahui. Kirim pencari bakat untuk menilai potensi dan kualitas perkembangannya.
+              </p>
+            )}
+
+            {!pendingScoutTask && (
+              idleScouts.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {idleScouts.map((sc) => (
+                    <button
+                      key={sc.id}
+                      onClick={() => handleDispatchScout(sc.id)}
+                      className="px-3 py-1.5 rounded-lg sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Kirim {sc.name} ({sc.stars}★)
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  onClick={() => setActiveTab('transfers')}
+                  className="w-full py-2 rounded-lg sm:rounded-none border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold cursor-pointer"
+                >
+                  {hiredScouts.length === 0
+                    ? 'Rekrut Pencari Bakat di Menu Transfer →'
+                    : 'Semua Pencari Bakat Sedang Bertugas'}
+                </button>
+              )
             )}
           </section>
         </div>

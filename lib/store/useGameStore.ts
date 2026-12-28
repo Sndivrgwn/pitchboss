@@ -35,12 +35,19 @@ import {
 import {
   applyWeeklyTraining,
   computeGlobalMarketValue,
+  computeNextStadiumCapacity,
   computeRealisticWeeklyWage,
   countForeignPlayers,
   estimateMatchAttendance,
+  evaluateClubTransferBid,
   evaluateContractRenewal,
+  evaluateIncomingOfferCounter,
+  evaluatePlayerContractOffer,
+  evaluateScoutReportForPlayer,
   evaluateSponsorTarget,
   evaluateTransferOffer,
+  EXTERNAL_CLUB_ID,
+  generateIncomingOffersForUserClub,
   generateManagerJobOffers,
   generateNextCupRound,
   generatePialaIndonesiaBracket,
@@ -48,31 +55,44 @@ import {
   getFacilityUpgradeCost,
   getForeignPlayerLimit,
   getForeignQuotaRules,
+  getFreeAgentSigningBonusEur,
   getWeeklyBroadcastIncome,
   getWeeklyFacilityUpkeep,
   isForeignPlayer,
   isTransferWindowOpen,
+  MAX_FACILITY_LEVEL,
   promoteProspectToPlayer,
+  resolveScoutSearchMission,
   runAIClubManagement,
+  type AutoPickMode,
   type BankLoan,
+  type ClubNewsItem,
   type CupMatch,
   type FacilityKey,
   type FinanceLedgerEntry,
+  type IncomingTransferOffer,
   type JobOffer,
   type LeagueChampionRecord,
   type ManagerProfile,
+  type PendingTransfer,
   type PlayerClubHistoryEntry,
+  type Scout,
+  type ScoutAssignment,
+  type ScoutReport,
   type SeasonHistoryEntry,
   type SponsorContract,
   type SponsorSlotType,
   type SponsorTierId,
+  type SquadRole,
   type TrainingFocus,
   type TransferNegotiationResult,
   type TransferNewsItem,
   type YouthProspect,
 } from '@/lib/engine/managementEngine';
 import {
+  computeAdaptiveAITactics,
   computeMatchRewards,
+  pickClubNaturalFormation,
   simulateMatchInstant,
   type MatchResultSummary,
   type PlayerMatchDelta,
@@ -96,6 +116,7 @@ export type NavTab =
   | 'squad'
   | 'calendar'
   | 'transfers'
+  | 'inbox'
   | 'club'
   | 'competitions'
   | 'matchday'
@@ -141,8 +162,17 @@ interface GameState extends GameSettings {
   lastSeasonResolution: SeasonResolution | null;
   lastSavedAt: string | null;
   trainingFocus: TrainingFocus;
+  autoPickMode: AutoPickMode;
   youthProspects: YouthProspect[];
   transferNews: TransferNewsItem[];
+  newsItems: ClubNewsItem[];
+  incomingOffers: IncomingTransferOffer[];
+  transferListedIds: string[];
+  recentlySignedPlayers: Record<string, { season: string; matchday: number }>;
+  pendingTransfers: PendingTransfer[];
+  hiredScouts: Scout[];
+  scoutAssignments: ScoutAssignment[];
+  scoutReports: Record<string, ScoutReport>;
   ticketPriceEur: number;
   sponsorTier: SponsorTierId;
   sponsorContracts: Partial<Record<SponsorSlotType, SponsorContract>>;
@@ -191,7 +221,8 @@ interface GameState extends GameSettings {
   setUserFormation: (formation: FormationId) => void;
   setUserMentality: (mentality: Mentality) => void;
   assignPlayerToSlot: (slotKey: string, playerId: string) => void;
-  autoPickUserLineup: () => void;
+  setAutoPickMode: (mode: AutoPickMode) => void;
+  autoPickUserLineup: (modeOverride?: AutoPickMode) => void;
 
   // Milestone 3: Management, Transfers, Training, Facilities, Academy
   setTrainingFocus: (focus: TrainingFocus) => void;
@@ -201,14 +232,33 @@ interface GameState extends GameSettings {
   attemptTransfer: (
     playerId: string,
     offerFeeEur: number,
-    offerWageEur: number
+    offerWageEur: number,
+    years?: number,
+    squadRole?: SquadRole
   ) => TransferNegotiationResult;
   sellUserPlayer: (playerId: string) => { ok: boolean; message: string; feeEur?: number };
+  toggleTransferList: (playerId: string) => { ok: boolean; message: string };
   renewPlayerContract: (
     playerId: string,
     years: number,
-    offeredWageEur: number
+    offeredWageEur: number,
+    squadRole?: SquadRole
   ) => TransferNegotiationResult;
+  markNewsRead: (newsId: string) => void;
+  markAllNewsRead: () => void;
+  acceptIncomingOffer: (offerId: string) => { ok: boolean; message: string };
+  rejectIncomingOffer: (offerId: string) => void;
+  counterIncomingOffer: (
+    offerId: string,
+    counterFeeEur: number
+  ) => { outcome: 'ACCEPTED' | 'COUNTERED' | 'REJECTED'; message: string; revisedFeeEur?: number };
+  hireScout: (scout: Scout) => { ok: boolean; message: string };
+  fireScout: (scoutId: string) => void;
+  assignScoutToPlayer: (scoutId: string, playerId: string) => { ok: boolean; message: string };
+  assignScoutToSearch: (
+    scoutId: string,
+    criteria: { searchZone: 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'; maxAge?: number; minOvr?: number }
+  ) => { ok: boolean; message: string };
   setTicketPriceEur: (price: number) => void;
   setSponsorTier: (tier: SponsorTierId) => void;
   signSponsorContract: (offer: SponsorContract) => { ok: boolean; message: string };
@@ -290,7 +340,8 @@ function buildBestLineupForClub(
   squad: Player[],
   leagueId: string,
   registeredForeignSet?: Set<string>,
-  unlimitedForeign = false
+  unlimitedForeign = false,
+  mode: AutoPickMode = 'OVR'
 ): { lineup: Record<string, string>; bench: string[] } {
   const slots = FORMATIONS[formation].slots;
   const rules = getForeignQuotaRules(leagueId);
@@ -311,13 +362,34 @@ function buildBestLineupForClub(
   const lineup: Record<string, string> = {};
   let foreignInXI = 0;
 
+  const scoreForMode = (p: Player, slotPos: Player['position']): number => {
+    const eff = getEffectiveSlotRating(p, slotPos);
+    switch (mode) {
+      case 'FRESHNESS':
+        // Strongly prioritize fresh players while still respecting position fit
+        return eff * 0.58 + p.stamina * 0.62;
+      case 'YOUTH':
+        // Strongly prioritize young players & wonderkids while keeping position sanity
+        return eff * 0.58 + Math.max(0, 34 - p.age) * 2.4 + Math.max(0, p.potential - p.overall) * 0.6;
+      case 'FORM': {
+        const ratingBonus = p.seasonStats.avgRating > 0 ? (p.seasonStats.avgRating - 6.0) * 10 : 0;
+        return eff * 0.58 + p.form * 0.35 + p.morale * 0.12 + ratingBonus;
+      }
+      case 'BALANCED':
+        return eff * 0.72 + p.stamina * 0.24 + p.form * 0.14;
+      case 'OVR':
+      default:
+        return eff;
+    }
+  };
+
   for (const slot of slots) {
     let best: Player | undefined;
     let bestScore = -1;
     for (const p of pool) {
       if (used.has(p.id)) continue;
       if (!unlimitedForeign && isForeignPlayer(p.nationality, leagueId) && foreignInXI >= rules.maxOnPitch) continue;
-      const score = getEffectiveSlotRating(p, slot.position);
+      const score = scoreForMode(p, slot.position);
       if (score > bestScore) {
         bestScore = score;
         best = p;
@@ -336,7 +408,13 @@ function buildBestLineupForClub(
 
   let foreignInMatchday = foreignInXI;
   const bench: string[] = [];
-  for (const p of pool.filter((x) => !used.has(x.id)).sort((a, b) => b.overall - a.overall)) {
+  const benchSort = (a: Player, b: Player) => {
+    if (mode === 'YOUTH') return a.age - b.age || b.potential - a.potential;
+    if (mode === 'FRESHNESS') return b.stamina - a.stamina || b.overall - a.overall;
+    if (mode === 'FORM') return b.form - a.form || b.overall - a.overall;
+    return b.overall - a.overall;
+  };
+  for (const p of pool.filter((x) => !used.has(x.id)).sort(benchSort)) {
     if (bench.length >= 9) break;
     if (!unlimitedForeign && isForeignPlayer(p.nationality, leagueId) && foreignInMatchday >= rules.maxMatchdaySquad) continue;
     bench.push(p.id);
@@ -377,19 +455,36 @@ function autoRegisterForeignPlayers(players: Player[], clubId: string, leagueId:
     .map((p) => p.id);
 }
 
-function normalizeBalancedWages(clubs: Club[], players: Player[]): void {
-  // Tiered realistic weekly wage scale so both Liga 1 & high-MV Saudi/European clubs stay solvent
+function normalizeBalancedWages(clubs: Club[], players: Player[], userClubId?: string | null): void {
+  // Normalize Market Value (no €256M bloat) & OVR-scaled Weekly Wages (OVR 90+ >= Rp10M, 80+ >= Rp4M, 70+ >= Rp800Jt)
   for (const p of players) {
-    const realisticMax = computeRealisticWeeklyWage(p.marketValue);
-    if (p.wage > realisticMax) {
-      p.wage = realisticMax;
-    }
+    p.marketValue = computeGlobalMarketValue(
+      p.overall,
+      p.age,
+      p.position,
+      p.potential,
+      p.seasonStats.avgRating,
+      p.seasonStats.goals + p.seasonStats.assists
+    );
+    p.wage = computeRealisticWeeklyWage(p.marketValue, p.overall);
   }
   for (const c of clubs) {
-    const totalWages = players
-      .filter((p) => p.clubId === c.id)
-      .reduce((s, p) => s + p.wage, 0);
+    const clubPlayers = players.filter((p) => p.clubId === c.id);
+    const totalWages = clubPlayers.reduce((s, p) => s + p.wage, 0);
     c.wageBudget = Math.max(8000, Math.round((totalWages * 1.35) / 500) * 500);
+    // Give AI clubs varied natural formations instead of everyone using 4-3-3
+    if (c.id !== userClubId && c.tactics.formation === '4-3-3') {
+      const naturalForm = pickClubNaturalFormation(c);
+      if (naturalForm !== '4-3-3') {
+        const { lineup, bench } = buildBestLineupForClub(naturalForm, clubPlayers, c.leagueId);
+        c.tactics = {
+          ...c.tactics,
+          formation: naturalForm,
+          lineup,
+          bench,
+        };
+      }
+    }
   }
 }
 
@@ -436,9 +531,18 @@ export const useGameStore = create<GameState>((set, get) => ({
   lastSeasonResolution: null,
   lastSavedAt: null,
   trainingFocus: 'BALANCED',
+  autoPickMode: 'OVR',
   youthProspects: [],
   transferNews: [],
-  ticketPriceEur: 2.2,
+  newsItems: [],
+  incomingOffers: [],
+  transferListedIds: [],
+  recentlySignedPlayers: {},
+  pendingTransfers: [],
+  hiredScouts: [],
+  scoutAssignments: [],
+  scoutReports: {},
+  ticketPriceEur: 7.0,
   sponsorTier: 'BALANCED',
   sponsorContracts: {},
   bankLoans: [],
@@ -614,11 +718,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       (c) => c.leagueId === userCountry.tier1LeagueId || c.leagueId === userCountry.tier2LeagueId
     );
     const initialProspects = userClubObj ? generateYouthProspects(userClubObj, 4, 0) : [];
-    const defaultTicket = userClubObj?.leagueId.endsWith('-liga-1') ? 2.2 : 1.4;
+    const defaultTicket = userClubObj?.leagueId.endsWith('-liga-1') ? 7.0 : 5.75;
     const initialRegForeign = userClubObj
       ? autoRegisterForeignPlayers(players, clubId, userClubObj.leagueId)
       : [];
-    const initialCup = generatePialaIndonesiaBracket(countryClubs);
+    const initialCup = generatePialaIndonesiaBracket(countryClubs, clubId);
     const initialCoeff = createInitialAfcCoefficients();
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], clubs)
@@ -637,8 +741,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       fixtures,
       lastSeasonResolution: null,
       trainingFocus: 'BALANCED',
+      autoPickMode: 'OVR',
       youthProspects: initialProspects,
       transferNews: [],
+      newsItems: userClubObj
+        ? [
+            {
+              id: `news-welcome-${Date.now()}`,
+              season: baseDb.season,
+              matchday: 1,
+              category: 'CLUB',
+              title: `Selamat Datang di ${userClubObj.name}!`,
+              body: `Manajemen ${userClubObj.name} resmi menunjuk ${managerName?.trim() || 'Pelatih Kepala'} untuk memimpin klub di musim ${baseDb.season}. Bursa transfer Pekan 1–4 telah dibuka!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: userClubObj.id,
+            },
+          ]
+        : [],
+      incomingOffers: [],
       ticketPriceEur: defaultTicket,
       sponsorTier: 'BALANCED',
       sponsorContracts: {},
@@ -719,7 +840,11 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const initialProspects = generateYouthProspects(customClub, 4, 0);
     const initialRegForeign = autoRegisterForeignPlayers(nextPlayers, customId, customClub.leagueId);
-    const initialCup = generatePialaIndonesiaBracket(nextClubs);
+    const customCountry = getCountryByLeagueId(customClub.leagueId);
+    const customCountryClubs = nextClubs.filter(
+      (c) => c.leagueId === customCountry.tier1LeagueId || c.leagueId === customCountry.tier2LeagueId
+    );
+    const initialCup = generatePialaIndonesiaBracket(customCountryClubs, customId);
     const initialCoeff = createInitialAfcCoefficients();
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], nextClubs)
@@ -738,9 +863,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       fixtures,
       lastSeasonResolution: null,
       trainingFocus: 'BALANCED',
+      autoPickMode: 'OVR',
       youthProspects: initialProspects,
       transferNews: [],
-      ticketPriceEur: 1.4,
+      newsItems: [
+        {
+          id: `news-welcome-${Date.now()}`,
+          season: baseDb.season,
+          matchday: 1,
+          category: 'CLUB',
+          title: `Klub Baru ${customClub.name} Resmi Berdiri!`,
+          body: `${input.managerName?.trim() || 'Pelatih Kepala'} siap memimpin ${customClub.name} memulai perjalanan bersejarah di musim ${baseDb.season}. Bursa transfer Pekan 1–4 telah dibuka!`,
+          isBreaking: true,
+          read: false,
+          relatedClubId: customClub.id,
+        },
+      ],
+      incomingOffers: [],
+      ticketPriceEur: 5.75,
       sponsorTier: 'BALANCED',
       sponsorContracts: {},
       bankLoans: [],
@@ -803,10 +943,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       fixtures: rec.fixtures,
       lastSeasonResolution: rec.lastSeasonResolution,
       trainingFocus: rec.trainingFocus ?? 'BALANCED',
+      autoPickMode: rec.autoPickMode ?? 'OVR',
       youthProspects: existingProspects,
       transferNews: rec.transferNews ?? [],
-      ticketPriceEur:
-        rec.ticketPriceEur ?? (userClubObj?.leagueId === 'idn-liga-1' ? 2.2 : 1.4),
+      newsItems: rec.newsItems ?? [],
+      incomingOffers: rec.incomingOffers ?? [],
+      transferListedIds: rec.transferListedIds ?? [],
+      recentlySignedPlayers: rec.recentlySignedPlayers ?? {},
+      pendingTransfers: rec.pendingTransfers ?? [],
+      hiredScouts: rec.hiredScouts ?? [],
+      scoutAssignments: rec.scoutAssignments ?? [],
+      scoutReports: rec.scoutReports ?? {},
+      ticketPriceEur: Math.max(
+        5.75,
+        rec.ticketPriceEur ?? (userClubObj?.leagueId.endsWith('-liga-1') ? 7.0 : 5.75)
+      ),
       sponsorTier: rec.sponsorTier ?? 'BALANCED',
       sponsorContracts: rec.sponsorContracts ?? {},
       bankLoans: rec.bankLoans ?? [],
@@ -832,7 +983,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       cupMatches:
         rec.cupMatches && rec.cupMatches.length > 0
           ? rec.cupMatches
-          : generatePialaIndonesiaBracket(rec.clubs),
+          : (() => {
+              const ct = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
+              const domClubs = rec.clubs.filter(
+                (c) => c.leagueId === ct.tier1LeagueId || c.leagueId === ct.tier2LeagueId
+              );
+              return generatePialaIndonesiaBracket(domClubs, rec.clubId);
+            })(),
       afcTournaments:
         rec.afcTournaments && rec.afcTournaments.length === 3
           ? rec.afcTournaments
@@ -893,8 +1050,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       fixtures: s.fixtures,
       lastSeasonResolution: s.lastSeasonResolution,
       trainingFocus: s.trainingFocus,
+      autoPickMode: s.autoPickMode,
       youthProspects: s.youthProspects,
       transferNews: s.transferNews,
+      newsItems: s.newsItems,
+      incomingOffers: s.incomingOffers,
+      transferListedIds: s.transferListedIds,
+      recentlySignedPlayers: s.recentlySignedPlayers,
+      pendingTransfers: s.pendingTransfers,
+      hiredScouts: s.hiredScouts,
+      scoutAssignments: s.scoutAssignments,
+      scoutReports: s.scoutReports,
       ticketPriceEur: s.ticketPriceEur,
       sponsorTier: s.sponsorTier,
       sponsorContracts: s.sponsorContracts,
@@ -940,8 +1106,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       fixtures: s.fixtures,
       lastSeasonResolution: s.lastSeasonResolution,
       trainingFocus: s.trainingFocus,
+      autoPickMode: s.autoPickMode,
       youthProspects: s.youthProspects,
       transferNews: s.transferNews,
+      newsItems: s.newsItems,
+      incomingOffers: s.incomingOffers,
+      transferListedIds: s.transferListedIds,
+      recentlySignedPlayers: s.recentlySignedPlayers,
+      pendingTransfers: s.pendingTransfers,
+      hiredScouts: s.hiredScouts,
+      scoutAssignments: s.scoutAssignments,
+      scoutReports: s.scoutReports,
       ticketPriceEur: s.ticketPriceEur,
       sponsorTier: s.sponsorTier,
       sponsorContracts: s.sponsorContracts,
@@ -1103,22 +1278,38 @@ export const useGameStore = create<GameState>((set, get) => ({
     });
   },
 
-  autoPickUserLineup: () => {
-    const { userClubId, clubs, players, registeredForeignIds, afcTournaments, currentMatchday } = get();
+  setAutoPickMode: (autoPickMode) => {
+    set({ autoPickMode });
+    void get().persistCurrentCareer();
+  },
+
+  autoPickUserLineup: (modeOverride) => {
+    const {
+      userClubId,
+      clubs,
+      players,
+      registeredForeignIds,
+      afcTournaments,
+      currentMatchday,
+      autoPickMode,
+    } = get();
     if (!userClubId) return;
     const club = clubs.find((c) => c.id === userClubId);
     if (!club) return;
     const squad = players.filter((p) => p.clubId === userClubId);
     const isAfcNext = hasPendingUserAfcMatch(afcTournaments, currentMatchday, userClubId);
+    const chosenMode = modeOverride ?? autoPickMode;
     const { lineup, bench } = buildBestLineupForClub(
       club.tactics.formation,
       squad,
       club.leagueId,
       new Set(registeredForeignIds),
-      isAfcNext
+      isAfcNext,
+      chosenMode
     );
 
     set({
+      autoPickMode: chosenMode,
       clubs: clubs.map((c) =>
         c.id === userClubId
           ? { ...c, tactics: { ...c.tactics, lineup, bench } }
@@ -1135,7 +1326,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
     const currentLevel = club.facilities[key];
     const cost = getFacilityUpgradeCost(key, currentLevel);
-    if (cost === null) return { ok: false, message: 'Fasilitas sudah mencapai Level maksimal (5).' };
+    if (cost === null) {
+      return { ok: false, message: `Fasilitas sudah mencapai Level maksimal (${MAX_FACILITY_LEVEL}).` };
+    }
     if (club.budget < cost) return { ok: false, message: 'Anggaran klub tidak mencukupi.' };
 
     const updatedClubs = clubs.map((c) => {
@@ -1145,7 +1338,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...c,
         budget: c.budget - cost,
         stadiumCapacity:
-          key === 'stadium' ? (c.stadiumCapacity ?? 15000) + 4500 : c.stadiumCapacity,
+          key === 'stadium'
+            ? computeNextStadiumCapacity(c.stadiumCapacity ?? 15000, currentLevel)
+            : c.stadiumCapacity,
         facilities: nextFacilities,
       };
     });
@@ -1203,30 +1398,128 @@ export const useGameStore = create<GameState>((set, get) => ({
     void get().persistCurrentCareer();
   },
 
-  attemptTransfer: (playerId, offerFeeEur, offerWageEur) => {
-    const { userClubId, clubs, players, currentMatchday, season, transferNews } = get();
+  attemptTransfer: (playerId, offerFeeEur, offerWageEur, years = 3, squadRole = 'FIRST_TEAM') => {
+    const {
+      userClubId,
+      clubs,
+      players,
+      currentMatchday,
+      season,
+      transferNews,
+      newsItems,
+      pendingTransfers,
+    } = get();
     const buyer = clubs.find((c) => c.id === userClubId);
     const player = players.find((p) => p.id === playerId);
     if (!buyer || !player) return { accepted: false, reason: 'Data pemain tidak ditemukan.' };
     if (player.clubId === buyer.id) return { accepted: false, reason: 'Pemain sudah di klub Anda.' };
-
-    const isFreeAgent = player.clubId === null;
-    if (!isFreeAgent && !isTransferWindowOpen(currentMatchday)) {
+    if (pendingTransfers.some((pt) => pt.playerId === player.id)) {
       return {
         accepted: false,
-        reason: 'Bursa transfer sedang tutup (buka pada Pekan 1–4 & 17–20). Hanya Free Agent yang bisa direkrut.',
+        reason: `${player.name} sudah terikat pra-kontrak transfer dan sedang menunggu bursa dibuka.`,
       };
     }
 
+    const isFreeAgent = player.clubId === null;
+    const windowOpen = isTransferWindowOpen(currentMatchday);
     const seller = player.clubId ? clubs.find((c) => c.id === player.clubId) : undefined;
-    const result = evaluateTransferOffer(player, seller, buyer, offerFeeEur, offerWageEur);
-    if (!result.accepted) return result;
+    if (!isFreeAgent) {
+      const clubCheck = evaluateClubTransferBid(player, seller, buyer, offerFeeEur);
+      if (!clubCheck.accepted) return clubCheck;
+    }
+    const playerCheck = evaluatePlayerContractOffer(
+      player,
+      buyer,
+      offerWageEur,
+      years,
+      squadRole,
+      false
+    );
+    if (!playerCheck.accepted) return playerCheck;
+
+    const signingCostEur = isFreeAgent ? getFreeAgentSigningBonusEur(player) : offerFeeEur;
+
+    // PRE-AGREEMENT TRANSFER: buying a contracted player outside the open window -> stays at seller until next window!
+    if (!isFreeAgent && !windowOpen && seller) {
+      const effectiveSeason = currentMatchday < 17 ? season : incrementSeasonLabel(season);
+      const effectiveMatchday = currentMatchday < 17 ? 17 : 1;
+      const arrivalLabel =
+        effectiveSeason === season
+          ? `Pekan ${effectiveMatchday}`
+          : `awal musim ${effectiveSeason}`;
+
+      const pt: PendingTransfer = {
+        id: `pt-${Date.now()}-${player.id}`,
+        playerId: player.id,
+        playerName: player.name,
+        position: player.position,
+        fromClubId: seller.id,
+        fromClubName: seller.name,
+        toClubId: buyer.id,
+        toClubName: buyer.name,
+        feeEur: offerFeeEur,
+        wageEur: offerWageEur,
+        contractYears: years,
+        effectiveSeason,
+        effectiveMatchday,
+      };
+
+      const updatedClubs = clubs.map((c) => {
+        if (c.id === buyer.id) return { ...c, budget: c.budget - offerFeeEur };
+        if (c.id === seller.id) return { ...c, budget: c.budget + offerFeeEur };
+        return c;
+      });
+
+      const preNews: ClubNewsItem = {
+        id: `news-pre-${Date.now()}-${player.id}`,
+        season,
+        matchday: currentMatchday,
+        category: 'TRANSFER',
+        title: `PRA-KONTRAK: ${player.name} Akan Gabung ${buyer.name}`,
+        body: `${buyer.name} mencapai kesepakatan dengan ${seller.name} untuk ${player.name} (${player.position}, OVR ${player.overall}). Ia akan tetap membela ${seller.name} hingga bursa transfer dibuka (${arrivalLabel}).`,
+        isBreaking: player.overall >= 72 || offerFeeEur >= 400_000,
+        read: true,
+        relatedPlayerId: player.id,
+        relatedClubId: buyer.id,
+      };
+
+      const preLedger = [
+        {
+          id: `fin-prebuy-${Date.now()}`,
+          season,
+          matchday: currentMatchday,
+          category: 'TRANSFER_OUT' as const,
+          label: `Pra-kontrak transfer: ${player.name} (gabung ${arrivalLabel})`,
+          amountEur: -offerFeeEur,
+        },
+        ...get().financeLedger,
+      ].slice(0, 120);
+
+      set({
+        clubs: updatedClubs,
+        pendingTransfers: [pt, ...pendingTransfers],
+        newsItems: [preNews, ...newsItems].slice(0, 80),
+        financeLedger: preLedger,
+      });
+      void get().persistCurrentCareer();
+      return {
+        accepted: true,
+        reason: `Pra-kontrak disepakati! ${player.name} tetap bermain di ${seller.name} dan resmi bergabung ke ${buyer.name} pada ${arrivalLabel}.`,
+      };
+    }
+
+    const result: TransferNegotiationResult = {
+      accepted: true,
+      reason: isFreeAgent
+        ? `${player.name} resmi bergabung sebagai Free Agent selama ${years} tahun!`
+        : `Kesepakatan tercapai! ${player.name} resmi pindah dari ${seller?.name ?? 'klub asal'} ke ${buyer.name}.`,
+    };
 
     // Auto-register newly signed foreign player ONLY if registration slot is still available & window is open
     let nextRegForeign = [...get().registeredForeignIds];
     if (
       isForeignPlayer(player.nationality, buyer.leagueId) &&
-      isTransferWindowOpen(currentMatchday) &&
+      windowOpen &&
       nextRegForeign.length < getForeignPlayerLimit(buyer.leagueId) &&
       !nextRegForeign.includes(player.id)
     ) {
@@ -1235,7 +1528,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const updatedClubs = clubs.map((c) => {
       if (c.id === buyer.id) {
-        return { ...c, budget: c.budget - offerFeeEur };
+        return { ...c, budget: c.budget - signingCostEur };
       }
       if (seller && c.id === seller.id) {
         // Remove sold player from seller lineup/bench
@@ -1262,7 +1555,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             ...p,
             clubId: buyer.id,
             wage: offerWageEur,
-            contractYears: 3,
+            contractYears: years,
             morale: Math.min(100, p.morale + 8),
           }
         : p
@@ -1280,16 +1573,33 @@ export const useGameStore = create<GameState>((set, get) => ({
       type: isFreeAgent ? 'FREE_AGENT' : 'TRANSFER',
     };
 
+    const clubNews: ClubNewsItem = {
+      id: `news-tr-in-${Date.now()}-${player.id}`,
+      season,
+      matchday: currentMatchday,
+      category: 'TRANSFER',
+      title: `RESMI: ${player.name} Bergabung ke ${buyer.name}`,
+      body: isFreeAgent
+        ? `${buyer.name} resmi mengamankan jasa ${player.name} (${player.position}, OVR ${player.overall}) secara bebas transfer dengan kontrak ${years} tahun.`
+        : `${buyer.name} resmi mendatangkan ${player.name} (${player.position}, OVR ${player.overall}) dari ${seller?.name ?? 'klub asal'} dengan kontrak ${years} tahun.`,
+      isBreaking: player.overall >= 72 || offerFeeEur >= 400_000,
+      read: true,
+      relatedPlayerId: player.id,
+      relatedClubId: buyer.id,
+    };
+
     const newLedger =
-      offerFeeEur > 0
+      signingCostEur > 0
         ? [
             {
               id: `fin-buy-${Date.now()}`,
               season,
               matchday: currentMatchday,
               category: 'TRANSFER_OUT' as const,
-              label: `Transfer masuk: ${player.name}`,
-              amountEur: -offerFeeEur,
+              label: isFreeAgent
+                ? `Biaya Tanda Tangan Free Agent: ${player.name}`
+                : `Transfer masuk: ${player.name}`,
+              amountEur: -signingCostEur,
             },
             ...get().financeLedger,
           ].slice(0, 120)
@@ -1299,7 +1609,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       clubs: updatedClubs,
       players: updatedPlayers,
       registeredForeignIds: nextRegForeign,
+      recentlySignedPlayers: {
+        ...get().recentlySignedPlayers,
+        [player.id]: { season, matchday: currentMatchday },
+      },
       transferNews: [newsItem, ...transferNews].slice(0, 60),
+      newsItems: [clubNews, ...newsItems].slice(0, 80),
       financeLedger: newLedger,
     });
     void get().persistCurrentCareer();
@@ -1307,24 +1622,37 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   sellUserPlayer: (playerId) => {
-    const { userClubId, clubs, players, currentMatchday, season, transferNews } = get();
-    if (!isTransferWindowOpen(currentMatchday)) {
-      return {
-        ok: false,
-        message: 'Bursa transfer sedang tutup (buka Pekan 1–4 & 17–20).',
-      };
-    }
+    const {
+      userClubId,
+      clubs,
+      players,
+      currentMatchday,
+      season,
+      transferNews,
+      recentlySignedPlayers,
+      transferListedIds,
+    } = get();
     const club = clubs.find((c) => c.id === userClubId);
     const player = players.find((p) => p.id === playerId && p.clubId === userClubId);
     if (!club || !player) return { ok: false, message: 'Pemain tidak ditemukan.' };
+
+    // Anti-Flip Cooldown: newly signed player cannot be sold in the same transfer window (< 12 matchdays)
+    const signedInfo = recentlySignedPlayers[player.id];
+    if (signedInfo && signedInfo.season === season && currentMatchday - signedInfo.matchday < 12) {
+      return {
+        ok: false,
+        message: `${player.name} baru saja direkrut (Pekan ${signedInfo.matchday}). Baru bisa dijual pada bursa transfer berikutnya.`,
+      };
+    }
 
     const clubSquad = players.filter((p) => p.clubId === userClubId);
     if (clubSquad.length <= 16) {
       return { ok: false, message: 'Skuad minimal harus memiliki 16 pemain.' };
     }
 
-    const feeEur = Math.max(15_000, Math.round((player.marketValue * 0.9) / 5000) * 5000);
-    // Find an AI club that can afford this player, otherwise external buyer
+    // Quick Sell gives 55% of Market Value (use Daftar Jual for 85-120% MV via incoming offers!)
+    const feeEur = Math.max(10_000, Math.round((player.marketValue * 0.55) / 5000) * 5000);
+    // Find an AI club that can afford this player, otherwise sold permanently abroad (NEVER back to Free Agent!)
     const aiBuyer = clubs.find(
       (c) => c.id !== userClubId && c.budget >= feeEur * 1.4
     );
@@ -1355,8 +1683,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       p.id === player.id
         ? {
             ...p,
-            clubId: aiBuyer ? aiBuyer.id : null,
-            contractYears: aiBuyer ? 2 : 0,
+            clubId: aiBuyer ? aiBuyer.id : EXTERNAL_CLUB_ID,
+            contractYears: aiBuyer ? 2 : 3,
           }
         : p
     );
@@ -1378,7 +1706,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       season,
       matchday: currentMatchday,
       category: 'TRANSFER_IN',
-      label: `Penjualan pemain: ${player.name}`,
+      label: `Jual cepat: ${player.name}`,
       amountEur: feeEur,
     };
 
@@ -1386,6 +1714,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       clubs: updatedClubs,
       players: updatedPlayers,
       registeredForeignIds: get().registeredForeignIds.filter((id) => id !== player.id),
+      transferListedIds: transferListedIds.filter((id) => id !== player.id),
       transferNews: [newsItem, ...transferNews].slice(0, 60),
       financeLedger: [sellLedger, ...get().financeLedger].slice(0, 120),
     });
@@ -1395,17 +1724,59 @@ export const useGameStore = create<GameState>((set, get) => ({
     return {
       ok: true,
       feeEur,
-      message: `${player.name} terjual ke ${aiBuyer ? aiBuyer.name : 'Klub Luar Negeri'}!`,
+      message: `${player.name} terjual cepat (55% MV) ke ${aiBuyer ? aiBuyer.name : 'Klub Luar Negeri'}!`,
     };
   },
 
-  renewPlayerContract: (playerId, years, offeredWageEur) => {
-    const { userClubId, players } = get();
+  toggleTransferList: (playerId) => {
+    const { userClubId, players, transferListedIds, recentlySignedPlayers, season, currentMatchday } =
+      get();
     const player = players.find((p) => p.id === playerId && p.clubId === userClubId);
-    if (!player) return { accepted: false, reason: 'Pemain tidak ditemukan.' };
+    if (!player) return { ok: false, message: 'Pemain tidak ditemukan.' };
 
-    const res = evaluateContractRenewal(player, years, offeredWageEur);
+    const isListed = transferListedIds.includes(playerId);
+    if (isListed) {
+      set({ transferListedIds: transferListedIds.filter((id) => id !== playerId) });
+      void get().persistCurrentCareer();
+      return { ok: true, message: `${player.name} dicabut dari Daftar Jual.` };
+    }
+
+    const signedInfo = recentlySignedPlayers[player.id];
+    if (signedInfo && signedInfo.season === season && currentMatchday - signedInfo.matchday < 12) {
+      return {
+        ok: false,
+        message: `${player.name} baru direkrut (Pekan ${signedInfo.matchday}). Baru bisa masuk Daftar Jual pada bursa berikutnya.`,
+      };
+    }
+
+    set({ transferListedIds: [...transferListedIds, playerId] });
+    void get().persistCurrentCareer();
+    return {
+      ok: true,
+      message: `${player.name} dimasukkan ke Daftar Jual! Tawaran dari klub lain akan masuk ke Berita & Info saat bursa dibuka.`,
+    };
+  },
+
+  renewPlayerContract: (playerId, years, offeredWageEur, squadRole = 'FIRST_TEAM') => {
+    const { userClubId, clubs, players, season, currentMatchday, newsItems } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    const player = players.find((p) => p.id === playerId && p.clubId === userClubId);
+    if (!player || !club) return { accepted: false, reason: 'Pemain tidak ditemukan.' };
+
+    const res = evaluatePlayerContractOffer(player, club, offeredWageEur, years, squadRole, true);
     if (!res.accepted) return res;
+
+    const clubNews: ClubNewsItem = {
+      id: `news-renew-${Date.now()}-${player.id}`,
+      season,
+      matchday: currentMatchday,
+      category: 'CLUB',
+      title: `Kontrak Baru: ${player.name} Bertahan ${years} Tahun`,
+      body: `${player.name} (${player.position}, OVR ${player.overall}) resmi menandatangani perpanjangan kontrak bersama ${club.name} selama ${years} tahun.`,
+      read: true,
+      relatedPlayerId: player.id,
+      relatedClubId: club.id,
+    };
 
     set({
       players: players.map((p) =>
@@ -1418,13 +1789,303 @@ export const useGameStore = create<GameState>((set, get) => ({
             }
           : p
       ),
+      newsItems: [clubNews, ...newsItems].slice(0, 80),
     });
     void get().persistCurrentCareer();
     return res;
   },
 
+  markNewsRead: (newsId) => {
+    set({
+      newsItems: get().newsItems.map((n) => (n.id === newsId ? { ...n, read: true } : n)),
+    });
+  },
+
+  markAllNewsRead: () => {
+    set({
+      newsItems: get().newsItems.map((n) => ({ ...n, read: true })),
+    });
+  },
+
+  acceptIncomingOffer: (offerId) => {
+    const {
+      userClubId,
+      clubs,
+      players,
+      incomingOffers,
+      season,
+      currentMatchday,
+      transferNews,
+      newsItems,
+      financeLedger,
+      registeredForeignIds,
+    } = get();
+    const offer = incomingOffers.find((o) => o.id === offerId && o.status === 'PENDING');
+    if (!offer || !userClubId) {
+      return { ok: false, message: 'Tawaran sudah tidak berlaku.' };
+    }
+    const userClub = clubs.find((c) => c.id === userClubId);
+    const buyerClub = clubs.find((c) => c.id === offer.fromClubId);
+    const player = players.find((p) => p.id === offer.playerId && p.clubId === userClubId);
+    if (!userClub || !player) {
+      return { ok: false, message: 'Pemain sudah tidak berada di skuad Anda.' };
+    }
+    const clubSquad = players.filter((p) => p.clubId === userClubId);
+    if (clubSquad.length <= 16) {
+      return { ok: false, message: 'Skuad minimal harus memiliki 16 pemain.' };
+    }
+
+    const feeEur = offer.offerFeeEur;
+    const updatedClubs = clubs.map((c) => {
+      if (c.id === userClubId) {
+        const nextLineup = { ...c.tactics.lineup };
+        for (const [k, v] of Object.entries(nextLineup)) {
+          if (v === player.id) delete nextLineup[k];
+        }
+        return {
+          ...c,
+          budget: c.budget + feeEur,
+          tactics: {
+            ...c.tactics,
+            lineup: nextLineup,
+            bench: c.tactics.bench.filter((id) => id !== player.id),
+          },
+        };
+      }
+      if (buyerClub && c.id === buyerClub.id) {
+        return { ...c, budget: Math.max(0, c.budget - feeEur) };
+      }
+      return c;
+    });
+
+    const updatedPlayers = players.map((p) =>
+      p.id === player.id
+        ? { ...p, clubId: buyerClub ? buyerClub.id : null, contractYears: buyerClub ? 3 : 0 }
+        : p
+    );
+
+    const updatedOffers = incomingOffers.map((o) =>
+      o.id === offerId
+        ? { ...o, status: 'ACCEPTED' as const }
+        : o.playerId === player.id && o.status === 'PENDING'
+        ? { ...o, status: 'EXPIRED' as const }
+        : o
+    );
+
+    const trNews: TransferNewsItem = {
+      id: `tr-in-acc-${Date.now()}-${player.id}`,
+      season,
+      matchday: currentMatchday,
+      playerName: player.name,
+      position: player.position,
+      fromClubName: userClub.name,
+      toClubName: offer.fromClubName,
+      feeEur,
+      type: 'TRANSFER',
+    };
+
+    const clubNews: ClubNewsItem = {
+      id: `news-in-acc-${Date.now()}-${player.id}`,
+      season,
+      matchday: currentMatchday,
+      category: 'TRANSFER',
+      title: `RESMI: ${player.name} Dilepas ke ${offer.fromClubName}`,
+      body: `${userClub.name} menerima tawaran dari ${offer.fromClubName} untuk ${player.name} (${player.position}, OVR ${player.overall}). Dana transfer telah masuk ke kas klub.`,
+      isBreaking: feeEur >= 300_000,
+      read: true,
+      relatedPlayerId: player.id,
+      relatedClubId: offer.fromClubId,
+    };
+
+    const ledger: FinanceLedgerEntry = {
+      id: `fin-sell-offer-${Date.now()}`,
+      season,
+      matchday: currentMatchday,
+      category: 'TRANSFER_IN',
+      label: `Penjualan ${player.name} ke ${offer.fromClubName}`,
+      amountEur: feeEur,
+    };
+
+    set({
+      clubs: updatedClubs,
+      players: updatedPlayers,
+      incomingOffers: updatedOffers,
+      registeredForeignIds: registeredForeignIds.filter((id) => id !== player.id),
+      transferListedIds: get().transferListedIds.filter((id) => id !== player.id),
+      transferNews: [trNews, ...transferNews].slice(0, 60),
+      newsItems: [clubNews, ...newsItems].slice(0, 80),
+      financeLedger: [ledger, ...financeLedger].slice(0, 120),
+    });
+    get().autoPickUserLineup();
+    void get().persistCurrentCareer();
+    return { ok: true, message: `${player.name} resmi dijual ke ${offer.fromClubName}!` };
+  },
+
+  rejectIncomingOffer: (offerId) => {
+    set({
+      incomingOffers: get().incomingOffers.map((o) =>
+        o.id === offerId ? { ...o, status: 'REJECTED' as const } : o
+      ),
+    });
+    void get().persistCurrentCareer();
+  },
+
+  counterIncomingOffer: (offerId, counterFeeEur) => {
+    const offer = get().incomingOffers.find((o) => o.id === offerId && o.status === 'PENDING');
+    if (!offer) {
+      return { outcome: 'REJECTED', message: 'Tawaran sudah tidak berlaku.' };
+    }
+    const evalRes = evaluateIncomingOfferCounter(offer, counterFeeEur);
+    if (evalRes.outcome === 'ACCEPTED' && evalRes.revisedFeeEur !== undefined) {
+      set({
+        incomingOffers: get().incomingOffers.map((o) =>
+          o.id === offerId ? { ...o, offerFeeEur: evalRes.revisedFeeEur! } : o
+        ),
+      });
+      const acc = get().acceptIncomingOffer(offerId);
+      return {
+        outcome: 'ACCEPTED',
+        message: acc.ok ? evalRes.message : acc.message,
+        revisedFeeEur: evalRes.revisedFeeEur,
+      };
+    }
+    if (evalRes.outcome === 'COUNTERED' && evalRes.revisedFeeEur !== undefined) {
+      set({
+        incomingOffers: get().incomingOffers.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                offerFeeEur: evalRes.revisedFeeEur!,
+                message: `${o.fromClubName} menaikkan tawaran terakhir mereka untuk ${o.playerName}.`,
+              }
+            : o
+        ),
+      });
+      void get().persistCurrentCareer();
+      return evalRes;
+    }
+    set({
+      incomingOffers: get().incomingOffers.map((o) =>
+        o.id === offerId ? { ...o, status: 'REJECTED' as const } : o
+      ),
+    });
+    void get().persistCurrentCareer();
+    return evalRes;
+  },
+
+  hireScout: (scout) => {
+    const { userClubId, clubs, hiredScouts, season, currentMatchday, financeLedger } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
+    if (hiredScouts.length >= 3) {
+      return { ok: false, message: 'Maksimal 3 pencari bakat aktif secara bersamaan.' };
+    }
+    if (hiredScouts.some((s) => s.id === scout.id)) {
+      return { ok: false, message: `${scout.name} sudah bekerja di klub Anda.` };
+    }
+    if (club.budget < scout.hiringFeeEur) {
+      return { ok: false, message: 'Anggaran kas tidak mencukupi untuk merekrut pencari bakat ini.' };
+    }
+
+    const ledgerEntry: FinanceLedgerEntry = {
+      id: `fin-scout-hire-${Date.now()}`,
+      season,
+      matchday: currentMatchday,
+      category: 'FACILITY',
+      label: `Rekrut Pencari Bakat: ${scout.name} (${scout.stars}★)`,
+      amountEur: -scout.hiringFeeEur,
+    };
+
+    set({
+      clubs: clubs.map((c) =>
+        c.id === userClubId ? { ...c, budget: c.budget - scout.hiringFeeEur } : c
+      ),
+      hiredScouts: [...hiredScouts, { ...scout, status: 'IDLE' }],
+      financeLedger: [ledgerEntry, ...financeLedger].slice(0, 120),
+    });
+    void get().persistCurrentCareer();
+    return { ok: true, message: `${scout.name} (${scout.stars}★) resmi bergabung sebagai pencari bakat!` };
+  },
+
+  fireScout: (scoutId) => {
+    set({
+      hiredScouts: get().hiredScouts.filter((s) => s.id !== scoutId),
+      scoutAssignments: get().scoutAssignments.filter((a) => a.scoutId !== scoutId),
+    });
+    void get().persistCurrentCareer();
+  },
+
+  assignScoutToPlayer: (scoutId, playerId) => {
+    const { hiredScouts, scoutAssignments, players, currentMatchday } = get();
+    const scout = hiredScouts.find((s) => s.id === scoutId);
+    const player = players.find((p) => p.id === playerId);
+    if (!scout || !player) return { ok: false, message: 'Pencari bakat atau pemain tidak ditemukan.' };
+    if (scout.status !== 'IDLE') {
+      return { ok: false, message: `${scout.name} sedang menjalankan misi lain.` };
+    }
+
+    const duration = scout.stars >= 4 ? 1 : 2;
+    const assignment: ScoutAssignment = {
+      id: `sa-p-${Date.now()}`,
+      scoutId: scout.id,
+      scoutName: scout.name,
+      scoutStars: scout.stars,
+      type: 'PLAYER',
+      startedMatchday: currentMatchday,
+      completesMatchday: currentMatchday + duration,
+      targetPlayerId: player.id,
+      targetPlayerName: player.name,
+    };
+
+    set({
+      hiredScouts: hiredScouts.map((s) =>
+        s.id === scoutId ? { ...s, status: 'ASSIGNED' as const } : s
+      ),
+      scoutAssignments: [assignment, ...scoutAssignments],
+    });
+    void get().persistCurrentCareer();
+    return {
+      ok: true,
+      message: `${scout.name} dikirim memantau ${player.name}. Laporan siap pada Pekan ${currentMatchday + duration}.`,
+    };
+  },
+
+  assignScoutToSearch: (scoutId, criteria) => {
+    const { hiredScouts, scoutAssignments, currentMatchday } = get();
+    const scout = hiredScouts.find((s) => s.id === scoutId);
+    if (!scout) return { ok: false, message: 'Pencari bakat tidak ditemukan.' };
+    if (scout.status !== 'IDLE') {
+      return { ok: false, message: `${scout.name} sedang menjalankan misi lain.` };
+    }
+
+    const assignment: ScoutAssignment = {
+      id: `sa-s-${Date.now()}`,
+      scoutId: scout.id,
+      scoutName: scout.name,
+      scoutStars: scout.stars,
+      type: 'SEARCH',
+      startedMatchday: currentMatchday,
+      completesMatchday: currentMatchday + 2,
+      searchZone: criteria.searchZone,
+      maxAge: criteria.maxAge,
+      minOvr: criteria.minOvr,
+    };
+
+    set({
+      hiredScouts: hiredScouts.map((s) =>
+        s.id === scoutId ? { ...s, status: 'ASSIGNED' as const } : s
+      ),
+      scoutAssignments: [assignment, ...scoutAssignments],
+    });
+    void get().persistCurrentCareer();
+    return {
+      ok: true,
+      message: `${scout.name} berangkat mencari bakat. Laporan siap pada Pekan ${currentMatchday + 2}.`,
+    };
+  },
+
   setTicketPriceEur: (price) => {
-    set({ ticketPriceEur: Math.max(0.8, Math.min(8.0, Number(price.toFixed(2)))) });
+    set({ ticketPriceEur: Math.max(5.7, Math.min(25.0, Number(price.toFixed(2)))) });
   },
 
   setSponsorTier: (sponsorTier) => {
@@ -1585,13 +2246,25 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
 
-    // Rotate AI club lineups before simulating (respecting league foreign on-pitch rules)
-    for (const club of clubsById.values()) {
-      if (club.id === state.userClubId) continue;
-      const squad = getSquad(club.id);
-      const { lineup, bench } = buildBestLineupForClub(club.tactics.formation, squad, club.leagueId);
-      club.tactics.lineup = lineup;
-      club.tactics.bench = bench;
+    // Adapt AI club formations & mentalities to their exact opponent on this matchday!
+    const dueFixtures = fixtures.filter((f) => f.matchday === md && !f.played);
+    for (const f of dueFixtures) {
+      const hClub = clubsById.get(f.homeClubId);
+      const aClub = clubsById.get(f.awayClubId);
+      if (!hClub || !aClub) continue;
+      const hSquad = getSquad(hClub.id);
+      const aSquad = getSquad(aClub.id);
+
+      if (hClub.id !== state.userClubId) {
+        const tac = computeAdaptiveAITactics(hClub, hSquad, aSquad, true);
+        const { lineup, bench } = buildBestLineupForClub(tac.formation, hSquad, hClub.leagueId);
+        hClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
+      }
+      if (aClub.id !== state.userClubId) {
+        const tac = computeAdaptiveAITactics(aClub, aSquad, hSquad, false);
+        const { lineup, bench } = buildBestLineupForClub(tac.formation, aSquad, aClub.leagueId);
+        aClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
+      }
     }
 
     const allDeltas: Record<string, PlayerMatchDelta> = {};
@@ -1619,7 +2292,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     })();
 
     // Offload ALL AI fixtures across all 9 AFC countries to our Web Worker!
-    const dueFixtures = fixtures.filter((f) => f.matchday === md && !f.played);
     const aiFixturesToSim = dueFixtures.filter(
       (f) => !(f.id === userFixtureId && userResult)
     );
@@ -1763,7 +2435,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber);
         const facilityUpkeep = getWeeklyFacilityUpkeep(club);
         const sponsorTotal = sponsorWeekly + broadcastEur;
-        club.budget += sponsorTotal - facilityUpkeep;
+        const scoutWagesWeekly = state.hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
+        club.budget += sponsorTotal - facilityUpkeep - scoutWagesWeekly;
 
         newLedgerEntries.push({
           id: `fin-spon-${md}`,
@@ -1778,8 +2451,11 @@ export const useGameStore = create<GameState>((set, get) => ({
           season: state.season,
           matchday: md,
           category: 'WAGES',
-          label: `Gaji Skuad & Operasional Pekan ${md}`,
-          amountEur: -(totalWages + facilityUpkeep),
+          label:
+            scoutWagesWeekly > 0
+              ? `Gaji Skuad, Scout & Operasional Pekan ${md}`
+              : `Gaji Skuad & Operasional Pekan ${md}`,
+          amountEur: -(totalWages + facilityUpkeep + scoutWagesWeekly),
         });
 
         // Weekly bank loan installments
@@ -1803,8 +2479,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         updatedLoans = remainingLoans;
       } else {
-        // AI clubs receive baseline broadcast + sponsor support so league economy stays healthy
-        club.budget += getWeeklyBroadcastIncome(club) + (club.leagueId === 'idn-liga-1' ? 12_000 : 5_500);
+        // AI clubs receive proportional broadcast + commercial support so leagues stay financially balanced with realistic wages
+        const aiCommercial = Math.max(
+          getWeeklyBroadcastIncome(club) + (club.leagueId === 'idn-liga-1' ? 12_000 : 5_500),
+          Math.round(totalWages * 1.03)
+        );
+        club.budget += aiCommercial;
       }
     }
 
@@ -1831,15 +2511,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (delta.injuryWeeksAdded > 0) {
           p.injuryWeeks = Math.max(p.injuryWeeks, delta.injuryWeeksAdded);
         }
-        // Recover some stamina between weeks based on Training Ground level
-        const recovery = 16 + trainingLvl * 3;
+        // Recover some stamina between weeks based on Training Ground level (Lv 1..20)
+        const recovery = 15 + Math.round(trainingLvl * 1.15);
         p.stamina = Math.min(100, Math.max(25, delta.staminaAfter + recovery));
         p.form = Math.max(40, Math.min(99, Math.round(p.form * 0.7 + delta.rating * 10 * 0.3)));
       } else {
         // Did not play: tick down suspension & injury, recover stamina
         if (p.suspendedMatches > 0) p.suspendedMatches -= 1;
         if (p.injuryWeeks > 0) p.injuryWeeks -= 1;
-        const recovery = 22 + trainingLvl * 4;
+        const recovery = 20 + Math.round(trainingLvl * 1.25);
         p.stamina = Math.min(100, p.stamina + recovery);
       }
     }
@@ -2183,11 +2863,229 @@ export const useGameStore = create<GameState>((set, get) => ({
       );
     }
 
+    // Generate Berita & Info + Incoming Transfer Offers for this matchday
+    const nextMatchdayNum = allPlayed ? md : md + 1;
+    const generatedNews: ClubNewsItem[] = [];
+
+    // 1) Shocking / notable AI transfer news
+    for (const tr of aiNews.slice(0, 3)) {
+      if (tr.feeEur >= 200_000 || tr.type === 'FREE_AGENT') {
+        generatedNews.push({
+          id: `news-ai-tr-${tr.id}`,
+          season: state.season,
+          matchday: md,
+          category: 'TRANSFER',
+          title:
+            tr.feeEur >= 500_000
+              ? `BURSA MENGEJUTKAN! ${tr.playerName} Pindah ke ${tr.toClubName}`
+              : `Bursa Transfer: ${tr.playerName} Menuju ${tr.toClubName}`,
+          body: `${tr.playerName} (${tr.position}) resmi hengkang dari ${tr.fromClubName} menuju ${tr.toClubName}${tr.feeEur > 0 ? ' dalam kesepakatan transfer bernilai besar.' : ' secara bebas transfer.'}`,
+          isBreaking: tr.feeEur >= 500_000,
+          read: false,
+        });
+      }
+    }
+
+    // 2) User matchday headline (big win or tough loss)
+    if (userLeagueFix && userClubRef) {
+      const isH = userLeagueFix.homeClubId === userClubRef.id;
+      const opp = clubsById.get(isH ? userLeagueFix.awayClubId : userLeagueFix.homeClubId);
+      const gf = isH ? userLeagueFix.homeGoals ?? 0 : userLeagueFix.awayGoals ?? 0;
+      const ga = isH ? userLeagueFix.awayGoals ?? 0 : userLeagueFix.homeGoals ?? 0;
+      if (opp && Math.abs(gf - ga) >= 3) {
+        generatedNews.push({
+          id: `news-match-user-${md}`,
+          season: state.season,
+          matchday: md,
+          category: 'MATCH',
+          title:
+            gf > ga
+              ? `Pesta Gol! ${userClubRef.name} Bantai ${opp.name} ${gf}–${ga}`
+              : `Malam Berat: ${userClubRef.name} Takluk ${gf}–${ga} dari ${opp.name}`,
+          body:
+            gf > ga
+              ? `Penampilan dominan ${userClubRef.name} di Pekan ${md} membuat suporter bersorak puas dan mendongkrak moral skuad.`
+              : `Kekalahan telak di Pekan ${md} menjadi bahan evaluasi serius bagi staf pelatih ${userClubRef.name}.`,
+          isBreaking: gf - ga >= 4,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      }
+    }
+
+    // 3) User squad new injury alert
+    if (userClubRef) {
+      const newlyInjured = getSquad(userClubRef.id).filter(
+        (p) => allDeltas[p.id]?.injuryWeeksAdded && allDeltas[p.id].injuryWeeksAdded > 0
+      );
+      for (const inj of newlyInjured) {
+        generatedNews.push({
+          id: `news-inj-${md}-${inj.id}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: `Laporan Medis: ${inj.name} Cedera (${inj.injuryWeeks} Pekan)`,
+          body: `${inj.name} (${inj.position}, OVR ${inj.overall}) mengalami cedera pada laga Pekan ${md} dan diperkirakan absen selama ${inj.injuryWeeks} pekan.`,
+          read: false,
+          relatedPlayerId: inj.id,
+        });
+      }
+    }
+
+    // 4) Expire outdated incoming offers & generate new incoming transfer offers during open window
+    let nextIncomingOffers: IncomingTransferOffer[] = state.incomingOffers.map((o) =>
+      o.status === 'PENDING' &&
+      (nextMatchdayNum > o.expiresMatchday || !isTransferWindowOpen(nextMatchdayNum))
+        ? { ...o, status: 'EXPIRED' as const }
+        : o
+    );
+
+    if (userClubRef && !allPlayed && isTransferWindowOpen(nextMatchdayNum)) {
+      const sellableSquad = getSquad(userClubRef.id).filter((p) => {
+        const s = state.recentlySignedPlayers[p.id];
+        return !(s && s.season === state.season && nextMatchdayNum - s.matchday < 12);
+      });
+      const { offers: newOffers, news: offerNews } = generateIncomingOffersForUserClub(
+        userClubRef,
+        sellableSquad,
+        aiClubsList,
+        state.leagues,
+        nextIncomingOffers,
+        state.season,
+        nextMatchdayNum,
+        state.transferListedIds
+      );
+      if (newOffers.length > 0) {
+        nextIncomingOffers = [...newOffers, ...nextIncomingOffers].slice(0, 30);
+        generatedNews.push(...offerNews);
+      }
+    }
+
+    // 5) Resolve completed Scouting Missions & generate Scout Reports + News
+    let nextHiredScouts = state.hiredScouts.map((s) => ({ ...s }));
+    const nextScoutReports = { ...state.scoutReports };
+    const remainingAssignments: ScoutAssignment[] = [];
+
+    for (const sa of state.scoutAssignments) {
+      if (sa.completesMatchday <= nextMatchdayNum) {
+        const scout = nextHiredScouts.find((s) => s.id === sa.scoutId);
+        if (scout) {
+          scout.status = 'IDLE';
+          if (sa.type === 'PLAYER' && sa.targetPlayerId) {
+            const target = playersById.get(sa.targetPlayerId);
+            if (target) {
+              const rep = evaluateScoutReportForPlayer(scout, target, state.season, nextMatchdayNum);
+              nextScoutReports[target.id] = rep;
+              generatedNews.push({
+                id: `news-scout-p-${Date.now()}-${target.id}`,
+                season: state.season,
+                matchday: nextMatchdayNum,
+                category: 'CLUB',
+                title: `Laporan Scout (${scout.stars}★): ${target.name} (Grade ${rep.grade})`,
+                body: `${scout.name} menyelesaikan pemantauan ${target.name} (${target.position}, OVR ${target.overall}). ${rep.summary}`,
+                isBreaking: rep.grade === 'S',
+                read: false,
+                relatedPlayerId: target.id,
+              });
+            }
+          } else if (sa.type === 'SEARCH' && state.userClubId) {
+            const reports = resolveScoutSearchMission(
+              scout,
+              sa,
+              allPlayersList,
+              state.userClubId,
+              state.season,
+              nextMatchdayNum
+            );
+            for (const rep of reports) {
+              nextScoutReports[rep.playerId] = rep;
+            }
+            generatedNews.push({
+              id: `news-scout-s-${Date.now()}-${sa.id}`,
+              season: state.season,
+              matchday: nextMatchdayNum,
+              category: 'CLUB',
+              title: `Laporan Pencarian Bakat: ${reports.length} Pemain Ditemukan`,
+              body:
+                reports.length > 0
+                  ? `${scout.name} (${scout.stars}★) kembali dari misi pencarian dengan ${reports.length} laporan pemain baru. Buka tab Transfer → Pencari Bakat untuk melihat detail potensinya.`
+                  : `${scout.name} tidak menemukan pemain yang cocok dengan kriteria pencarian kali ini.`,
+              read: false,
+            });
+          }
+        }
+      } else {
+        remainingAssignments.push(sa);
+      }
+    }
+
+    // 6) Execute any Pending Pre-Agreement Transfers that take effect on nextMatchdayNum (e.g. MD 17)
+    const remainingPendingTransfers: PendingTransfer[] = [];
+    const executedPendingNews: TransferNewsItem[] = [];
+    let nextRegForeignForPending = [...state.registeredForeignIds];
+    const nextRecentlySigned = { ...state.recentlySignedPlayers };
+
+    for (const pt of state.pendingTransfers) {
+      if (pt.effectiveSeason === state.season && pt.effectiveMatchday <= nextMatchdayNum) {
+        const pl = playersById.get(pt.playerId);
+        const toClub = clubsById.get(pt.toClubId);
+        const fromClub = clubsById.get(pt.fromClubId);
+        if (pl && toClub) {
+          if (fromClub) {
+            for (const [k, v] of Object.entries(fromClub.tactics.lineup)) {
+              if (v === pl.id) delete fromClub.tactics.lineup[k];
+            }
+            fromClub.tactics.bench = fromClub.tactics.bench.filter((id) => id !== pl.id);
+          }
+          pl.clubId = toClub.id;
+          pl.wage = pt.wageEur;
+          pl.contractYears = pt.contractYears;
+          pl.morale = Math.min(100, pl.morale + 8);
+          nextRecentlySigned[pl.id] = { season: state.season, matchday: nextMatchdayNum };
+
+          if (
+            toClub.id === state.userClubId &&
+            isForeignPlayer(pl.nationality, toClub.leagueId) &&
+            nextRegForeignForPending.length < getForeignPlayerLimit(toClub.leagueId) &&
+            !nextRegForeignForPending.includes(pl.id)
+          ) {
+            nextRegForeignForPending.push(pl.id);
+          }
+
+          executedPendingNews.push({
+            id: `tr-pt-${pt.id}`,
+            season: state.season,
+            matchday: nextMatchdayNum,
+            playerName: pt.playerName,
+            position: pt.position,
+            fromClubName: pt.fromClubName,
+            toClubName: pt.toClubName,
+            feeEur: pt.feeEur,
+            type: 'TRANSFER',
+          });
+          generatedNews.push({
+            id: `news-pt-arr-${pt.id}`,
+            season: state.season,
+            matchday: nextMatchdayNum,
+            category: 'TRANSFER',
+            title: `RESMI TIBA: ${pt.playerName} Bergabung ke ${pt.toClubName}`,
+            body: `Bursa transfer telah dibuka! ${pt.playerName} (${pt.position}) resmi menyelesaikan kepindahannya dari ${pt.fromClubName} ke ${pt.toClubName}.`,
+            isBreaking: true,
+            read: false,
+            relatedPlayerId: pt.playerId,
+            relatedClubId: pt.toClubId,
+          });
+        }
+      } else {
+        remainingPendingTransfers.push(pt);
+      }
+    }
+
     set({
       clubs: aiClubsList,
       players: allPlayersList,
       fixtures,
-      currentMatchday: allPlayed ? md : md + 1,
+      currentMatchday: nextMatchdayNum,
       lastSeasonResolution,
       bankLoans: updatedLoans,
       weeklySnapshots: nextSnapshots.slice(-100),
@@ -2196,8 +3094,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       cupMatches: nextCupMatches,
       afcTournaments: nextAfcTournaments,
       afcChampionsHistory: nextAfcChampionsHistory,
+      hiredScouts: nextHiredScouts,
+      scoutAssignments: remainingAssignments,
+      scoutReports: nextScoutReports,
+      pendingTransfers: remainingPendingTransfers,
+      registeredForeignIds: nextRegForeignForPending,
+      recentlySignedPlayers: nextRecentlySigned,
       financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
-      transferNews: [...aiNews, ...state.transferNews].slice(0, 60),
+      transferNews: [...executedPendingNews, ...aiNews, ...state.transferNews].slice(0, 60),
+      newsItems: [...generatedNews, ...state.newsItems].slice(0, 80),
+      incomingOffers: nextIncomingOffers,
     });
 
     await get().persistCurrentCareer();
@@ -2764,7 +3670,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const targetClubId = switchToClubId ?? state.userClubId;
     const userClubNext = clubs.find((c) => c.id === targetClubId);
     const nextSeasonProspects = userClubNext ? generateYouthProspects(userClubNext, 4, 100) : [];
-    const nextCup = generatePialaIndonesiaBracket(clubs);
+    const nextCountry = userClubNext
+      ? getCountryByLeagueId(userClubNext.leagueId)
+      : AFC_COUNTRIES[0];
+    const nextCountryClubs = clubs.filter(
+      (c) => c.leagueId === nextCountry.tier1LeagueId || c.leagueId === nextCountry.tier2LeagueId
+    );
+    const nextCup = generatePialaIndonesiaBracket(nextCountryClubs, targetClubId);
     const nextRegForeign = userClubNext
       ? autoRegisterForeignPlayers(remainingPlayers, userClubNext.id, userClubNext.leagueId)
       : state.registeredForeignIds;
@@ -2789,6 +3701,38 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const nextSeasonLabel = incrementSeasonLabel(state.season);
+
+    // Execute any Pending Pre-Agreement Transfers scheduled for start of nextSeasonLabel!
+    const remainingPendingNextSeason: PendingTransfer[] = [];
+    const nextSeasonArrivalNews: ClubNewsItem[] = [];
+    const nextSeasonSignedMap: Record<string, { season: string; matchday: number }> = {};
+    for (const pt of state.pendingTransfers) {
+      if (pt.effectiveSeason === nextSeasonLabel && pt.effectiveMatchday <= 1) {
+        const pl = remainingPlayers.find((p) => p.id === pt.playerId);
+        if (pl) {
+          pl.clubId = pt.toClubId;
+          pl.wage = pt.wageEur;
+          pl.contractYears = pt.contractYears;
+          pl.morale = Math.min(100, pl.morale + 8);
+          nextSeasonSignedMap[pl.id] = { season: nextSeasonLabel, matchday: 1 };
+          nextSeasonArrivalNews.push({
+            id: `news-pt-ns-${pt.id}`,
+            season: nextSeasonLabel,
+            matchday: 1,
+            category: 'TRANSFER',
+            title: `RESMI TIBA: ${pt.playerName} Bergabung ke ${pt.toClubName}`,
+            body: `Selamat datang di musim ${nextSeasonLabel}! ${pt.playerName} (${pt.position}) resmi bergabung dari ${pt.fromClubName}.`,
+            isBreaking: true,
+            read: false,
+            relatedPlayerId: pt.playerId,
+            relatedClubId: pt.toClubId,
+          });
+        }
+      } else {
+        remainingPendingNextSeason.push(pt);
+      }
+    }
+
     const nextAfcCoeff = rollAfcCoefficientHistory(
       state.afcCoefficients,
       state.afcTournaments,
@@ -2816,6 +3760,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       youthProspects: nextSeasonProspects,
       sponsorContracts: switchToClubId ? {} : state.sponsorContracts,
       registeredForeignIds: nextRegForeign,
+      pendingTransfers: remainingPendingNextSeason,
+      recentlySignedPlayers: nextSeasonSignedMap,
+      newsItems: [...nextSeasonArrivalNews, ...state.newsItems].slice(0, 80),
       seasonHistory: nextHistory,
       leagueChampionsHistory: nextLeagueChamps,
       playerHistory: nextPlayerHistory,

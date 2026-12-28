@@ -20,6 +20,7 @@ import { getForeignQuotaRules, MIN_SQUAD_SIZE } from '@/lib/engine/managementEng
 import {
   applySubstitution,
   applyTacticChange,
+  computeAdaptiveAITactics,
   computeMatchRewards,
   countForeignOnPitch,
   createLiveMatch,
@@ -164,6 +165,24 @@ export function MatchdayView() {
       allowPenalties: isPlayoff,
       unlimitedForeign: activeMatch.kind === 'AFC',
     });
+
+    // Dynamically adapt the AI opponent's formation & mentality to the matchup!
+    if (homeClub.id !== userClubId) {
+      const aiTac = computeAdaptiveAITactics(homeClub, homeSquad, awaySquad, !isNeutral);
+      if (aiTac.formation !== initial.home.formation || aiTac.mentality !== initial.home.mentality) {
+        applyTacticChange(initial, 'HOME', aiTac.formation, aiTac.mentality);
+        // Remove pre-match setup event from live commentary feed
+        initial.events = initial.events.filter((e) => e.type !== 'TACTIC_CHANGE');
+      }
+    }
+    if (awayClub.id !== userClubId) {
+      const aiTac = computeAdaptiveAITactics(awayClub, awaySquad, homeSquad, false);
+      if (aiTac.formation !== initial.away.formation || aiTac.mentality !== initial.away.mentality) {
+        applyTacticChange(initial, 'AWAY', aiTac.formation, aiTac.mentality);
+        initial.events = initial.events.filter((e) => e.type !== 'TACTIC_CHANGE');
+      }
+    }
+
     setMatchState(initial);
     setRunning(false);
     setPausedAtHalftime(false);

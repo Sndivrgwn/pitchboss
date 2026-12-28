@@ -1,15 +1,81 @@
 import { FORMATIONS } from '@/lib/constants/formations';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
-import type {
-  Club,
-  FormationId,
-  MatchEvent,
-  MatchStats,
-  Mentality,
-  Player,
-  Position,
+import {
+  FORMATION_IDS,
+  type Club,
+  type FormationId,
+  type MatchEvent,
+  type MatchStats,
+  type Mentality,
+  type Player,
+  type Position,
 } from '@/lib/types/game';
 import { getEffectiveSlotRating, getPositionFit, POSITION_ZONE } from '@/lib/utils/positions';
+
+/**
+ * Assigns each AI club a distinct natural formation (instead of every club using 4-3-3)
+ * based on a deterministic hash of club ID + reputation.
+ */
+export function pickClubNaturalFormation(club: Club): FormationId {
+  let hash = 0;
+  for (let i = 0; i < club.id.length; i++) {
+    hash = (hash * 31 + club.id.charCodeAt(i)) | 0;
+  }
+  const idx = Math.abs(hash) % FORMATION_IDS.length;
+  // High-reputation clubs prefer proactive formations; lower-reputation prefer compact ones
+  if (club.reputation >= 78) {
+    const attackingPool: FormationId[] = ['4-3-3', '4-2-3-1', '3-5-2', '4-4-2'];
+    return attackingPool[Math.abs(hash) % attackingPool.length];
+  }
+  if (club.reputation <= 62) {
+    const compactPool: FormationId[] = ['4-4-2', '5-3-2', '4-1-4-1', '4-2-3-1'];
+    return compactPool[Math.abs(hash) % compactPool.length];
+  }
+  return FORMATION_IDS[idx];
+}
+
+function estimateSquadTop11Ovr(squad: Player[]): number {
+  if (squad.length === 0) return 60;
+  const top = [...squad].sort((a, b) => b.overall - a.overall).slice(0, 11);
+  return top.reduce((s, p) => s + p.overall, 0) / top.length;
+}
+
+/**
+ * Dynamically adapts an AI club's formation & mentality to its opponent:
+ * - Huge underdog -> parks the bus (5-3-2 / 4-1-4-1 + DEF)
+ * - Slight underdog -> DEF with natural formation
+ * - Clear favorite -> ATT with attacking formation
+ * - Even match -> natural formation + BAL (or ATT at home for ambitious clubs)
+ */
+export function computeAdaptiveAITactics(
+  aiClub: Club,
+  aiSquad: Player[],
+  oppSquad: Player[],
+  isHome: boolean
+): { formation: FormationId; mentality: Mentality } {
+  const aiOvr = estimateSquadTop11Ovr(aiSquad);
+  const oppOvr = estimateSquadTop11Ovr(oppSquad);
+  const effectiveDiff = aiOvr - oppOvr + (isHome ? 1.5 : -1.5);
+  const natural = pickClubNaturalFormation(aiClub);
+
+  if (effectiveDiff <= -7) {
+    // Clearly outmatched: full defensive setup
+    const defForm: FormationId = natural === '3-5-2' || natural === '5-3-2' ? '5-3-2' : '4-1-4-1';
+    return { formation: defForm, mentality: 'DEF' };
+  }
+  if (effectiveDiff <= -2.5) {
+    return { formation: natural, mentality: 'DEF' };
+  }
+  if (effectiveDiff >= 5.5) {
+    const attForm: FormationId =
+      natural === '5-3-2' || natural === '4-1-4-1' ? '4-3-3' : natural;
+    return { formation: attForm, mentality: 'ATT' };
+  }
+  if (effectiveDiff >= 1.5 && isHome && aiClub.reputation >= 74) {
+    return { formation: natural, mentality: 'ATT' };
+  }
+  return { formation: natural, mentality: 'BAL' };
+}
 
 export type MatchSide = 'HOME' | 'AWAY';
 
@@ -220,18 +286,29 @@ function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
   const missingPlayers = Math.max(0, 11 - activePlayerIds.length);
   const manPenalty = Math.max(0.6, 1 - missingPlayers * 0.085);
 
-  // Mentality modifiers
+  // Genuine mentality tactical weight (DEF = solid low-block, ATT = high-risk attacking pressure)
   const mentalityMod =
     team.mentality === 'ATT'
-      ? { atk: 1.07, mid: 1.01, def: 0.93 }
+      ? { atk: 1.13, mid: 1.04, def: 0.87 }
       : team.mentality === 'DEF'
-      ? { atk: 0.92, mid: 0.98, def: 1.08 }
+      ? { atk: 0.86, mid: 0.96, def: 1.15 }
       : { atk: 1.0, mid: 1.0, def: 1.0 };
 
+  // Formation shape tactical bonuses
+  const formMod: Record<FormationId, { atk: number; mid: number; def: number }> = {
+    '5-3-2': { atk: 0.98, mid: 1.0, def: 1.04 },
+    '4-1-4-1': { atk: 0.98, mid: 1.02, def: 1.03 },
+    '3-5-2': { atk: 1.02, mid: 1.04, def: 0.97 },
+    '4-3-3': { atk: 1.03, mid: 1.0, def: 0.99 },
+    '4-2-3-1': { atk: 1.0, mid: 1.02, def: 1.01 },
+    '4-4-2': { atk: 1.02, mid: 0.99, def: 1.01 },
+  };
+  const fm = formMod[team.formation];
+
   return {
-    atk: (atkCnt > 0 ? atkSum / atkCnt : 45) * mentalityMod.atk * manPenalty,
-    mid: (midCnt > 0 ? midSum / midCnt : 45) * mentalityMod.mid * manPenalty,
-    def: (defCnt > 0 ? defSum / defCnt : 45) * mentalityMod.def * manPenalty,
+    atk: (atkCnt > 0 ? atkSum / atkCnt : 45) * mentalityMod.atk * fm.atk * manPenalty,
+    mid: (midCnt > 0 ? midSum / midCnt : 45) * mentalityMod.mid * fm.mid * manPenalty,
+    def: (defCnt > 0 ? defSum / defCnt : 45) * mentalityMod.def * fm.def * manPenalty,
     gk: gkRating,
     activePlayerIds,
   };
@@ -261,7 +338,9 @@ function pickWeightedPlayer(
     } else if (zoneBias === 'DEF') {
       weight = zone === 'DEF' ? 5 : zone === 'MID' ? 2.5 : 1;
     }
-    candidates.push({ player: p, weight });
+    // Star players with higher OVR naturally get more touches, chances & assists
+    const ovrBoost = Math.pow(Math.max(0.6, (p.overall - 45) / 22), 1.35);
+    candidates.push({ player: p, weight: weight * ovrBoost });
   }
 
   if (candidates.length === 0) return undefined;
@@ -465,12 +544,15 @@ export function stepMatchMinute(
 
   const homeR = evaluateTeamRatings(state.home);
   const awayR = evaluateTeamRatings(state.away);
-  const homeAdv = options.neutralVenue ? 0 : 2.8;
+  const homeAdv = options.neutralVenue ? 0 : 2.0;
 
-  // 1) Possession & momentum
-  const homeMidPow = homeR.mid + homeAdv;
-  const awayMidPow = awayR.mid;
-  const homePossProb = Math.max(0.28, Math.min(0.72, 0.5 + (homeMidPow - awayMidPow) * 0.015));
+  const homeOvr = (homeR.atk + homeR.mid + homeR.def + homeR.gk * 0.6) / 3.6;
+  const awayOvr = (awayR.atk + awayR.mid + awayR.def + awayR.gk * 0.6) / 3.6;
+
+  // 1) Possession & momentum (weighted by midfield + overall team class)
+  const homeMidPow = homeR.mid * 0.7 + homeOvr * 0.3 + homeAdv;
+  const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3;
+  const homePossProb = Math.max(0.24, Math.min(0.76, 0.5 + (homeMidPow - awayMidPow) * 0.017));
 
   const homeHasBall = nextRand(state) < homePossProb;
   if (homeHasBall) state._homePossTicks += 1;
@@ -481,11 +563,11 @@ export function stepMatchMinute(
   state.stats.possession = [homePossPct, 100 - homePossPct];
 
   const prevMom = state.momentumHistory[state.momentumHistory.length - 1] ?? 0;
-  const targetMom = (homeHasBall ? 1 : -1) * (18 + nextRand(state) * 25) + (homeMidPow - awayMidPow) * 1.4;
+  const targetMom = (homeHasBall ? 1 : -1) * (18 + nextRand(state) * 24) + (homeMidPow - awayMidPow) * 1.6;
   const nextMom = Math.max(-100, Math.min(100, Math.round(prevMom * 0.72 + targetMom * 0.28)));
   state.momentumHistory.push(nextMom);
 
-  // 2) Attacking chance creation (~16-22 total shots per match)
+  // 2) Attacking chance creation (OVR gap carries strong, realistic weight while keeping occasional upsets)
   const attackingSide: MatchSide = homeHasBall ? 'HOME' : 'AWAY';
   const attTeam = homeHasBall ? state.home : state.away;
   const defTeam = homeHasBall ? state.away : state.home;
@@ -493,8 +575,22 @@ export function stepMatchMinute(
   const defR = homeHasBall ? awayR : homeR;
   const sideIdx = homeHasBall ? 0 : 1;
 
-  const baseChanceProb = 0.22 + (attR.atk + attR.mid * 0.5 - (defR.def + defR.mid * 0.5)) * 0.0022;
-  const clampedChanceProb = Math.max(0.09, Math.min(0.34, baseChanceProb));
+  // Tactical tempo & low-block modifiers:
+  // - ATT pushes higher tempo (+chance) and leaves space behind (+opp chance)
+  // - DEF sits in a compact low-block (-opp chance & -opp xG), with sharp counter-attacks vs ATT
+  const attTempoMod =
+    (attTeam.mentality === 'ATT' ? 0.03 : attTeam.mentality === 'DEF' ? -0.028 : 0) +
+    (defTeam.mentality === 'DEF' ? -0.032 : defTeam.mentality === 'ATT' ? 0.025 : 0);
+
+  const sectorDiff =
+    attR.atk * 0.65 +
+    attR.mid * 0.35 +
+    (homeHasBall ? homeAdv * 0.45 : 0) -
+    (defR.def * 0.65 + defR.mid * 0.35);
+  const amplifiedSectorDiff =
+    sectorDiff + Math.sign(sectorDiff) * Math.max(0, Math.abs(sectorDiff) - 8) * 0.15;
+  const baseChanceProb = 0.215 + amplifiedSectorDiff * 0.0036 + attTempoMod;
+  const clampedChanceProb = Math.max(0.055, Math.min(0.38, baseChanceProb));
 
   if (nextRand(state) < clampedChanceProb) {
     const shooter = pickWeightedPlayer(state, attTeam, 'ATK');
@@ -503,12 +599,18 @@ export function stepMatchMinute(
 
     state.stats.shots[sideIdx] += 1;
 
-    // Shot quality (xG) depends on ATK vs DEF+GK with enough variance for occasional upsets
-    const duelEdge = (attR.atk + (homeHasBall ? homeAdv * 0.45 : 0) - (defR.def * 0.65 + defR.gk * 0.35)) * 0.0038;
-    const xg = Math.max(0.04, Math.min(0.38, 0.115 + duelEdge + (nextRand(state) - 0.5) * 0.1));
+    // Shot quality (xG) & finishing scale meaningfully with ATK vs DEF+GK difference + tactical matchup
+    const duelDiff =
+      attR.atk + (homeHasBall ? homeAdv * 0.4 : 0) - (defR.def * 0.6 + defR.gk * 0.4);
+    const amplifiedDuel =
+      duelDiff + Math.sign(duelDiff) * Math.max(0, Math.abs(duelDiff) - 8) * 0.12;
+    const counterBonus = attTeam.mentality === 'DEF' && defTeam.mentality === 'ATT' ? 0.026 : 0;
+    const lowBlockPenalty = defTeam.mentality === 'DEF' ? -0.016 : 0;
+    const duelEdge = amplifiedDuel * 0.0044 + counterBonus + lowBlockPenalty;
+    const xg = Math.max(0.035, Math.min(0.36, 0.115 + duelEdge + (nextRand(state) - 0.5) * 0.07));
     state.stats.xg[sideIdx] = Number((state.stats.xg[sideIdx] + xg).toFixed(2));
 
-    const onTargetProb = Math.max(0.28, Math.min(0.64, 0.42 + duelEdge * 1.1));
+    const onTargetProb = Math.max(0.22, Math.min(0.64, 0.42 + duelEdge * 1.15));
     const isOnTarget = nextRand(state) < onTargetProb;
 
     const originX = homeHasBall ? 66 + Math.round(nextRand(state) * 20) : 14 + Math.round(nextRand(state) * 20);
@@ -518,7 +620,8 @@ export function stepMatchMinute(
 
     if (isOnTarget) {
       state.stats.shotsOnTarget[sideIdx] += 1;
-      const goalProb = Math.max(0.14, Math.min(0.55, xg / onTargetProb));
+      const gkSaveBonus = Math.max(-0.06, Math.min(0.06, (defR.gk - attR.atk) * 0.0022));
+      const goalProb = Math.max(0.08, Math.min(0.54, xg / onTargetProb - gkSaveBonus));
 
       if (nextRand(state) < goalProb) {
         attTeam.goals += 1;
@@ -652,15 +755,17 @@ export function stepMatchMinute(
   // 5) Full-time at minute 90
   if (state.minute >= 90) {
     if (options.allowPenalties && state.home.goals === state.away.goals) {
+      const homePenProb = Math.max(0.66, Math.min(0.84, 0.75 + (homeR.atk - awayR.gk) * 0.0025));
+      const awayPenProb = Math.max(0.66, Math.min(0.84, 0.75 + (awayR.atk - homeR.gk) * 0.0025));
       let hPen = 0;
       let aPen = 0;
       for (let round = 0; round < 5; round++) {
-        if (nextRand(state) < 0.76) hPen += 1;
-        if (nextRand(state) < 0.76) aPen += 1;
+        if (nextRand(state) < homePenProb) hPen += 1;
+        if (nextRand(state) < awayPenProb) aPen += 1;
       }
       while (hPen === aPen) {
-        if (nextRand(state) < 0.76) hPen += 1;
-        if (nextRand(state) < 0.76) aPen += 1;
+        if (nextRand(state) < homePenProb) hPen += 1;
+        if (nextRand(state) < awayPenProb) aPen += 1;
       }
       state.penalties = { home: hPen, away: aPen };
     }
@@ -683,16 +788,43 @@ export function stepMatchMinute(
   return minuteEvents;
 }
 
+function playerMatchVariance(seed: number, playerId: string): number {
+  let h = seed ^ 0x9e3779b9;
+  for (let i = 0; i < playerId.length; i++) {
+    h = Math.imul(h ^ playerId.charCodeAt(i), 0x85ebca6b);
+  }
+  h ^= h >>> 13;
+  // Two-sample triangular distribution in [-0.85, +0.95] so standout games & off-days happen naturally
+  const u1 = ((h >>> 0) % 1000) / 1000;
+  const u2 = (((h >>> 10) ^ (h << 5)) >>> 0) % 1000 / 1000;
+  return Number(((u1 + u2 - 1) * 0.92).toFixed(2));
+}
+
 export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
   const playerDeltas: Record<string, PlayerMatchDelta> = {};
 
-  const collectTeam = (team: LiveTeamState, side: MatchSide, conceded: number) => {
+  // Compute match average OVR so elite players dominating weaker opposition earn elite ratings
+  const allActiveOvrs: number[] = [];
+  for (const t of [state.home, state.away]) {
+    for (const pid of Object.values(t.lineup)) {
+      const pl = t.playersById[pid];
+      if (pl) allActiveOvrs.push(pl.overall);
+    }
+  }
+  const matchAvgOvr =
+    allActiveOvrs.length > 0
+      ? allActiveOvrs.reduce((s, v) => s + v, 0) / allActiveOvrs.length
+      : 68;
+
+  const collectTeam = (team: LiveTeamState, side: MatchSide, scored: number, conceded: number) => {
     const activeSet = new Set(Object.values(team.lineup));
-    // Also include anyone subbed off or sent off
     for (const ev of state.events) {
       if (ev.team === side && ev.subOutPlayerId) activeSet.add(ev.subOutPlayerId);
       if (ev.team === side && ev.playerId) activeSet.add(ev.playerId);
     }
+    const poss = side === 'HOME' ? state.stats.possession[0] : state.stats.possession[1];
+    const teamWon = scored > conceded;
+    const teamLost = scored < conceded;
 
     for (const pid of activeSet) {
       const p = team.playersById[pid];
@@ -703,8 +835,44 @@ export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
       const reds = team.sentOff.includes(pid) ? 1 : 0;
       const injured = team.injured.includes(pid) ? 1 + (Math.abs(state._rngState) % 4) : 0;
 
-      let rating = 6.4 + goals * 1.1 + assists * 0.6 - yellows * 0.3 - reds * 1.5;
-      if (p.position === 'GK' && conceded === 0) rating += 0.8;
+      // Higher OVR gives higher probability/mean, while matchday variance lets lower-OVR players shine on great days
+      const classEdge = Math.max(-0.35, Math.min(0.95, (p.overall - matchAvgOvr) * 0.045));
+      const eliteFloorBonus =
+        p.overall >= 90
+          ? 0.45
+          : p.overall >= 85
+          ? 0.3
+          : p.overall >= 80
+          ? 0.18
+          : p.overall >= 75
+          ? 0.08
+          : 0;
+      const formEdge = ((p.form - 70) / 30) * 0.22;
+      const matchDayRoll = playerMatchVariance(state._rngState, pid);
+      const resultBonus = teamWon ? 0.32 : teamLost ? -0.25 : 0.06;
+      const possBonus =
+        poss >= 56 && (POSITION_ZONE[p.position] === 'MID' || POSITION_ZONE[p.position] === 'ATK')
+          ? 0.15
+          : 0;
+
+      let rating =
+        6.35 +
+        classEdge +
+        eliteFloorBonus +
+        formEdge +
+        matchDayRoll +
+        resultBonus +
+        possBonus +
+        goals * 1.05 +
+        assists * 0.65 -
+        yellows * 0.28 -
+        reds * 1.5;
+      if ((p.position === 'GK' || POSITION_ZONE[p.position] === 'DEF') && conceded === 0) {
+        rating += p.position === 'GK' ? 0.7 : 0.32;
+      }
+      if (conceded >= 3 && (p.position === 'GK' || POSITION_ZONE[p.position] === 'DEF')) {
+        rating -= 0.45;
+      }
       rating = Math.max(4.0, Math.min(10.0, Number(rating.toFixed(1))));
 
       playerDeltas[pid] = {
@@ -721,8 +889,8 @@ export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
     }
   };
 
-  collectTeam(state.home, 'HOME', state.away.goals);
-  collectTeam(state.away, 'AWAY', state.home.goals);
+  collectTeam(state.home, 'HOME', state.home.goals, state.away.goals);
+  collectTeam(state.away, 'AWAY', state.away.goals, state.home.goals);
 
   return {
     homeGoals: state.home.goals,
@@ -836,7 +1004,21 @@ export function getLivePlayerRatings(state: LiveMatchState, side: MatchSide): Li
     if (ev.team === side && ev.playerId) involvedSet.add(ev.playerId);
   }
 
+  const allActiveOvrs: number[] = [];
+  for (const t of [state.home, state.away]) {
+    for (const pid of Object.values(t.lineup)) {
+      const pl = t.playersById[pid];
+      if (pl) allActiveOvrs.push(pl.overall);
+    }
+  }
+  const matchAvgOvr =
+    allActiveOvrs.length > 0
+      ? allActiveOvrs.reduce((s, v) => s + v, 0) / allActiveOvrs.length
+      : 68;
+
   const rows: LivePlayerRatingRow[] = [];
+  const progress = Math.min(1, state.minute / 60);
+
   for (const pid of involvedSet) {
     const p = team.playersById[pid];
     if (!p) continue;
@@ -849,11 +1031,37 @@ export function getLivePlayerRatings(state: LiveMatchState, side: MatchSide): Li
     const injured = team.injured.includes(pid);
     const stam = Math.round(team.liveStamina[pid] ?? p.stamina);
 
-    let rating = 6.3 + goals * 1.15 + assists * 0.6 - yellows * 0.3 - (redCard ? 1.6 : 0);
-    if (p.position === 'GK' && conceded === 0 && state.minute >= 30) rating += 0.7;
-    if (scored > conceded && state.minute >= 45) rating += 0.2;
-    if (conceded >= 3 && (p.position === 'GK' || p.position === 'CB')) rating -= 0.4;
-    rating = Math.max(4.0, Math.min(10.0, Number(rating.toFixed(1))));
+    let rating = 6.0;
+    if (state.minute > 0) {
+      const classEdge = Math.max(-0.35, Math.min(0.95, (p.overall - matchAvgOvr) * 0.045));
+      const eliteFloorBonus =
+        p.overall >= 90
+          ? 0.45
+          : p.overall >= 85
+          ? 0.3
+          : p.overall >= 80
+          ? 0.18
+          : p.overall >= 75
+          ? 0.08
+          : 0;
+      const formEdge = ((p.form - 70) / 30) * 0.22;
+      const matchDayRoll = playerMatchVariance(state._rngState, pid);
+
+      rating =
+        6.0 +
+        (0.35 + classEdge + eliteFloorBonus + formEdge + matchDayRoll) * progress +
+        goals * 1.05 +
+        assists * 0.65 -
+        yellows * 0.28 -
+        (redCard ? 1.5 : 0);
+      if ((p.position === 'GK' || POSITION_ZONE[p.position] === 'DEF') && conceded === 0 && state.minute >= 30) {
+        rating += p.position === 'GK' ? 0.65 : 0.28;
+      }
+      if (scored > conceded && state.minute >= 30) rating += 0.28;
+      else if (scored < conceded && state.minute >= 45) rating -= 0.2;
+      if (conceded >= 3 && (p.position === 'GK' || POSITION_ZONE[p.position] === 'DEF')) rating -= 0.45;
+      rating = Math.max(4.0, Math.min(10.0, Number(rating.toFixed(1))));
+    }
 
     rows.push({
       playerId: pid,

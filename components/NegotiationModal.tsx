@@ -1,0 +1,763 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  CreditCard,
+  Tag,
+  Wallet,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { ClubBadge } from '@/components/ClubBadge';
+import { CountryFlag } from '@/components/CountryFlag';
+import {
+  evaluateClubTransferBid,
+  getExpectedRenewalWage,
+  getFreeAgentSigningBonusEur,
+  SQUAD_ROLE_LABELS,
+  type IncomingTransferOffer,
+  type SquadRole,
+} from '@/lib/engine/managementEngine';
+import { useGameStore } from '@/lib/store/useGameStore';
+import { formatMoney } from '@/lib/utils/currency';
+import { POSITION_ZONE } from '@/lib/utils/positions';
+
+const SQUAD_ROLES: SquadRole[] = ['KEY', 'FIRST_TEAM', 'ROTATION', 'PROSPECT'];
+
+export interface NegotiationModalProps {
+  open: boolean;
+  mode: 'buy' | 'renew' | 'incoming_offer';
+  playerId: string | null;
+  incomingOffer?: IncomingTransferOffer | null;
+  onClose: () => void;
+}
+
+function posBadgeCls(pos: string) {
+  const z = POSITION_ZONE[pos as keyof typeof POSITION_ZONE];
+  if (z === 'GK') return 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200';
+  if (z === 'DEF') return 'bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200';
+  if (z === 'MID') return 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200';
+  return 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200';
+}
+
+export function NegotiationModal({
+  open,
+  mode,
+  playerId,
+  incomingOffer,
+  onClose,
+}: NegotiationModalProps) {
+  const {
+    currency,
+    userClubId,
+    clubs,
+    players,
+    scoutReports,
+    attemptTransfer,
+    renewPlayerContract,
+    acceptIncomingOffer,
+    rejectIncomingOffer,
+    counterIncomingOffer,
+  } = useGameStore();
+
+  const resolvedPlayerId = mode === 'incoming_offer' ? incomingOffer?.playerId ?? null : playerId;
+  const player = players.find((p) => p.id === resolvedPlayerId);
+  const userClub = clubs.find((c) => c.id === userClubId);
+  const playerClub = player?.clubId ? clubs.find((c) => c.id === player.clubId) : undefined;
+  const biddingClub = incomingOffer
+    ? clubs.find((c) => c.id === incomingOffer.fromClubId)
+    : undefined;
+
+  const isFreeAgent = mode === 'buy' && player?.clubId === null;
+
+  // 2-stage flow: CLUB -> PLAYER (free agents & renewals go straight to PLAYER)
+  const [stage, setStage] = useState<'CLUB' | 'PLAYER' | 'DONE'>('CLUB');
+  const [offerFeeEur, setOfferFeeEur] = useState(0);
+  const [offerWageEur, setOfferWageEur] = useState(500);
+  const [years, setYears] = useState(3);
+  const [squadRole, setSquadRole] = useState<SquadRole>('FIRST_TEAM');
+  const [statusTitle, setStatusTitle] = useState('Negosiasi Dibuka');
+  const [statusBody, setStatusBody] = useState('Buat tawaran untuk memulai negosiasi.');
+  const [statusTone, setStatusTone] = useState<'neutral' | 'success' | 'error' | 'warn'>('neutral');
+  const [counterFeeHint, setCounterFeeHint] = useState<number | null>(null);
+  const [counterWageHint, setCounterWageHint] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!open || !player || !userClub) return;
+
+    setCounterFeeHint(null);
+    setCounterWageHint(null);
+    setStatusTone('neutral');
+
+    const diff = player.overall - (userClub.reputation - 4);
+    const defaultRole: SquadRole =
+      diff >= 5 ? 'KEY' : diff >= -1 ? 'FIRST_TEAM' : player.age <= 21 ? 'PROSPECT' : 'ROTATION';
+    setSquadRole(defaultRole);
+
+    if (mode === 'incoming_offer' && incomingOffer) {
+      setStage('CLUB');
+      setOfferFeeEur(incomingOffer.offerFeeEur);
+      setStatusTitle('Tawaran Masuk');
+      setStatusBody(incomingOffer.message);
+    } else if (mode === 'renew') {
+      setStage('PLAYER');
+      const exp = getExpectedRenewalWage(player);
+      setOfferWageEur(exp.expectedWageEur);
+      setYears(Math.min(5, Math.max(2, player.contractYears + 2)));
+      setStatusTitle('Negosiasi Dibuka');
+      setStatusBody(
+        exp.demandReason
+          ? `Tawarkan perpanjangan kontrak. ${player.name} ${exp.demandReason}.`
+          : 'Tawarkan perpanjangan kontrak baru.'
+      );
+    } else if (player.clubId === null) {
+      setStage('PLAYER');
+      setOfferFeeEur(0);
+      setOfferWageEur(Math.max(350, Math.round((player.wage * 1.05) / 50) * 50));
+      setYears(3);
+      setStatusTitle('Free Agent');
+      setStatusBody(`Negosiasikan gaji, durasi, dan peran di skuad langsung dengan ${player.name}.`);
+    } else {
+      setStage('CLUB');
+      const initialFee = Math.min(
+        Math.max(5_000, userClub.budget),
+        Math.max(10_000, Math.round(player.marketValue / 5000) * 5000)
+      );
+      setOfferFeeEur(initialFee);
+      setOfferWageEur(Math.max(350, Math.round((player.wage * 1.1) / 50) * 50));
+      setYears(3);
+      setStatusTitle('Negosiasi Dibuka');
+      setStatusBody(`Ajukan biaya transfer ke ${playerClub?.name ?? 'klub asal'} terlebih dahulu.`);
+    }
+  }, [open, mode, player?.id, incomingOffer?.id]);
+
+  if (!open || !player || !userClub) return null;
+
+  const feeStep = Math.max(
+    5_000,
+    Math.round((Math.max(player.marketValue, 50_000) * 0.05) / 5_000) * 5_000
+  );
+  const wageStep = Math.max(50, Math.round((Math.max(player.wage, 500) * 0.05) / 50) * 50);
+
+  const maxClubFee =
+    mode === 'incoming_offer'
+      ? Math.max(player.marketValue * 2.2, (incomingOffer?.offerFeeEur ?? 100_000) * 2)
+      : Math.max(userClub.budget, player.marketValue * 1.8);
+  const maxWage = Math.max(player.wage * 3, offerWageEur * 1.6, 5_000);
+
+  const adjustFee = (delta: number) => {
+    setOfferFeeEur((prev) => Math.max(5_000, Math.round((prev + delta) / 5_000) * 5_000));
+  };
+
+  const adjustWage = (delta: number) => {
+    setOfferWageEur((prev) => Math.max(250, Math.round((prev + delta) / 50) * 50));
+  };
+
+  const cycleRole = (dir: -1 | 1) => {
+    const idx = SQUAD_ROLES.indexOf(squadRole);
+    const nextIdx = (idx + dir + SQUAD_ROLES.length) % SQUAD_ROLES.length;
+    setSquadRole(SQUAD_ROLES[nextIdx]);
+  };
+
+  const handlePrimarySubmit = () => {
+    if (stage === 'DONE') {
+      onClose();
+      return;
+    }
+
+    if (mode === 'incoming_offer' && incomingOffer) {
+      if (offerFeeEur === incomingOffer.offerFeeEur) {
+        const res = acceptIncomingOffer(incomingOffer.id);
+        setStatusTitle(res.ok ? 'Transfer Disetujui' : 'Gagal');
+        setStatusBody(res.message);
+        setStatusTone(res.ok ? 'success' : 'error');
+        if (res.ok) setStage('DONE');
+      } else {
+        const res = counterIncomingOffer(incomingOffer.id, offerFeeEur);
+        if (res.outcome === 'ACCEPTED') {
+          setStatusTitle('Tawaran Balik Disetujui');
+          setStatusBody(res.message);
+          setStatusTone('success');
+          setStage('DONE');
+        } else if (res.outcome === 'COUNTERED' && res.revisedFeeEur) {
+          setOfferFeeEur(res.revisedFeeEur);
+          setStatusTitle('Tawaran Terakhir Klub');
+          setStatusBody(
+            `${res.message} (${formatMoney(res.revisedFeeEur, currency)}). Klik Terima untuk menyetujui.`
+          );
+          setStatusTone('warn');
+        } else {
+          setStatusTitle('Negosiasi Batal');
+          setStatusBody(res.message);
+          setStatusTone('error');
+          setStage('DONE');
+        }
+      }
+      return;
+    }
+
+    if (mode === 'buy' && stage === 'CLUB') {
+      const clubRes = evaluateClubTransferBid(player, playerClub, userClub, offerFeeEur);
+      if (!clubRes.accepted) {
+        setStatusTitle('Tawaran Ditolak Klub');
+        setStatusBody(
+          clubRes.counterFeeEur
+            ? `${clubRes.reason} Permintaan minimal: ${formatMoney(clubRes.counterFeeEur, currency)}.`
+            : clubRes.reason
+        );
+        setStatusTone('error');
+        setCounterFeeHint(clubRes.counterFeeEur ?? null);
+        return;
+      }
+
+      setCounterFeeHint(null);
+      setStage('PLAYER');
+      setStatusTitle('Tahap 1 Selesai • Klub Setuju');
+      setStatusBody(
+        `${playerClub?.name ?? 'Klub asal'} menyetujui biaya ${formatMoney(offerFeeEur, currency)}. Sekarang negosiasikan kontrak langsung dengan ${player.name}.`
+      );
+      setStatusTone('success');
+      return;
+    }
+
+    if (mode === 'buy' && stage === 'PLAYER') {
+      const res = attemptTransfer(
+        player.id,
+        isFreeAgent ? 0 : offerFeeEur,
+        offerWageEur,
+        years,
+        squadRole
+      );
+      if (!res.accepted) {
+        setStatusTitle('Pemain Menolak');
+        setStatusBody(
+          res.counterWageEur
+            ? `${res.reason} Harapan gaji: ${formatMoney(res.counterWageEur, currency)}/mgg.`
+            : res.reason
+        );
+        setStatusTone('error');
+        setCounterWageHint(res.counterWageEur ?? null);
+        return;
+      }
+      setCounterWageHint(null);
+      setStatusTitle('Kesepakatan Tercapai');
+      setStatusBody(res.reason);
+      setStatusTone('success');
+      setStage('DONE');
+      return;
+    }
+
+    if (mode === 'renew' && stage === 'PLAYER') {
+      const res = renewPlayerContract(player.id, years, offerWageEur, squadRole);
+      if (!res.accepted) {
+        setStatusTitle('Tawaran Ditolak');
+        setStatusBody(
+          res.counterWageEur
+            ? `${res.reason} Harapan gaji: ${formatMoney(res.counterWageEur, currency)}/mgg.`
+            : res.reason
+        );
+        setStatusTone('error');
+        setCounterWageHint(res.counterWageEur ?? null);
+        return;
+      }
+      setCounterWageHint(null);
+      setStatusTitle('Kontrak Diperpanjang');
+      setStatusBody(res.reason);
+      setStatusTone('success');
+      setStage('DONE');
+    }
+  };
+
+  const handleRejectOrClose = () => {
+    if (mode === 'incoming_offer' && incomingOffer && stage !== 'DONE') {
+      rejectIncomingOffer(incomingOffer.id);
+    }
+    onClose();
+  };
+
+  const primaryButtonText =
+    stage === 'DONE'
+      ? 'Selesai'
+      : mode === 'incoming_offer' && incomingOffer
+      ? offerFeeEur === incomingOffer.offerFeeEur
+        ? 'Terima'
+        : 'Nego Harga'
+      : mode === 'renew'
+      ? 'Kirim Tawaran'
+      : stage === 'CLUB'
+      ? 'Kirim Tawaran'
+      : 'Sepakati Kontrak';
+
+  const stageLabel =
+    mode === 'incoming_offer'
+      ? `Tawaran dari ${incomingOffer?.fromClubName ?? 'Klub'}`
+      : mode === 'renew'
+      ? 'Perpanjangan Kontrak'
+      : isFreeAgent
+      ? 'Rekrut Free Agent'
+      : stage === 'CLUB'
+      ? 'Tahap 1/2 • Negosiasi Klub'
+      : stage === 'PLAYER'
+      ? 'Tahap 2/2 • Kontrak Pemain'
+      : 'Kesepakatan Selesai';
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-4xl bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden max-h-[94vh] flex flex-col"
+      >
+        {/* Club Color Accent Strip (matches AppShell & PlayerProfileView) */}
+        <div
+          className="h-1 w-full shrink-0"
+          style={{ backgroundColor: userClub.primaryColor }}
+        />
+
+        {/* Header Bar */}
+        <div className="bg-white dark:bg-[#13161B] border-b border-zinc-200 dark:border-zinc-800 px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg sm:rounded-none border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer shrink-0"
+              aria-label="Tutup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black uppercase tracking-wider leading-tight">
+                Negosiasi
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-mono text-zinc-500 dark:text-zinc-400 truncate">
+                {stageLabel}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {stage !== 'DONE' && (
+              <button
+                onClick={handleRejectOrClose}
+                className="px-3 sm:px-4 py-1.5 rounded-lg sm:rounded-none border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 text-[11px] sm:text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer"
+              >
+                Tolak
+              </button>
+            )}
+            <button
+              onClick={handlePrimarySubmit}
+              className="px-3.5 sm:px-5 py-1.5 rounded-lg sm:rounded-none bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] sm:text-xs font-bold uppercase tracking-wide transition-colors cursor-pointer"
+            >
+              {primaryButtonText}
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="p-3.5 sm:p-5 space-y-3.5 overflow-y-auto">
+          {/* 2-Stage Progress Bar for Club -> Player Transfer */}
+          {mode === 'buy' && !isFreeAgent && (
+            <div className="grid grid-cols-2 gap-2">
+              <div
+                className={`px-3 py-2 rounded-xl sm:rounded-none text-[11px] font-bold flex items-center justify-center gap-1.5 border ${
+                  stage === 'CLUB'
+                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white'
+                    : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                }`}
+              >
+                <span className="font-mono">1.</span>
+                <span>Negosiasi Klub</span>
+              </div>
+              <div
+                className={`px-3 py-2 rounded-xl sm:rounded-none text-[11px] font-bold flex items-center justify-center gap-1.5 border ${
+                  stage === 'PLAYER'
+                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white'
+                    : stage === 'DONE'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 text-zinc-400'
+                }`}
+              >
+                <span className="font-mono">2.</span>
+                <span>Kontrak Pemain</span>
+              </div>
+            </div>
+          )}
+
+          {/* Main 2-Column Editorial Layout */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+            {/* LEFT CARD: Player Info & Negotiation Status */}
+            <section className="md:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3.5">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-xl sm:rounded-none bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex flex-col items-center justify-center shrink-0">
+                  <span className="text-lg font-mono font-black leading-none">{player.overall}</span>
+                  <span className="text-[9px] font-mono opacity-75 mt-0.5">
+                    {scoutReports[player.id]
+                      ? `POT ${scoutReports[player.id].estimatedPotMin}-${scoutReports[player.id].estimatedPotMax}`
+                      : 'POT ?'}
+                  </span>
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <CountryFlag code={player.nationality} size="sm" />
+                    <span className="font-black text-sm truncate">{player.name}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span
+                      className={`px-1.5 py-0.5 font-mono font-black text-[10px] ${posBadgeCls(
+                        player.position
+                      )}`}
+                    >
+                      {player.position}
+                    </span>
+                    <span className="font-mono text-zinc-500">{player.age} thn</span>
+                    <span className="text-zinc-300 dark:text-zinc-700">•</span>
+                    <span className="inline-flex items-center gap-1 font-semibold truncate max-w-[140px]">
+                      {mode === 'incoming_offer' && biddingClub ? (
+                        <>
+                          <ClubBadge club={biddingClub} size="xs" />
+                          <span className="truncate">{biddingClub.name}</span>
+                        </>
+                      ) : playerClub ? (
+                        <>
+                          <ClubBadge club={playerClub} size="xs" />
+                          <span className="truncate">{playerClub.name}</span>
+                        </>
+                      ) : (
+                        <span className="text-emerald-600 dark:text-emerald-400">Free Agent</span>
+                      )}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Market Value & Current Wage */}
+              <div className="grid grid-cols-2 gap-2 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200/80 dark:border-zinc-800 rounded-lg sm:rounded-none p-2.5">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Tag className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase text-zinc-500">Nilai Pasar</div>
+                    <div className="text-xs font-mono font-black truncate">
+                      {formatMoney(player.marketValue, currency)}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <Coins className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase text-zinc-500">Gaji Saat Ini</div>
+                    <div className="text-xs font-mono font-black truncate">
+                      {formatMoney(player.wage, currency)}/mgg
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Status Negosiasi */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                  Status Negosiasi
+                </div>
+                <div
+                  className={`p-3 rounded-lg sm:rounded-none border space-y-1.5 text-xs ${
+                    statusTone === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
+                      : statusTone === 'error'
+                      ? 'bg-red-50 dark:bg-red-950/35 border-red-300 dark:border-red-800 text-red-900 dark:text-red-200'
+                      : statusTone === 'warn'
+                      ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200'
+                      : 'bg-zinc-50 dark:bg-[#0F1216] border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 font-bold uppercase text-[11px] font-mono">
+                    {statusTone === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                    {statusTone === 'error' && <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" />}
+                    <span>{statusTitle}</span>
+                  </div>
+                  <p className="leading-relaxed">{statusBody}</p>
+
+                  {counterFeeHint !== null && stage === 'CLUB' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfferFeeEur(counterFeeHint);
+                        setCounterFeeHint(null);
+                      }}
+                      className="mt-1.5 px-2.5 py-1 rounded sm:rounded-none bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-[11px] font-bold cursor-pointer"
+                    >
+                      Samakan Permintaan ({formatMoney(counterFeeHint, currency)})
+                    </button>
+                  )}
+                  {counterWageHint !== null && stage === 'PLAYER' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfferWageEur(counterWageHint);
+                        setCounterWageHint(null);
+                      }}
+                      className="mt-1.5 px-2.5 py-1 rounded sm:rounded-none bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-[11px] font-bold cursor-pointer"
+                    >
+                      Samakan Permintaan ({formatMoney(counterWageHint, currency)}/mgg)
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* RIGHT CARD: Negotiation Controls */}
+            <section className="md:col-span-7 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3.5">
+              {stage === 'CLUB' ? (
+                <>
+                  <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                      {mode === 'incoming_offer' ? 'Rincian Tawaran Masuk' : 'Rincian Tawaran Klub'}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                      {mode === 'incoming_offer' ? 'PENJUALAN PEMAIN' : 'TRANSFER PERMANEN'}
+                    </span>
+                  </div>
+
+                  {/* Biaya Transfer */}
+                  <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-lg sm:rounded-none p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono font-bold uppercase text-zinc-600 dark:text-zinc-300">
+                        Biaya Transfer
+                      </span>
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 rounded-lg sm:rounded-none p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => adjustFee(-feeStep)}
+                          className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                          aria-label="Kurangi biaya"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <span className="min-w-[108px] text-center font-mono font-black text-xs sm:text-sm text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {formatMoney(offerFeeEur, currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustFee(feeStep)}
+                          className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer"
+                          aria-label="Tambah biaya"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min={5_000}
+                      max={Math.max(50_000, Math.round(maxClubFee))}
+                      step={5_000}
+                      value={Math.min(offerFeeEur, Math.max(50_000, Math.round(maxClubFee)))}
+                      onChange={(e) => setOfferFeeEur(Number(e.target.value))}
+                      className="w-full accent-emerald-600 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] font-mono text-zinc-500">
+                      <span>{formatMoney(5_000, currency)}</span>
+                      <span>MV: {formatMoney(player.marketValue, currency)}</span>
+                      <span>{formatMoney(maxClubFee, currency)}</span>
+                    </div>
+                  </div>
+
+                  {/* Anggaran & Biaya */}
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                      Anggaran &amp; Biaya
+                    </div>
+                    <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-lg sm:rounded-none p-3 space-y-2 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-zinc-500">
+                          <CreditCard className="w-3.5 h-3.5" />
+                          Anggaran tersedia
+                        </span>
+                        <span className="font-mono font-black tabular-nums">
+                          {formatMoney(userClub.budget, currency)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between border-t border-zinc-200/80 dark:border-zinc-800 pt-2">
+                        <span className="flex items-center gap-1.5 text-zinc-500">
+                          <Wallet className="w-3.5 h-3.5" />
+                          {mode === 'incoming_offer' ? 'Dana masuk ke kas' : 'Perkiraan biaya'}
+                        </span>
+                        <span
+                          className={`font-mono font-black tabular-nums ${
+                            mode === 'incoming_offer'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : offerFeeEur > userClub.budget
+                              ? 'text-red-600 dark:text-red-400'
+                              : ''
+                          }`}
+                        >
+                          {mode === 'incoming_offer' ? '+' : ''}
+                          {formatMoney(offerFeeEur, currency)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                    <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                      Rincian Kontrak Pemain
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                      {mode === 'renew'
+                        ? 'PERPANJANGAN KONTRAK'
+                        : isFreeAgent
+                        ? 'FREE AGENT'
+                        : 'KONTRAK BARU'}
+                    </span>
+                  </div>
+
+                  {/* Gaji / Minggu */}
+                  <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-lg sm:rounded-none p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-mono font-bold uppercase text-zinc-600 dark:text-zinc-300">
+                        Gaji / Minggu
+                      </span>
+                      <div className="flex items-center gap-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 rounded-lg sm:rounded-none p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => adjustWage(-wageStep)}
+                          disabled={stage === 'DONE'}
+                          className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <span className="min-w-[108px] text-center font-mono font-black text-xs sm:text-sm text-emerald-600 dark:text-emerald-400 tabular-nums">
+                          {formatMoney(offerWageEur, currency)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => adjustWage(wageStep)}
+                          disabled={stage === 'DONE'}
+                          className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={250}
+                      max={Math.round(maxWage)}
+                      step={50}
+                      disabled={stage === 'DONE'}
+                      value={Math.min(offerWageEur, Math.round(maxWage))}
+                      onChange={(e) => setOfferWageEur(Number(e.target.value))}
+                      className="w-full accent-emerald-600 cursor-pointer"
+                    />
+                    <div className="flex justify-between text-[10px] font-mono text-zinc-500">
+                      <span>Batas Gaji: {formatMoney(userClub.wageBudget, currency)}/mgg</span>
+                      <span>Gaji Lama: {formatMoney(player.wage, currency)}/mgg</span>
+                    </div>
+                  </div>
+
+                  {/* Durasi Kontrak */}
+                  <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-lg sm:rounded-none px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-bold uppercase text-zinc-600 dark:text-zinc-300">
+                      {mode === 'renew' ? 'Perpanjangan' : 'Durasi Kontrak'}
+                    </span>
+                    <div className="flex items-center gap-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 rounded-lg sm:rounded-none p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setYears((y) => Math.max(1, y - 1))}
+                        disabled={stage === 'DONE' || years <= 1}
+                        className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="min-w-[88px] text-center font-mono font-black text-xs">
+                        + {years} Tahun
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setYears((y) => Math.min(5, y + 1))}
+                        disabled={stage === 'DONE' || years >= 5}
+                        className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Peran di Skuad */}
+                  <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-lg sm:rounded-none px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <span className="text-xs font-mono font-bold uppercase text-zinc-600 dark:text-zinc-300">
+                      Peran di Skuad
+                    </span>
+                    <div className="flex items-center gap-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 rounded-lg sm:rounded-none p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => cycleRole(-1)}
+                        disabled={stage === 'DONE'}
+                        className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <span className="min-w-[102px] text-center font-bold text-xs">
+                        {SQUAD_ROLE_LABELS[squadRole]}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => cycleRole(1)}
+                        disabled={stage === 'DONE'}
+                        className="w-7 h-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {mode === 'buy' && isFreeAgent && (
+                    <div className="bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800 rounded-lg sm:rounded-none px-3.5 py-2.5 space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-amber-900 dark:text-amber-200 font-semibold">
+                          Biaya Tanda Tangan / Agen (15% MV):
+                        </span>
+                        <strong
+                          className={`font-mono ${
+                            getFreeAgentSigningBonusEur(player) > userClub.budget
+                              ? 'text-red-600 dark:text-red-400'
+                              : 'text-amber-900 dark:text-amber-200'
+                          }`}
+                        >
+                          {formatMoney(getFreeAgentSigningBonusEur(player), currency)}
+                        </strong>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>Anggaran tersedia:</span>
+                        <span className="font-mono font-bold">
+                          {formatMoney(userClub.budget, currency)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {mode === 'buy' && !isFreeAgent && (
+                    <div className="bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800 rounded-lg sm:rounded-none px-3.5 py-2 flex items-center justify-between text-xs">
+                      <span className="text-emerald-800 dark:text-emerald-200">
+                        Biaya transfer disepakati dengan klub:
+                      </span>
+                      <strong className="font-mono text-emerald-700 dark:text-emerald-300">
+                        {formatMoney(offerFeeEur, currency)}
+                      </strong>
+                    </div>
+                  )}
+                </>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

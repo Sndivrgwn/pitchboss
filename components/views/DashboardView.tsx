@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import {
   Activity,
   ArrowRight,
+  Bell,
   Calendar,
   Check,
   FastForward,
@@ -17,12 +18,12 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { ClubProfileModal } from '@/components/ClubProfileModal';
 import { CountryFlag } from '@/components/CountryFlag';
-import { PlayerProfileModal } from '@/components/PlayerProfileModal';
+import { NegotiationModal } from '@/components/NegotiationModal';
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import { computeStandings } from '@/lib/competition/competitionEngine';
 import { FORMATIONS } from '@/lib/constants/formations';
-import { MIN_SQUAD_SIZE } from '@/lib/engine/managementEngine';
+import { MIN_SQUAD_SIZE, type AutoPickMode } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Club, Player } from '@/lib/types/game';
@@ -90,12 +91,19 @@ export function DashboardView() {
     afcTournaments,
     lastSeasonResolution,
     jobOffers,
+    autoPickMode,
+    newsItems,
+    incomingOffers,
     setActiveTab,
+    setAutoPickMode,
     autoPickUserLineup,
     advanceMatchday,
     startNextSeason,
   } = useGameStore();
   const t = getT(language);
+
+  const unreadNewsCount = newsItems.filter((n) => !n.read).length;
+  const pendingOffersCount = incomingOffers.filter((o) => o.status === 'PENDING').length;
 
   const [autoPickedFlash, setAutoPickedFlash] = useState(false);
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
@@ -273,8 +281,10 @@ export function DashboardView() {
 
   if (!userClub || !userLeague || !userOvr) return null;
 
-  const handleAutoPick = () => {
-    autoPickUserLineup();
+  const handleAutoPick = (modeOverride?: AutoPickMode) => {
+    const m = modeOverride ?? autoPickMode;
+    setAutoPickMode(m);
+    autoPickUserLineup(m);
     setAutoPickedFlash(true);
     setTimeout(() => setAutoPickedFlash(false), 1600);
   };
@@ -303,14 +313,52 @@ export function DashboardView() {
   );
 
   return (
-    <div className="space-y-6">
-      {/* Club Profile & Contract Renewal Modals */}
+    <div className="space-y-4 sm:space-y-6">
+      {/* Club Profile & Inline Contract Renewal Modal (stays on Dashboard!) */}
       <ClubProfileModal clubId={inspectClubId} onClose={() => setInspectClubId(null)} />
-      <PlayerProfileModal
+      <NegotiationModal
+        open={renewPlayerId !== null}
+        mode="renew"
         playerId={renewPlayerId}
-        initialMode="renew"
         onClose={() => setRenewPlayerId(null)}
       />
+
+      {/* Incoming Offer / Unread News Alert Strip */}
+      {(pendingOffersCount > 0 || unreadNewsCount > 0) && (
+        <button
+          onClick={() => setActiveTab('inbox')}
+          className={`w-full text-left rounded-2xl sm:rounded-none px-4 py-3 border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+            pendingOffersCount > 0
+              ? 'bg-amber-50 dark:bg-amber-950/35 border-amber-300 dark:border-amber-700'
+              : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                pendingOffersCount > 0
+                  ? 'bg-amber-500 text-zinc-950'
+                  : 'bg-zinc-950 dark:bg-emerald-600 text-white'
+              }`}
+            >
+              <Bell className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-black truncate">
+                {pendingOffersCount > 0
+                  ? `${pendingOffersCount} Tawaran Transfer Masuk untuk Pemainmu!`
+                  : `${unreadNewsCount} Berita & Info Baru`}
+              </div>
+              <div className="text-[11px] text-zinc-500 truncate">
+                {newsItems[0]?.title ?? 'Buka Berita & Info untuk melihat detail.'}
+              </div>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0 inline-flex items-center gap-1">
+            Buka <ArrowRight className="w-3.5 h-3.5" />
+          </span>
+        </button>
+      )}
 
       {/* Minimum 21-Player Squad Warning */}
       {squadBelowMin && !lastSeasonResolution && (
@@ -478,18 +526,18 @@ export function DashboardView() {
       )}
 
       {/* Top KPI Strip: Position, Stamina XI, Budget & MV, Team Season Stats */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4">
           <div className="text-[10px] font-mono uppercase text-zinc-500">
             {t.dashboard.leaguePosition}
           </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-mono font-black tabular-nums">#{userRank || '-'}</span>
-            <span className="text-xs font-mono text-zinc-500">
+          <div className="mt-0.5 sm:mt-1 flex items-baseline gap-1.5 sm:gap-2">
+            <span className="text-xl sm:text-2xl font-mono font-black tabular-nums">#{userRank || '-'}</span>
+            <span className="text-[11px] sm:text-xs font-mono text-zinc-500">
               {userStandingRow?.points ?? 0} pts
             </span>
           </div>
-          <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+          <div className="text-[10px] sm:text-[11px] font-mono text-zinc-400 mt-0.5">
             {userStandingRow
               ? `${userStandingRow.won}M · ${userStandingRow.drawn}S · ${userStandingRow.lost}K`
               : '0M · 0S · 0K'}
@@ -497,11 +545,11 @@ export function DashboardView() {
         </div>
 
         {/* Stamina XI Card */}
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Stamina Starting XI</div>
-          <div className="mt-1 flex items-baseline gap-2">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500">Stamina XI</div>
+          <div className="mt-0.5 sm:mt-1 flex items-baseline gap-1.5 sm:gap-2">
             <span
-              className={`text-2xl font-mono font-black tabular-nums ${
+              className={`text-xl sm:text-2xl font-mono font-black tabular-nums ${
                 userOvr.avgXiStamina < 65
                   ? 'text-red-600'
                   : userOvr.avgXiStamina < 78
@@ -511,11 +559,11 @@ export function DashboardView() {
             >
               {userOvr.avgXiStamina}%
             </span>
-            <span className="text-[11px] font-mono text-zinc-500">
+            <span className="text-[10px] sm:text-[11px] font-mono text-zinc-500">
               {lowStaminaCount > 0 ? `${lowStaminaCount} lelah` : 'Bugar'}
             </span>
           </div>
-          <div className="mt-1.5 h-1.5 w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+          <div className="mt-1.5 h-1.5 w-full rounded-full sm:rounded-none bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
             <div
               className={`h-full ${
                 userOvr.avgXiStamina < 65
@@ -530,35 +578,33 @@ export function DashboardView() {
         </div>
 
         {/* Budget & Market Value */}
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4">
           <div className="text-[10px] font-mono uppercase text-zinc-500">
-            {t.common.budget} / Market Value
+            Kas / Nilai Skuad
           </div>
-          <div className="mt-1 text-xl font-mono font-black tabular-nums">
+          <div className="mt-0.5 sm:mt-1 text-base sm:text-xl font-mono font-black tabular-nums truncate">
             {formatMoney(userClub.budget, currency)}
           </div>
-          <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
-            Total MV: {formatMoney(totalMarketValue, currency)}
+          <div className="text-[10px] sm:text-[11px] font-mono text-zinc-500 mt-0.5 truncate">
+            MV: {formatMoney(totalMarketValue, currency)}
           </div>
         </div>
 
         {/* Team Season Stats (Goals, GD, Morale) */}
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Statistik &amp; Morale</div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-xl font-mono font-black tabular-nums">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500">Gol &amp; Morale</div>
+          <div className="mt-0.5 sm:mt-1 flex items-baseline gap-1.5">
+            <span className="text-lg sm:text-xl font-mono font-black tabular-nums">
               {userStandingRow?.goalsFor ?? 0}–{userStandingRow?.goalsAgainst ?? 0}
             </span>
-            <span className="text-xs font-mono text-zinc-500">
-              (SG{' '}
-              {(userStandingRow?.goalDifference ?? 0) > 0
+            <span className="text-[11px] font-mono text-zinc-500">
+              ({(userStandingRow?.goalDifference ?? 0) > 0
                 ? `+${userStandingRow?.goalDifference}`
-                : userStandingRow?.goalDifference ?? 0}
-              )
+                : userStandingRow?.goalDifference ?? 0})
             </span>
           </div>
-          <div className="text-[11px] font-mono text-zinc-500 mt-0.5">
-            Morale Tim: <strong className="text-zinc-900 dark:text-zinc-200">{avgMorale}/100</strong>
+          <div className="text-[10px] sm:text-[11px] font-mono text-zinc-500 mt-0.5">
+            Morale: <strong className="text-zinc-900 dark:text-zinc-200">{avgMorale}/100</strong>
           </div>
         </div>
       </section>
@@ -567,15 +613,15 @@ export function DashboardView() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Next Match (with Both Teams OVR + 5-Match Form + Auto-Pick) + Squad Alerts & Stats */}
         <div className="lg:col-span-7 space-y-6">
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-            <div className="px-5 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                 <Calendar className="w-3.5 h-3.5" />
-                {t.dashboard.nextFixture} • {t.common.matchday} {currentMatchday}
+                {t.dashboard.nextFixture} • P{currentMatchday}
               </div>
               {nextMatch && (
                 <span
-                  className={`text-[10px] font-mono px-2 py-0.5 font-bold uppercase ${
+                  className={`text-[10px] font-mono px-2 py-0.5 rounded sm:rounded-none font-bold uppercase ${
                     nextMatch.kind === 'AFC'
                       ? 'bg-sky-700 text-white'
                       : nextMatch.kind === 'CUP'
@@ -589,38 +635,38 @@ export function DashboardView() {
             </div>
 
             {nextMatch && homeClub && awayClub && homeOvr && awayOvr ? (
-              <div className="p-6 space-y-6">
-                <div className="grid grid-cols-11 items-start text-center gap-2">
+              <div className="p-4 sm:p-6 space-y-4 sm:space-y-6">
+                <div className="grid grid-cols-11 items-start text-center gap-1.5 sm:gap-2">
                   {/* Home Club */}
                   <div className="col-span-4 flex flex-col items-center">
                     <button
                       onClick={() => setInspectClubId(homeClub.id)}
-                      className="flex flex-col items-center gap-2 group cursor-pointer"
+                      className="flex flex-col items-center gap-1.5 sm:gap-2 group cursor-pointer"
                     >
-                      <ClubBadge club={homeClub} size="lg" />
-                      <div className="font-bold text-sm leading-tight group-hover:underline">
+                      <ClubBadge club={homeClub} size="md" />
+                      <div className="font-bold text-xs sm:text-sm leading-tight group-hover:underline line-clamp-2">
                         {homeClub.name}
                       </div>
                     </button>
-                    <div className="text-[10px] font-mono uppercase text-zinc-500 mt-0.5">
+                    <div className="text-[9px] sm:text-[10px] font-mono uppercase text-zinc-500 mt-0.5">
                       {t.common.home}
                     </div>
-                    <div className="mt-2 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 font-mono text-xs font-black">
+                    <div className="mt-1.5 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px] sm:text-xs font-black">
                       OVR {homeOvr.xi}
                     </div>
-                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                    <div className="hidden sm:block text-[10px] font-mono text-zinc-400 mt-0.5">
                       A {homeOvr.atk} · M {homeOvr.mid} · D {homeOvr.def}
                     </div>
                     {renderFormBadges(homeForm)}
                   </div>
 
                   {/* Center VS */}
-                  <div className="col-span-3 flex flex-col items-center pt-5">
-                    <span className="text-[11px] font-mono uppercase text-zinc-400">
-                      {t.common.matchday} {currentMatchday}
+                  <div className="col-span-3 flex flex-col items-center pt-3 sm:pt-5">
+                    <span className="text-[10px] font-mono uppercase text-zinc-400">
+                      Pekan {currentMatchday}
                     </span>
-                    <span className="text-2xl font-mono font-black tracking-tighter my-1">VS</span>
-                    <span className="text-[11px] text-zinc-500 leading-snug">
+                    <span className="text-xl sm:text-2xl font-mono font-black tracking-tighter my-0.5 sm:my-1">VS</span>
+                    <span className="text-[10px] sm:text-[11px] text-zinc-500 leading-snug line-clamp-2">
                       {homeClub.stadiumName}
                     </span>
                   </div>
@@ -629,60 +675,71 @@ export function DashboardView() {
                   <div className="col-span-4 flex flex-col items-center">
                     <button
                       onClick={() => setInspectClubId(awayClub.id)}
-                      className="flex flex-col items-center gap-2 group cursor-pointer"
+                      className="flex flex-col items-center gap-1.5 sm:gap-2 group cursor-pointer"
                     >
-                      <ClubBadge club={awayClub} size="lg" />
-                      <div className="font-bold text-sm leading-tight group-hover:underline">
+                      <ClubBadge club={awayClub} size="md" />
+                      <div className="font-bold text-xs sm:text-sm leading-tight group-hover:underline line-clamp-2">
                         {awayClub.name}
                       </div>
                     </button>
-                    <div className="text-[10px] font-mono uppercase text-zinc-500 mt-0.5">
+                    <div className="text-[9px] sm:text-[10px] font-mono uppercase text-zinc-500 mt-0.5">
                       {t.common.away}
                     </div>
-                    <div className="mt-2 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 font-mono text-xs font-black">
+                    <div className="mt-1.5 px-2 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono text-[11px] sm:text-xs font-black">
                       OVR {awayOvr.xi}
                     </div>
-                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                    <div className="hidden sm:block text-[10px] font-mono text-zinc-400 mt-0.5">
                       A {awayOvr.atk} · M {awayOvr.mid} · D {awayOvr.def}
                     </div>
                     {renderFormBadges(awayForm)}
                   </div>
                 </div>
 
-                {/* Action Buttons: Play Match + Auto-Pick Best XI + Squad & Tactics */}
-                <div className="flex flex-col sm:flex-row gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
+                {/* Action Buttons: Play Match + Auto-Pick Preset + Squad & Tactics */}
+                <div className="flex flex-col gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
                   <button
                     onClick={() => setActiveTab('matchday')}
                     disabled={squadBelowMin}
-                    className="flex-1 py-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full py-3 rounded-xl sm:rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Play className="w-4 h-4" />
                     {squadBelowMin
                       ? `Butuh Min. ${MIN_SQUAD_SIZE} Pemain`
                       : nextMatch.buttonLabel}
                   </button>
-                  <button
-                    onClick={handleAutoPick}
-                    className="px-3.5 py-3 bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    {autoPickedFlash ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
-                        XI Diperbarui
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" />
-                        {t.squad.autoPick}
-                      </>
-                    )}
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('squad')}
-                    className="px-3.5 py-3 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold transition-colors cursor-pointer"
-                  >
-                    {t.nav.squad} ({userClub.tactics.formation})
-                  </button>
+                  <div className="grid grid-cols-2 sm:flex gap-2">
+                    <div className="flex items-stretch flex-1">
+                      <select
+                        value={autoPickMode}
+                        onChange={(e) => handleAutoPick(e.target.value as AutoPickMode)}
+                        aria-label="Mode XI Otomatis"
+                        className="flex-1 min-w-0 px-2 py-2 rounded-l-xl sm:rounded-none bg-zinc-100 dark:bg-zinc-800 border border-r-0 border-zinc-200 dark:border-zinc-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        <option value="OVR">Auto: OVR</option>
+                        <option value="FRESHNESS">Auto: Segar</option>
+                        <option value="YOUTH">Auto: Muda</option>
+                        <option value="FORM">Auto: Form</option>
+                        <option value="BALANCED">Auto: Seimbang</option>
+                      </select>
+                      <button
+                        onClick={() => handleAutoPick()}
+                        className="px-2.5 py-2 rounded-r-xl sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white text-white dark:text-zinc-950 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
+                        title="Terapkan XI Terbaik Otomatis"
+                      >
+                        {autoPickedFlash ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 dark:text-emerald-600" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('squad')}
+                      className="px-3 py-2 rounded-xl sm:rounded-none border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] sm:text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      Skuad ({userClub.tactics.formation})
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : !lastSeasonResolution ? (

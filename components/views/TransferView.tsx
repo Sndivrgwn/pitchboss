@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Binoculars,
   ChevronLeft,
   ChevronRight,
   FileSignature,
@@ -10,9 +11,11 @@ import {
   Newspaper,
   Search,
   SlidersHorizontal,
+  Star,
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
+import { NegotiationModal } from '@/components/NegotiationModal';
 import { PlayerProfileModal } from '@/components/PlayerProfileModal';
 import {
   AFC_ZONE_LABELS,
@@ -21,6 +24,8 @@ import {
 } from '@/lib/constants/countries';
 import {
   countForeignPlayers,
+  EXTERNAL_CLUB_ID,
+  generateAvailableScouts,
   getForeignPlayerLimit,
   isForeignPlayer,
   isTransferWindowOpen,
@@ -46,17 +51,33 @@ function posZoneBadge(pos: Player['position']) {
 export function TransferView() {
   const {
     currency,
+    season,
     currentMatchday,
     userClubId,
     leagues,
     clubs,
     players,
     registeredForeignIds,
+    transferListedIds,
+    recentlySignedPlayers,
+    pendingTransfers,
+    hiredScouts,
+    scoutAssignments,
+    scoutReports,
     transferNews,
     sellUserPlayer,
+    toggleTransferList,
+    hireScout,
+    fireScout,
+    assignScoutToSearch,
   } = useGameStore();
 
-  const [tab, setTab] = useState<'market' | 'contracts' | 'news'>('market');
+  const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>('market');
+  const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>('ALL');
+  const [scoutMaxAge, setScoutMaxAge] = useState<number>(23);
+  const [scoutMinOvr, setScoutMinOvr] = useState<number>(65);
+  const [scoutFeedback, setScoutFeedback] = useState<string | null>(null);
+  const availableScouts = useMemo(() => generateAvailableScouts(), []);
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('ALL');
   const [exactPos, setExactPos] = useState<string>('ALL');
@@ -98,6 +119,10 @@ export function TransferView() {
   };
 
   const [inspectPlayerId, setInspectPlayerId] = useState<string | null>(null);
+  const [negoTarget, setNegoTarget] = useState<{ mode: 'buy' | 'renew'; playerId: string } | null>(
+    null
+  );
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [sellMsg, setSellMsg] = useState<string | null>(null);
 
   const userClub = clubs.find((c) => c.id === userClubId);
@@ -146,7 +171,7 @@ export function TransferView() {
 
     return players
       .filter((p) => {
-        if (p.clubId === userClubId) return false;
+        if (p.clubId === userClubId || p.clubId === EXTERNAL_CLUB_ID) return false;
         if (minO !== null && !Number.isNaN(minO) && p.overall < minO) return false;
         if (maxO !== null && !Number.isNaN(maxO) && p.overall > maxO) return false;
         if (minA !== null && !Number.isNaN(minA) && p.age < minA) return false;
@@ -201,7 +226,11 @@ export function TransferView() {
         if (sortBy === 'age') return (a.age - b.age) * dir || b.overall - a.overall;
         if (sortBy === 'marketValue') return (a.marketValue - b.marketValue) * dir;
         if (sortBy === 'wage') return (a.wage - b.wage) * dir;
-        if (sortBy === 'potential') return (a.potential - b.potential) * dir || b.overall - a.overall;
+        if (sortBy === 'potential') {
+          const pa = scoutReports[a.id]?.estimatedPotMid ?? 0;
+          const pb = scoutReports[b.id]?.estimatedPotMid ?? 0;
+          return (pa - pb) * dir || b.overall - a.overall;
+        }
         return (a.overall - b.overall) * dir || b.potential - a.potential;
       });
   }, [
@@ -242,16 +271,33 @@ export function TransferView() {
   const handleSell = (p: Player) => {
     const res = sellUserPlayer(p.id);
     setSellMsg(res.message);
-    setTimeout(() => setSellMsg(null), 3000);
+    setTimeout(() => setSellMsg(null), 3500);
+  };
+
+  const handleToggleList = (p: Player) => {
+    const res = toggleTransferList(p.id);
+    setSellMsg(res.message);
+    setTimeout(() => setSellMsg(null), 3500);
+  };
+
+  const isPlayerOnCooldown = (playerId: string) => {
+    const s = recentlySignedPlayers[playerId];
+    return Boolean(s && s.season === season && currentMatchday - s.matchday < 12);
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 sm:space-y-5">
       <PlayerProfileModal playerId={inspectPlayerId} onClose={() => setInspectPlayerId(null)} />
+      <NegotiationModal
+        open={negoTarget !== null}
+        mode={negoTarget?.mode ?? 'buy'}
+        playerId={negoTarget?.playerId ?? null}
+        onClose={() => setNegoTarget(null)}
+      />
 
       {/* Top Status Strip: Window + Foreign Quota + Budget */}
-      <section className="grid grid-cols-1 md:grid-cols-12 gap-3">
-        <div className="md:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex items-center gap-3">
+      <section className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">
+        <div className="md:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3.5 sm:p-4 flex items-center gap-3">
           <span
             className={`w-3 h-3 rounded-full shrink-0 ${
               windowOpen ? 'bg-emerald-500' : 'bg-zinc-400'
@@ -263,8 +309,8 @@ export function TransferView() {
             </div>
             <div className="text-[11px] text-zinc-500">
               {windowOpen
-                ? `Pekan ${currentMatchday} — Bebas beli, jual, dan rekrut Free Agent.`
-                : 'Buka kembali Pekan 1–4 & 17–20. Hanya Free Agent yang tersedia.'}
+                ? `Pekan ${currentMatchday} — Transfer langsung aktif, Jual Cepat & Daftar Jual tersedia.`
+                : 'Buka Pekan 1–4 & 17–20. Tetap bisa negosiasi Pra-Kontrak (pindah saat bursa buka) & Jual Cepat.'}
             </div>
           </div>
         </div>
@@ -308,19 +354,42 @@ export function TransferView() {
         </div>
       </section>
 
+      {/* Pending Pre-Agreement Transfers Banner */}
+      {pendingTransfers.length > 0 && (
+        <section className="bg-sky-50/70 dark:bg-sky-950/25 border border-sky-200 dark:border-sky-800 rounded-2xl sm:rounded-none p-3.5 space-y-1.5 text-xs">
+          <div className="text-[10px] font-mono font-bold uppercase text-sky-700 dark:text-sky-300">
+            Pra-Kontrak Transfer Disepakati ({pendingTransfers.length})
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pendingTransfers.map((pt) => (
+              <span
+                key={pt.id}
+                className="px-2.5 py-1 bg-white dark:bg-[#13161B] border border-sky-200 dark:border-sky-800 font-mono text-[11px]"
+              >
+                <strong>{pt.playerName}</strong> ({pt.position}) → Gabung{' '}
+                {pt.effectiveSeason === season
+                  ? `Pekan ${pt.effectiveMatchday}`
+                  : `Musim ${pt.effectiveSeason}`}
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Sub Tabs */}
       <div className="flex flex-wrap gap-1.5 border-b border-zinc-200 dark:border-zinc-800 pb-3">
         {[
-          { id: 'market', label: `Bursa Pemain (${filteredMarket.length})`, icon: ArrowLeftRight },
+          { id: 'market', label: `Bursa (${filteredMarket.length})`, icon: ArrowLeftRight },
           { id: 'contracts', label: `Jual & Kontrak (${userSquad.length})`, icon: FileSignature },
+          { id: 'scouting', label: `Pencari Bakat (${hiredScouts.length}/3)`, icon: Binoculars },
           { id: 'news', label: `Berita Bursa (${transferNews.length})`, icon: Newspaper },
         ].map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.id}
-              onClick={() => setTab(item.id as 'market' | 'contracts' | 'news')}
-              className={`px-3.5 py-2 text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+              onClick={() => setTab(item.id as 'market' | 'contracts' | 'scouting' | 'news')}
+              className={`px-3 py-2 rounded-xl sm:rounded-none text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
                 tab === item.id
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
                   : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -335,20 +404,43 @@ export function TransferView() {
 
       {/* Market Tab */}
       {tab === 'market' && (
-        <div className="space-y-4">
-          {/* Structured Filter Panel */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+        <div className="space-y-3 sm:space-y-4">
+          {/* Structured Filter Panel (Collapsible on mobile so cards show immediately!) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-zinc-500">
+              <div className="relative flex-1 sm:hidden">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setPage(1);
+                  }}
+                  placeholder="Cari pemain, klub..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl text-xs bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters((v) => !v)}
+                className="sm:hidden px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Filter
+              </button>
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono font-bold uppercase text-zinc-500">
                 <SlidersHorizontal className="w-3.5 h-3.5" /> Filter Pencarian Pemain
               </div>
               <button
                 onClick={resetFilters}
-                className="text-[11px] font-mono text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 underline cursor-pointer"
+                className="hidden sm:inline text-[11px] font-mono text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 underline cursor-pointer"
               >
                 Reset Filter
               </button>
             </div>
+
+            <div className={`${showMobileFilters ? 'block' : 'hidden'} sm:block space-y-3`}>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="relative">
@@ -541,11 +633,78 @@ export function TransferView() {
                 </label>
               </div>
             </div>
+            </div>
           </section>
 
-          {/* Player Results Table + Pagination */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-            <div className="overflow-x-auto">
+          {/* Player Results: Game Cards on Mobile + Table on Desktop */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+            {/* Mobile Player Cards */}
+            <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              {pagedPlayers.length === 0 ? (
+                <div className="py-10 text-center text-xs text-zinc-400">
+                  Tidak ada pemain yang cocok dengan filter ini.
+                </div>
+              ) : (
+                pagedPlayers.map((p) => {
+                  const club = p.clubId ? clubMap.get(p.clubId) : undefined;
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setInspectPlayerId(p.id)}
+                      className="p-3 flex items-center justify-between gap-2.5 active:bg-zinc-50 dark:active:bg-zinc-800/40 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-11 h-11 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
+                          <span className="text-sm font-mono font-black leading-none">{p.overall}</span>
+                          <span className="text-[8px] font-mono text-zinc-400 mt-0.5">
+                            {scoutReports[p.id]
+                              ? `${scoutReports[p.id].estimatedPotMin}-${scoutReports[p.id].estimatedPotMax}`
+                              : 'POT ?'}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <CountryFlag code={p.nationality} size="xs" />
+                            <span className="text-xs font-bold truncate max-w-[140px]">{p.name}</span>
+                            <span
+                              className={`text-[9px] font-mono font-black px-1.5 py-0.5 rounded shrink-0 ${posZoneBadge(
+                                p.position
+                              )}`}
+                            >
+                              {p.position}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-zinc-500 mt-0.5 truncate">
+                            {club ? club.name : 'Free Agent'} • {p.age}th •{' '}
+                            <strong className="font-mono text-zinc-800 dark:text-zinc-200">
+                              {p.clubId === null ? 'Gratis' : formatMoney(p.marketValue, currency)}
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setNegoTarget({ mode: 'buy', playerId: p.id });
+                        }}
+                        disabled={pendingTransfers.some((pt) => pt.playerId === p.id)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white text-[11px] font-black shrink-0 cursor-pointer"
+                      >
+                        {pendingTransfers.some((pt) => pt.playerId === p.id)
+                          ? 'Pra-Kontrak'
+                          : p.clubId === null
+                          ? 'Rekrut'
+                          : windowOpen
+                          ? 'Tawar'
+                          : 'Pra-Kontrak'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500 select-none">
@@ -648,7 +807,13 @@ export function TransferView() {
                           <td className="py-2.5 px-1.5 text-right font-mono tabular-nums">{p.age}</td>
                           <td className="py-2.5 px-1.5 text-right font-mono tabular-nums">
                             <strong className="text-sm">{p.overall}</strong>
-                            <span className="text-zinc-400"> / {p.potential}</span>
+                            <span className="text-zinc-400">
+                              {' '}
+                              /{' '}
+                              {scoutReports[p.id]
+                                ? `${scoutReports[p.id].estimatedPotMin}-${scoutReports[p.id].estimatedPotMax}`
+                                : '?'}
+                            </span>
                           </td>
                           <td className="py-2.5 px-1.5 text-right font-mono tabular-nums">
                             {p.clubId === null ? (
@@ -664,11 +829,18 @@ export function TransferView() {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setInspectPlayerId(p.id);
+                                setNegoTarget({ mode: 'buy', playerId: p.id });
                               }}
-                              className="px-2.5 py-1 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
+                              disabled={pendingTransfers.some((pt) => pt.playerId === p.id)}
+                              className="px-2.5 py-1 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-35 text-white text-[11px] font-bold cursor-pointer"
                             >
-                              {p.clubId === null ? 'Rekrut' : 'Profil / Tawar'}
+                              {pendingTransfers.some((pt) => pt.playerId === p.id)
+                                ? 'Pra-Kontrak'
+                                : p.clubId === null
+                                ? 'Rekrut'
+                                : windowOpen
+                                ? 'Negosiasi'
+                                : 'Pra-Kontrak'}
                             </button>
                           </td>
                         </tr>
@@ -712,13 +884,88 @@ export function TransferView() {
 
       {/* Contracts & Sell Tab */}
       {tab === 'contracts' && (
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 space-y-2">
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden space-y-2">
           {sellMsg && (
             <div className="mx-3 mt-3 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 text-xs font-semibold">
               {sellMsg}
             </div>
           )}
-          <div className="overflow-x-auto">
+          {/* Mobile Contract Cards */}
+          <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800/80">
+            {userSquad.map((p) => {
+              const isListed = transferListedIds.includes(p.id);
+              const onCooldown = isPlayerOnCooldown(p.id);
+              return (
+                <div
+                  key={p.id}
+                  onClick={() => setInspectPlayerId(p.id)}
+                  className="p-3 space-y-2 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
+                        <span className="text-sm font-mono font-black leading-none">{p.overall}</span>
+                        <span className="text-[8px] font-mono text-zinc-400 mt-0.5">{p.position}</span>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <CountryFlag code={p.nationality} size="xs" />
+                          <span className="text-xs font-bold truncate max-w-[140px]">{p.name}</span>
+                          {isListed && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 text-[9px] font-mono font-black shrink-0">
+                              DAFTAR JUAL
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                          <span className={p.contractYears <= 1 ? 'text-red-600 font-black' : ''}>
+                            {p.contractYears} thn
+                          </span>{' '}
+                          • {formatMoney(p.wage, currency)}/mgg • MV {formatMoney(p.marketValue, currency)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setNegoTarget({ mode: 'renew', playerId: p.id });
+                      }}
+                      className="py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 text-[10px] font-bold cursor-pointer"
+                    >
+                      Kontrak
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleToggleList(p);
+                      }}
+                      disabled={onCooldown && !isListed}
+                      className={`py-1.5 rounded-lg text-[10px] font-bold cursor-pointer disabled:opacity-35 ${
+                        isListed
+                          ? 'bg-amber-500 text-zinc-950'
+                          : 'border border-amber-400 text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {isListed ? 'Cabut Jual' : 'Daftar Jual'}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSell(p);
+                      }}
+                      disabled={onCooldown}
+                      className="py-1.5 rounded-lg bg-red-600 disabled:opacity-35 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      Jual (55%)
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
@@ -772,7 +1019,7 @@ export function TransferView() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setInspectPlayerId(p.id);
+                            setNegoTarget({ mode: 'renew', playerId: p.id });
                           }}
                           className="px-2.5 py-1 border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-semibold cursor-pointer"
                         >
@@ -781,12 +1028,28 @@ export function TransferView() {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
+                            handleToggleList(p);
+                          }}
+                          disabled={isPlayerOnCooldown(p.id) && !transferListedIds.includes(p.id)}
+                          className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-35 ${
+                            transferListedIds.includes(p.id)
+                              ? 'bg-amber-500 text-zinc-950'
+                              : 'border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                          }`}
+                          title="Masukkan ke Daftar Jual agar klub lain mengirim tawaran 85–120% Market Value ke Berita & Info"
+                        >
+                          {transferListedIds.includes(p.id) ? 'Di Daftar Jual' : '+ Daftar Jual'}
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
                             handleSell(p);
                           }}
-                          disabled={!windowOpen}
+                          disabled={isPlayerOnCooldown(p.id)}
+                          title="Jual instan kapan saja dengan potongan 55% Market Value (untuk harga penuh gunakan Daftar Jual)"
                           className="px-2.5 py-1 bg-red-600 hover:bg-red-700 disabled:opacity-35 text-white text-[11px] font-bold cursor-pointer"
                         >
-                          Jual
+                          Jual Cepat (55%)
                         </button>
                       </div>
                     </td>
@@ -796,6 +1059,266 @@ export function TransferView() {
             </table>
           </div>
         </section>
+      )}
+
+      {/* Scouting (Pencari Bakat) Tab */}
+      {tab === 'scouting' && (
+        <div className="space-y-4">
+          {scoutFeedback && (
+            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 rounded-xl sm:rounded-none text-xs font-semibold">
+              {scoutFeedback}
+            </div>
+          )}
+
+          {/* Hired Scouts & Mission Dispatch */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Tim Pencari Bakat Klub ({hiredScouts.length}/3)
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Pencari bakat digaji mingguan. Kualitas bintang menentukan akurasi estimasi potensi pemain.
+                </p>
+              </div>
+              <div className="text-xs font-mono">
+                Total Gaji Scout:{' '}
+                <strong>
+                  {formatMoney(
+                    hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0),
+                    currency
+                  )}
+                  /mgg
+                </strong>
+              </div>
+            </div>
+
+            {hiredScouts.length === 0 ? (
+              <div className="p-4 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 text-center">
+                Belum ada pencari bakat. Rekrut minimal 1 pencari bakat di bawah untuk membuka laporan potensi pemain!
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {/* Search Criteria Bar */}
+                <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none space-y-2">
+                  <div className="text-[10px] font-mono font-bold uppercase text-zinc-500">
+                    Kriteria Misi Pencarian Bakat (2 Pekan)
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 text-xs">
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">ZONA</span>
+                      <select
+                        value={scoutZone}
+                        onChange={(e) =>
+                          setScoutZone(e.target.value as 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK')
+                        }
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      >
+                        <option value="ALL">Semua</option>
+                        <option value="GK">GK</option>
+                        <option value="DEF">DEF</option>
+                        <option value="MID">MID</option>
+                        <option value="ATK">ATK</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">MAX USIA</span>
+                      <select
+                        value={scoutMaxAge}
+                        onChange={(e) => setScoutMaxAge(Number(e.target.value))}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      >
+                        <option value={20}>≤ 20 th</option>
+                        <option value={23}>≤ 23 th</option>
+                        <option value={26}>≤ 26 th</option>
+                        <option value={35}>Bebas</option>
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">MIN OVR</span>
+                      <select
+                        value={scoutMinOvr}
+                        onChange={(e) => setScoutMinOvr(Number(e.target.value))}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      >
+                        <option value={58}>58+</option>
+                        <option value={65}>65+</option>
+                        <option value={72}>72+</option>
+                        <option value={78}>78+</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Hired Scout Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {hiredScouts.map((sc) => {
+                    const activeTask = scoutAssignments.find((a) => a.scoutId === sc.id);
+                    return (
+                      <div
+                        key={sc.id}
+                        className="border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-3 space-y-2.5 flex flex-col justify-between"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-bold text-xs">
+                              <CountryFlag code={sc.nationality} size="xs" />
+                              <span>{sc.name}</span>
+                            </div>
+                            <span className="text-[11px] font-mono font-black text-amber-500 flex items-center gap-0.5">
+                              {sc.stars}
+                              <Star className="w-3 h-3 fill-amber-500" />
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-500">
+                            Akurasi: {sc.judgingPotential}/100 • Gaji {formatMoney(sc.weeklyWageEur, currency)}/mgg
+                          </div>
+                          {activeTask ? (
+                            <div className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold pt-1">
+                              {activeTask.type === 'PLAYER'
+                                ? `Memantau ${activeTask.targetPlayerName} (selesai P${activeTask.completesMatchday})`
+                                : `Mencari bakat ${activeTask.searchZone} (selesai P${activeTask.completesMatchday})`}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold pt-1">
+                              Siap ditugaskan
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button
+                            onClick={() => {
+                              const res = assignScoutToSearch(sc.id, {
+                                searchZone: scoutZone,
+                                maxAge: scoutMaxAge < 35 ? scoutMaxAge : undefined,
+                                minOvr: scoutMinOvr,
+                              });
+                              setScoutFeedback(res.message);
+                            }}
+                            disabled={sc.status !== 'IDLE'}
+                            className="flex-1 py-1.5 rounded-lg sm:rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Cari Bakat
+                          </button>
+                          <button
+                            onClick={() => fireScout(sc.id)}
+                            className="px-2.5 py-1.5 rounded-lg sm:rounded-none border border-red-300 dark:border-red-800 text-red-600 text-[11px] font-bold cursor-pointer"
+                          >
+                            Pecat
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Hire Available Scouts */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+              Rekrut Pencari Bakat Baru
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {availableScouts
+                .filter((sc) => !hiredScouts.some((h) => h.id === sc.id))
+                .map((sc) => (
+                  <div
+                    key={sc.id}
+                    className="border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs font-bold">
+                        <CountryFlag code={sc.nationality} size="xs" />
+                        <span className="truncate">{sc.name}</span>
+                        <span className="text-[11px] font-mono font-black text-amber-500 shrink-0">
+                          {sc.stars}★
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-500 mt-0.5">
+                        Akurasi {sc.judgingPotential}% • Gaji {formatMoney(sc.weeklyWageEur, currency)}/mgg
+                      </div>
+                      <div className="text-[10px] font-mono text-zinc-400">
+                        Biaya Rekrut: {formatMoney(sc.hiringFeeEur, currency)}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const res = hireScout(sc);
+                        setScoutFeedback(res.message);
+                      }}
+                      disabled={hiredScouts.length >= 3 || userClub.budget < sc.hiringFeeEur}
+                      className="px-3 py-1.5 rounded-lg sm:rounded-none bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 disabled:opacity-35 text-[11px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Rekrut
+                    </button>
+                  </div>
+                ))}
+            </div>
+          </section>
+
+          {/* Scout Reports Archive */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+              Laporan Hasil Pemantauan ({Object.keys(scoutReports).length} Pemain)
+            </h2>
+            {Object.keys(scoutReports).length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                Belum ada laporan pencari bakat. Kirim pencari bakat dari profil pemain atau misi pencarian di atas.
+              </p>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                {Object.values(scoutReports)
+                  .sort((a, b) => b.estimatedPotMid - a.estimatedPotMid)
+                  .map((rep) => {
+                    const pl = players.find((x) => x.id === rep.playerId);
+                    if (!pl) return null;
+                    const c = pl.clubId ? clubMap.get(pl.clubId) : undefined;
+                    return (
+                      <div
+                        key={rep.playerId}
+                        onClick={() => setInspectPlayerId(pl.id)}
+                        className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-mono font-black flex items-center justify-center shrink-0">
+                            {rep.grade}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 font-bold">
+                              <CountryFlag code={pl.nationality} size="xs" />
+                              <span className="truncate">{pl.name}</span>
+                              <span className="font-mono text-[10px] text-zinc-500">
+                                {pl.position} • {pl.age}th • OVR {pl.overall}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-zinc-500 truncate">
+                              {c ? c.name : 'Free Agent'} • Est. Potensi{' '}
+                              <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                                {rep.estimatedPotMin}–{rep.estimatedPotMax}
+                              </strong>{' '}
+                              ({rep.scoutName} {rep.scoutStars}★)
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setNegoTarget({ mode: 'buy', playerId: pl.id });
+                          }}
+                          disabled={!windowOpen && pl.clubId !== null}
+                          className="px-2.5 py-1 rounded-lg sm:rounded-none bg-zinc-950 dark:bg-emerald-600 text-white disabled:opacity-35 text-[11px] font-bold cursor-pointer"
+                        >
+                          Negosiasi
+                        </button>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {/* Transfer News Tab */}

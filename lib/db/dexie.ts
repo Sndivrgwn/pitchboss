@@ -6,13 +6,20 @@ import type {
 } from '@/lib/competition/afcContinentalEngine';
 import type { SeasonResolution } from '@/lib/competition/competitionEngine';
 import type {
+  AutoPickMode,
   BankLoan,
+  ClubNewsItem,
   CupMatch,
   FinanceLedgerEntry,
+  IncomingTransferOffer,
   JobOffer,
   LeagueChampionRecord,
   ManagerProfile,
+  PendingTransfer,
   PlayerClubHistoryEntry,
+  Scout,
+  ScoutAssignment,
+  ScoutReport,
   SeasonHistoryEntry,
   SponsorContract,
   SponsorSlotType,
@@ -45,8 +52,17 @@ export interface SaveSlotRecord {
   fixtures: Fixture[];
   lastSeasonResolution: SeasonResolution | null;
   trainingFocus?: TrainingFocus;
+  autoPickMode?: AutoPickMode;
   youthProspects?: YouthProspect[];
   transferNews?: TransferNewsItem[];
+  newsItems?: ClubNewsItem[];
+  incomingOffers?: IncomingTransferOffer[];
+  transferListedIds?: string[];
+  recentlySignedPlayers?: Record<string, { season: string; matchday: number }>;
+  pendingTransfers?: PendingTransfer[];
+  hiredScouts?: Scout[];
+  scoutAssignments?: ScoutAssignment[];
+  scoutReports?: Record<string, ScoutReport>;
   ticketPriceEur?: number;
   sponsorTier?: SponsorTierId;
   sponsorContracts?: Partial<Record<SponsorSlotType, SponsorContract>>;

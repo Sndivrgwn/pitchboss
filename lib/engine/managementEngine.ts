@@ -10,6 +10,271 @@ import {
 export type TrainingFocus = 'BALANCED' | 'PHYSICAL' | 'ATTACK' | 'DEFENSE' | 'TACTICS';
 export type FacilityKey = 'stadium' | 'training' | 'academy';
 export type SponsorTierId = 'SAFE' | 'BALANCED' | 'AMBITIOUS';
+export type AutoPickMode = 'OVR' | 'FRESHNESS' | 'YOUTH' | 'FORM' | 'BALANCED';
+export type SquadRole = 'KEY' | 'FIRST_TEAM' | 'ROTATION' | 'PROSPECT';
+
+export const SQUAD_ROLE_LABELS: Record<SquadRole, string> = {
+  KEY: 'Pemain Kunci',
+  FIRST_TEAM: 'Tim Utama',
+  ROTATION: 'Rotasi',
+  PROSPECT: 'Prospek',
+};
+
+export type NewsCategory = 'CLUB' | 'TRANSFER' | 'MATCH' | 'OFFER';
+
+export interface ClubNewsItem {
+  id: string;
+  season: string;
+  matchday: number;
+  category: NewsCategory;
+  title: string;
+  body: string;
+  isBreaking?: boolean;
+  read: boolean;
+  relatedOfferId?: string;
+  relatedPlayerId?: string;
+  relatedClubId?: string;
+}
+
+export interface IncomingTransferOffer {
+  id: string;
+  season: string;
+  matchday: number;
+  expiresMatchday: number;
+  playerId: string;
+  playerName: string;
+  playerPosition: Position;
+  playerOvr: number;
+  playerAge: number;
+  fromClubId: string;
+  fromClubName: string;
+  fromLeagueName: string;
+  offerFeeEur: number;
+  marketValueEur: number;
+  maxWillingFeeEur: number;
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
+  message: string;
+}
+
+export interface PendingTransfer {
+  id: string;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  fromClubId: string;
+  fromClubName: string;
+  toClubId: string;
+  toClubName: string;
+  feeEur: number;
+  wageEur: number;
+  contractYears: number;
+  effectiveSeason: string;
+  effectiveMatchday: number;
+}
+
+export interface Scout {
+  id: string;
+  name: string;
+  nationality: string;
+  stars: 1 | 2 | 3 | 4 | 5;
+  judgingPotential: number; // 40..98
+  weeklyWageEur: number;
+  hiringFeeEur: number;
+  status: 'IDLE' | 'ASSIGNED';
+}
+
+export interface ScoutAssignment {
+  id: string;
+  scoutId: string;
+  scoutName: string;
+  scoutStars: number;
+  type: 'PLAYER' | 'SEARCH';
+  startedMatchday: number;
+  completesMatchday: number;
+  targetPlayerId?: string;
+  targetPlayerName?: string;
+  searchZone?: 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK';
+  maxAge?: number;
+  minOvr?: number;
+}
+
+export interface ScoutReport {
+  playerId: string;
+  scoutName: string;
+  scoutStars: number;
+  matchday: number;
+  season: string;
+  estimatedPotMin: number;
+  estimatedPotMax: number;
+  estimatedPotMid: number;
+  grade: 'S' | 'A' | 'B' | 'C' | 'D';
+  summary: string;
+}
+
+export function generateAvailableScouts(): Scout[] {
+  return [
+    {
+      id: 'scout-1',
+      name: 'Bambang Suryanto',
+      nationality: 'IDN',
+      stars: 1,
+      judgingPotential: 48,
+      weeklyWageEur: 1_200,
+      hiringFeeEur: 15_000,
+      status: 'IDLE',
+    },
+    {
+      id: 'scout-2',
+      name: 'Hendra Wijaya',
+      nationality: 'IDN',
+      stars: 2,
+      judgingPotential: 62,
+      weeklyWageEur: 3_200,
+      hiringFeeEur: 35_000,
+      status: 'IDLE',
+    },
+    {
+      id: 'scout-3',
+      name: 'Kenji Takahashi',
+      nationality: 'JPN',
+      stars: 3,
+      judgingPotential: 76,
+      weeklyWageEur: 8_500,
+      hiringFeeEur: 90_000,
+      status: 'IDLE',
+    },
+    {
+      id: 'scout-4',
+      name: 'Park Ji-hoon',
+      nationality: 'KOR',
+      stars: 4,
+      judgingPotential: 87,
+      weeklyWageEur: 16_500,
+      hiringFeeEur: 180_000,
+      status: 'IDLE',
+    },
+    {
+      id: 'scout-5',
+      name: 'Marco Rossi',
+      nationality: 'ITA',
+      stars: 5,
+      judgingPotential: 96,
+      weeklyWageEur: 30_000,
+      hiringFeeEur: 350_000,
+      status: 'IDLE',
+    },
+    {
+      id: 'scout-6',
+      name: 'Carlos Mendes',
+      nationality: 'PRT',
+      stars: 5,
+      judgingPotential: 98,
+      weeklyWageEur: 36_000,
+      hiringFeeEur: 420_000,
+      status: 'IDLE',
+    },
+  ];
+}
+
+export function evaluateScoutReportForPlayer(
+  scout: Scout,
+  player: Player,
+  season: string,
+  matchday: number
+): ScoutReport {
+  const marginByStars: Record<number, number> = {
+    1: 11,
+    2: 8,
+    3: 5,
+    4: 3,
+    5: 1,
+  };
+  const margin = marginByStars[scout.stars] ?? 6;
+  // Lower-quality scouts can misjudge true potential by up to ±margin
+  const noise = Math.round((Math.random() - 0.5) * 2 * (margin * 0.85));
+  const perceivedCenter = Math.max(
+    player.overall,
+    Math.min(99, player.potential + noise)
+  );
+  const estimatedPotMin = Math.max(player.overall, perceivedCenter - margin);
+  const estimatedPotMax = Math.min(99, perceivedCenter + margin);
+  const estimatedPotMid = Math.round((estimatedPotMin + estimatedPotMax) / 2);
+
+  const grade: ScoutReport['grade'] =
+    estimatedPotMid >= 86
+      ? 'S'
+      : estimatedPotMid >= 80
+      ? 'A'
+      : estimatedPotMid >= 74
+      ? 'B'
+      : estimatedPotMid >= 68
+      ? 'C'
+      : 'D';
+
+  const summary =
+    grade === 'S'
+      ? `Bakat kelas dunia! ${player.name} dinilai memiliki potensi luar biasa (${estimatedPotMin}–${estimatedPotMax}).`
+      : grade === 'A'
+      ? `Prospek unggulan. ${player.name} berpotensi berkembang menjadi bintang utama (${estimatedPotMin}–${estimatedPotMax}).`
+      : grade === 'B'
+      ? `Pemain solid yang layak memperkuat skuad inti (estimasi potensi ${estimatedPotMin}–${estimatedPotMax}).`
+      : grade === 'C'
+      ? `Cocok sebagai pelapis atau rotasi skuad (estimasi potensi ${estimatedPotMin}–${estimatedPotMax}).`
+      : `Potensi perkembangan terbatas menurut laporan ${scout.name} (${estimatedPotMin}–${estimatedPotMax}).`;
+
+  return {
+    playerId: player.id,
+    scoutName: scout.name,
+    scoutStars: scout.stars,
+    matchday,
+    season,
+    estimatedPotMin,
+    estimatedPotMax,
+    estimatedPotMid,
+    grade,
+    summary,
+  };
+}
+
+export function resolveScoutSearchMission(
+  scout: Scout,
+  assignment: ScoutAssignment,
+  allPlayers: Player[],
+  userClubId: string,
+  season: string,
+  matchday: number
+): ScoutReport[] {
+  const zoneMatches = (pos: Position, zone: ScoutAssignment['searchZone']) => {
+    if (!zone || zone === 'ALL') return true;
+    if (zone === 'GK') return pos === 'GK';
+    if (zone === 'DEF') return ['CB', 'LB', 'RB'].includes(pos);
+    if (zone === 'MID') return ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(pos);
+    return ['LW', 'RW', 'CF', 'ST'].includes(pos);
+  };
+
+  const pool = allPlayers.filter((p) => {
+    if (p.clubId === userClubId || p.clubId === EXTERNAL_CLUB_ID) return false;
+    if (!zoneMatches(p.position, assignment.searchZone)) return false;
+    if (assignment.maxAge && p.age > assignment.maxAge) return false;
+    if (assignment.minOvr && p.overall < assignment.minOvr) return false;
+    return true;
+  });
+
+  if (pool.length === 0) return [];
+
+  // Higher-star scouts are better at spotting high-potential gems
+  const scored = pool
+    .map((p) => {
+      const trueScore = p.potential * (scout.stars * 0.2) + p.overall * 0.4 + Math.random() * (32 - scout.stars * 5);
+      return { player: p, score: trueScore };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const count = Math.min(scout.stars >= 4 ? 5 : 3, scored.length);
+  return scored
+    .slice(0, count)
+    .map((x) => evaluateScoutReportForPlayer(scout, x.player, season, matchday));
+}
 
 export interface FinanceLedgerEntry {
   id: string;
@@ -57,6 +322,24 @@ export interface SeasonHistoryEntry {
 }
 
 export const MIN_SQUAD_SIZE = 21;
+export const MAX_FACILITY_LEVEL = 20;
+export const MAX_STADIUM_CAPACITY = 115_000;
+
+/**
+ * Smoothly scales any club's stadium capacity toward exact 115,000 at Level 20,
+ * regardless of initial capacity.
+ */
+export function computeNextStadiumCapacity(currentCap: number, currentLevel: number): number {
+  const nextLevel = currentLevel + 1;
+  if (nextLevel >= MAX_FACILITY_LEVEL) return MAX_STADIUM_CAPACITY;
+  const remainingSteps = Math.max(1, MAX_FACILITY_LEVEL - currentLevel);
+  const gap = Math.max(0, MAX_STADIUM_CAPACITY - currentCap);
+  const stepGain = gap / remainingSteps;
+  return Math.min(
+    MAX_STADIUM_CAPACITY,
+    Math.round((currentCap + stepGain) / 500) * 500
+  );
+}
 
 export interface ForeignQuotaRules {
   maxRegistered: number;
@@ -105,34 +388,85 @@ export function computeGlobalMarketValue(
   avgRating = 0,
   goalsAndAssists = 0
 ): number {
-  const basePeak = 25_000 * Math.pow(10, (overall - 51) / 10.6);
+  // Smooth two-segment curve: realistic Liga 2 (€25K) through top Asian/European elites (capped realistically)
+  const basePeak =
+    overall <= 76
+      ? 25_000 * Math.pow(10, (overall - 51) / 10.6)
+      : 5_700_000 * Math.pow(1.2, overall - 76);
+
   const ageMult = getAgeValueMultiplier(age);
   const posMult = getPositionValueMultiplier(position);
-  // Young wonderkids with high potential command a realistic transfer premium
   const potGap = Math.max(0, potential - overall);
-  const potMult = age <= 23 ? 1 + Math.min(0.18, potGap * 0.018) : 1;
-  // Performance momentum from recent season
+  const potMult = age <= 23 ? 1 + Math.min(0.14, potGap * 0.015) : 1;
+
+  // Performance momentum from recent season (ordinary rating keeps MV grounded)
   let formMult = 1.0;
-  if (avgRating >= 7.4) formMult += 0.16;
-  else if (avgRating >= 7.0) formMult += 0.08;
-  else if (avgRating > 0 && avgRating < 6.2) formMult -= 0.1;
-  if (goalsAndAssists >= 15) formMult += 0.12;
-  else if (goalsAndAssists >= 8) formMult += 0.06;
+  if (avgRating >= 7.7) formMult += 0.16;
+  else if (avgRating >= 7.2) formMult += 0.08;
+  else if (avgRating > 0 && avgRating < 6.4) formMult -= 0.12;
+  if (goalsAndAssists >= 20) formMult += 0.12;
+  else if (goalsAndAssists >= 10) formMult += 0.06;
 
   const raw = basePeak * ageMult * posMult * potMult * formMult;
-  return Math.max(25_000, Math.round(raw / 5_000) * 5_000);
+  // Realistic hard cap (€185M max even for generational 95+ OVR Ballon d'Or season)
+  const capped = Math.min(185_000_000, raw);
+  return Math.max(25_000, Math.round(capped / 5_000) * 5_000);
 }
 
-export function computeRealisticWeeklyWage(marketValueEur: number): number {
-  let w: number;
-  if (marketValueEur <= 1_000_000) {
-    w = marketValueEur / 210;
-  } else if (marketValueEur <= 10_000_000) {
-    w = 1_000_000 / 210 + (marketValueEur - 1_000_000) / 360;
-  } else {
-    w = 1_000_000 / 210 + 9_000_000 / 360 + (marketValueEur - 10_000_000) / 550;
+/**
+ * Realistic OVR-scaled weekly wage curve (in EUR; 1 EUR = Rp 17,500):
+ * - OVR 50 -> ~€350/wk (~Rp 6 Jt)
+ * - OVR 60 -> ~€2,800/wk (~Rp 49 Jt)
+ * - OVR 65 -> ~€11,000/wk (~Rp 190 Jt)
+ * - OVR 70 -> >= €46,000/wk (~Rp 805 Jt)
+ * - OVR 80 -> >= €230,000/wk (~Rp 4.02 M)
+ * - OVR 90 -> >= €575,000/wk (~Rp 10.06 M)
+ * - OVR 95 -> ~€800,000/wk (~Rp 14 M)
+ */
+export function computeRealisticWeeklyWage(marketValueEur: number, overall?: number): number {
+  if (typeof overall === 'number') {
+    const anchors: [number, number][] = [
+      [45, 250],
+      [50, 350],
+      [55, 900],
+      [60, 2_800],
+      [65, 11_000],
+      [70, 46_000],
+      [75, 115_000],
+      [80, 230_000],
+      [85, 385_000],
+      [90, 575_000],
+      [95, 800_000],
+      [99, 1_050_000],
+    ];
+    let base = anchors[0][1];
+    if (overall >= anchors[anchors.length - 1][0]) {
+      base = anchors[anchors.length - 1][1];
+    } else {
+      for (let i = 0; i < anchors.length - 1; i++) {
+        const [o1, w1] = anchors[i];
+        const [o2, w2] = anchors[i + 1];
+        if (overall >= o1 && overall <= o2) {
+          const t = (overall - o1) / (o2 - o1);
+          base = w1 + (w2 - w1) * t;
+          break;
+        }
+      }
+    }
+    const step = base >= 50_000 ? 1_000 : base >= 5_000 ? 250 : 50;
+    return Math.max(250, Math.round(base / step) * step);
   }
-  return Math.max(250, Math.round(w / 50) * 50);
+
+  // Fallback when only marketValueEur is passed
+  let w: number;
+  if (marketValueEur <= 1_500_000) {
+    w = marketValueEur / 35;
+  } else if (marketValueEur <= 15_000_000) {
+    w = 46_000 + ((marketValueEur - 1_500_000) / 13_500_000) * 184_000;
+  } else {
+    w = 230_000 + ((marketValueEur - 15_000_000) / 80_000_000) * 345_000;
+  }
+  return Math.max(250, Math.round(w / 500) * 500);
 }
 
 export function isForeignPlayer(nationality: string, leagueId: string): boolean {
@@ -173,8 +507,8 @@ export function estimateMatchAttendance(
   trophyCount: number
 ): AttendanceEstimate {
   const capacity = club.stadiumCapacity ?? 15000;
-  // Base occupancy from reputation & stadium comfort (35% .. 72%)
-  const baseOcc = 0.34 + (club.reputation / 100) * 0.28 + club.facilities.stadium * 0.03;
+  // Base occupancy from reputation & stadium comfort (scales cleanly across Lv 1..20)
+  const baseOcc = 0.34 + (club.reputation / 100) * 0.28 + club.facilities.stadium * 0.008;
 
   // Form factor (-12% to +16%)
   const formScore = recentForm.reduce((acc, r) => acc + (r === 'W' ? 1 : r === 'L' ? -1 : 0), 0);
@@ -183,8 +517,8 @@ export function estimateMatchAttendance(
   // History/Trophy factor (+3.5% per trophy won, capped at +25%)
   const historyFactor = 1 + Math.min(0.25, trophyCount * 0.035);
 
-  // Price elasticity: ideal base ticket price ~€2.2 (Liga 1) / €1.4 (Liga 2)
-  const idealPrice = club.leagueId === 'idn-liga-1' ? 2.2 : 1.4;
+  // Price elasticity: realistic Indonesian stadium ticket baseline (~Rp 122rb Liga 1 / ~Rp 100rb Liga 2)
+  const idealPrice = club.leagueId.endsWith('-liga-1') ? 7.0 : 5.75;
   const priceRatio = ticketPriceEur / idealPrice;
   const priceFactor =
     priceRatio <= 1
@@ -467,7 +801,7 @@ export function evaluateSponsorTarget(
 
 export function getWeeklyFacilityUpkeep(club: Club): number {
   const totalLvl = club.facilities.stadium + club.facilities.training + club.facilities.academy;
-  return totalLvl * 350;
+  return totalLvl * 600;
 }
 
 export function getWeeklyBroadcastIncome(club: Club, seasonNumber = 1): number {
@@ -477,19 +811,25 @@ export function getWeeklyBroadcastIncome(club: Club, seasonNumber = 1): number {
 }
 
 /**
- * Generates initial Round of 32 bracket for Piala Indonesia (32 clubs from Liga 1 + Liga 2).
+ * Generates initial Round of 32 bracket for Domestic Cup (ONLY clubs from the passed domestic country list).
+ * Always guarantees userClubId is included in the bracket!
  */
-export function generatePialaIndonesiaBracket(clubs: Club[]): CupMatch[] {
-  const shuffled = [...clubs].sort(() => Math.random() - 0.5).slice(0, 32);
+export function generatePialaIndonesiaBracket(clubs: Club[], userClubId?: string | null): CupMatch[] {
+  const userClub = userClubId ? clubs.find((c) => c.id === userClubId) : undefined;
+  const others = clubs.filter((c) => c.id !== userClubId).sort(() => Math.random() - 0.5);
+  const selected = userClub ? [userClub, ...others.slice(0, 31)] : others.slice(0, 32);
+  const shuffled = [...selected].sort(() => Math.random() - 0.5);
+
   const matches: CupMatch[] = [];
-  for (let i = 0; i < 16; i++) {
+  const pairCount = Math.floor(shuffled.length / 2);
+  for (let i = 0; i < pairCount; i++) {
     const h = shuffled[i * 2];
     const a = shuffled[i * 2 + 1];
     if (!h || !a) continue;
     matches.push({
       id: `cup-r1-${i + 1}`,
-      roundName: 'Babak 32 Besar',
-      roundIndex: 1,
+      roundName: pairCount >= 16 ? 'Babak 32 Besar' : 'Babak 16 Besar',
+      roundIndex: pairCount >= 16 ? 1 : 2,
       matchdayTrigger: 6,
       homeClubId: h.id,
       awayClubId: a.id,
@@ -597,16 +937,15 @@ export function isTransferWindowOpen(matchday: number): boolean {
 }
 
 export function getFacilityUpgradeCost(key: FacilityKey, currentLevel: number): number | null {
-  if (currentLevel >= 5) return null;
+  if (currentLevel >= MAX_FACILITY_LEVEL) return null;
   const base: Record<FacilityKey, number> = {
-    stadium: 320_000,
-    training: 240_000,
-    academy: 220_000,
+    stadium: 420_000,
+    training: 340_000,
+    academy: 320_000,
   };
-  // Scales cleanly: Lv1->2 = 1x, Lv2->3 = 1.8x, Lv3->4 = 3x, Lv4->5 = 4.8x
-  const multipliers = [1, 1, 1.8, 3.0, 4.8];
-  const mult = multipliers[currentLevel] ?? 5;
-  return Math.round((base[key] * mult) / 10000) * 10000;
+  // Steep long-term progression across 20 levels (~€420K Lv1->2 up to ~€41M Lv19->20)
+  const mult = Math.pow(1.285, currentLevel - 1);
+  return Math.round((base[key] * mult) / 10_000) * 10_000;
 }
 
 export function evaluateTransferOffer(
@@ -678,6 +1017,283 @@ export function evaluateTransferOffer(
   };
 }
 
+export const EXTERNAL_CLUB_ID = 'external-abroad';
+
+export function getFreeAgentSigningBonusEur(player: Player): number {
+  return Math.max(5_000, Math.round((player.marketValue * 0.15) / 5_000) * 5_000);
+}
+
+/**
+ * Stage 1 of 2-stage Transfer Negotiation: Club-to-Club Transfer Fee
+ */
+export function evaluateClubTransferBid(
+  player: Player,
+  sellerClub: Club | undefined,
+  buyerClub: Club,
+  offerFeeEur: number
+): TransferNegotiationResult {
+  if (offerFeeEur > buyerClub.budget) {
+    return {
+      accepted: false,
+      reason: 'Anggaran kas klub tidak mencukupi untuk biaya transfer ini.',
+    };
+  }
+  if (!sellerClub || player.clubId === null) {
+    return {
+      accepted: true,
+      reason: `${player.name} berstatus Free Agent. Lanjut ke negosiasi kontrak pemain.`,
+    };
+  }
+
+  // Reputation gate: superstar won't even enter talks with a club far below their level
+  if (player.overall - buyerClub.reputation > 15) {
+    return {
+      accepted: false,
+      reason: `${player.name} (OVR ${player.overall}) menolak pindah karena reputasi ${buyerClub.name} (${buyerClub.reputation}) masih jauh di bawah ambisi kariernya.`,
+    };
+  }
+
+  const contractFactor =
+    player.contractYears <= 1 ? 0.85 : player.contractYears >= 3 ? 1.15 : 1.0;
+  const sellerFinancialFactor =
+    sellerClub.budget < 120_000 ? 0.88 : sellerClub.budget > 1_200_000 ? 1.12 : 1.0;
+  const askingPrice =
+    Math.round((player.marketValue * contractFactor * sellerFinancialFactor) / 5000) * 5000;
+
+  if (offerFeeEur < askingPrice) {
+    return {
+      accepted: false,
+      reason: `${sellerClub.name} menolak tawaran ini dan meminta biaya transfer yang lebih tinggi.`,
+      counterFeeEur: askingPrice,
+    };
+  }
+
+  return {
+    accepted: true,
+    reason: `${sellerClub.name} menyetujui biaya transfer! Sekarang negosiasikan kontrak langsung dengan ${player.name}.`,
+  };
+}
+
+/**
+ * Stage 2 of 2-stage Transfer Negotiation (and Contract Renewal):
+ * Wage + Contract Duration + Squad Role with the Player.
+ */
+export function evaluatePlayerContractOffer(
+  player: Player,
+  buyerClub: Club,
+  offerWageEur: number,
+  years: number,
+  squadRole: SquadRole,
+  isRenewal = false
+): TransferNegotiationResult {
+  // Reputation gate for incoming transfers & free agents
+  if (!isRenewal && player.overall - buyerClub.reputation > 15) {
+    return {
+      accepted: false,
+      reason: `${player.name} (OVR ${player.overall}) menolak bergabung karena reputasi ${buyerClub.name} (${buyerClub.reputation}) belum sesuai dengan level kariernya.`,
+    };
+  }
+
+  // Free Agent signing-on bonus budget check (15% of market value)
+  if (!isRenewal && player.clubId === null) {
+    const signingBonus = getFreeAgentSigningBonusEur(player);
+    if (buyerClub.budget < signingBonus) {
+      return {
+        accepted: false,
+        reason: `Anggaran kas klub tidak cukup untuk membayar Biaya Tanda Tangan / Agen ${player.name}.`,
+      };
+    }
+  }
+  // Determine preferred squad role based on player OVR vs club reputation
+  const expectedTier = player.overall - (buyerClub.reputation - 4);
+  const roleRank: Record<SquadRole, number> = {
+    PROSPECT: 1,
+    ROTATION: 2,
+    FIRST_TEAM: 3,
+    KEY: 4,
+  };
+  const desiredRole: SquadRole =
+    expectedTier >= 5
+      ? 'KEY'
+      : expectedTier >= -1
+      ? 'FIRST_TEAM'
+      : player.age <= 21
+      ? 'PROSPECT'
+      : 'ROTATION';
+
+  const roleGap = roleRank[desiredRole] - roleRank[squadRole];
+  if (roleGap >= 2 && player.age >= 22) {
+    return {
+      accepted: false,
+      reason: `${player.name} menolak peran "${SQUAD_ROLE_LABELS[squadRole]}". Ia menginginkan minimal peran "${SQUAD_ROLE_LABELS[desiredRole]}".`,
+      counterWageEur: Math.round((Math.max(player.wage, offerWageEur) * 1.15) / 50) * 50,
+    };
+  }
+
+  let baseExpected = isRenewal
+    ? getExpectedRenewalWage(player).expectedWageEur
+    : Math.max(350, Math.round((player.wage * (player.clubId === null ? 0.95 : 1.08)) / 50) * 50);
+
+  // Role modifier: offering a higher role makes the player accept slightly less wage; lower role demands more
+  if (roleGap < 0) baseExpected = Math.round((baseExpected * 0.94) / 50) * 50;
+  else if (roleGap === 1) baseExpected = Math.round((baseExpected * 1.12) / 50) * 50;
+
+  // Club reputation gap for incoming players
+  if (!isRenewal) {
+    const repGap = player.overall - buyerClub.reputation;
+    if (repGap > 12) {
+      baseExpected = Math.round((baseExpected * 1.25) / 50) * 50;
+    }
+  }
+
+  // Longer contracts (4-5 yrs) for older players slightly lower wage demand
+  if (years >= 4 && player.age >= 29) {
+    baseExpected = Math.round((baseExpected * 0.95) / 50) * 50;
+  }
+
+  if (offerWageEur < Math.round(baseExpected * 0.94)) {
+    return {
+      accepted: false,
+      reason: `${player.name} merasa tawaran gaji masih terlalu rendah untuk peran ${SQUAD_ROLE_LABELS[squadRole]}.`,
+      counterWageEur: baseExpected,
+    };
+  }
+
+  return {
+    accepted: true,
+    reason: isRenewal
+      ? `${player.name} resmi memperpanjang kontrak ${years} tahun sebagai ${SQUAD_ROLE_LABELS[squadRole]}!`
+      : `${player.name} menyetujui kontrak ${years} tahun sebagai ${SQUAD_ROLE_LABELS[squadRole]}!`,
+  };
+}
+
+/**
+ * Generates realistic incoming transfer offers from AI clubs for user's players during open transfer windows.
+ */
+export function generateIncomingOffersForUserClub(
+  userClub: Club,
+  userSquad: Player[],
+  allClubs: Club[],
+  leagues: { id: string; name: string }[],
+  existingOffers: IncomingTransferOffer[],
+  season: string,
+  matchday: number,
+  transferListedIds: string[] = []
+): { offers: IncomingTransferOffer[]; news: ClubNewsItem[] } {
+  if (!isTransferWindowOpen(matchday)) return { offers: [], news: [] };
+  if (userSquad.length <= 18) return { offers: [], news: [] };
+
+  const pendingOffers = existingOffers.filter((o) => o.status === 'PENDING');
+  if (pendingOffers.length >= 4) return { offers: [], news: [] };
+
+  const pendingPlayerIds = new Set(pendingOffers.map((o) => o.playerId));
+  const listedSet = new Set(transferListedIds);
+  const listedCandidates = userSquad.filter(
+    (p) => listedSet.has(p.id) && !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0
+  );
+
+  // Much higher trigger chance when user actively listed players on Transfer List!
+  const triggerChance =
+    listedCandidates.length > 0 ? 0.92 : matchday === 1 || matchday === 17 ? 0.85 : 0.55;
+  if (Math.random() > triggerChance) return { offers: [], news: [] };
+
+  const candidates =
+    listedCandidates.length > 0
+      ? listedCandidates
+      : userSquad
+          .filter((p) => !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0)
+          .sort((a, b) => {
+            const scoreA = a.overall * 1.4 + (a.age <= 23 ? 8 : 0) + a.seasonStats.goals * 1.2;
+            const scoreB = b.overall * 1.4 + (b.age <= 23 ? 8 : 0) + b.seasonStats.goals * 1.2;
+            return scoreB - scoreA;
+          })
+          .slice(0, 10);
+
+  if (candidates.length === 0) return { offers: [], news: [] };
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+
+  const leagueNameMap = new Map(leagues.map((l) => [l.id, l.name]));
+  const eligibleBuyers = allClubs.filter(
+    (c) =>
+      c.id !== userClub.id &&
+      c.budget >= target.marketValue * 0.95 &&
+      c.reputation >= Math.max(50, target.overall - 10)
+  );
+  if (eligibleBuyers.length === 0) return { offers: [], news: [] };
+
+  const buyer = eligibleBuyers[Math.floor(Math.random() * eligibleBuyers.length)];
+  const baseMult = 0.88 + Math.random() * 0.27; // 88% to 115% of market value
+  const offerFeeEur = Math.max(
+    20_000,
+    Math.min(Math.floor(buyer.budget * 0.85), Math.round((target.marketValue * baseMult) / 5000) * 5000)
+  );
+  const maxWillingFeeEur = Math.min(
+    Math.floor(buyer.budget * 0.92),
+    Math.round((offerFeeEur * (1.12 + Math.random() * 0.16)) / 5000) * 5000
+  );
+
+  const offerId = `in-offer-${matchday}-${target.id}-${Date.now()}`;
+  const offer: IncomingTransferOffer = {
+    id: offerId,
+    season,
+    matchday,
+    expiresMatchday: matchday + 2,
+    playerId: target.id,
+    playerName: target.name,
+    playerPosition: target.position,
+    playerOvr: target.overall,
+    playerAge: target.age,
+    fromClubId: buyer.id,
+    fromClubName: buyer.name,
+    fromLeagueName: leagueNameMap.get(buyer.leagueId) ?? 'Liga Asia',
+    offerFeeEur,
+    marketValueEur: target.marketValue,
+    maxWillingFeeEur,
+    status: 'PENDING',
+    message: `${buyer.name} tertarik merekrut ${target.name} (${target.position}, OVR ${target.overall}) dan mengajukan penawaran resmi.`,
+  };
+
+  const newsItem: ClubNewsItem = {
+    id: `news-offer-${offerId}`,
+    season,
+    matchday,
+    category: 'OFFER',
+    title: `Tawaran Masuk: ${buyer.name} Incar ${target.name}`,
+    body: `${buyer.name} (${offer.fromLeagueName}) resmi mengajukan penawaran transfer untuk ${target.name}. Buka tab Tawaran Masuk untuk menerima, menego harga, atau menolak.`,
+    isBreaking: target.overall >= 72,
+    read: false,
+    relatedOfferId: offerId,
+    relatedPlayerId: target.id,
+    relatedClubId: buyer.id,
+  };
+
+  return { offers: [offer], news: [newsItem] };
+}
+
+export function evaluateIncomingOfferCounter(
+  offer: IncomingTransferOffer,
+  counterFeeEur: number
+): { outcome: 'ACCEPTED' | 'COUNTERED' | 'REJECTED'; message: string; revisedFeeEur?: number } {
+  if (counterFeeEur <= offer.maxWillingFeeEur) {
+    return {
+      outcome: 'ACCEPTED',
+      message: `${offer.fromClubName} menyetujui permintaan harga Anda untuk ${offer.playerName}!`,
+      revisedFeeEur: counterFeeEur,
+    };
+  }
+  if (counterFeeEur <= Math.round(offer.maxWillingFeeEur * 1.15)) {
+    return {
+      outcome: 'COUNTERED',
+      message: `${offer.fromClubName} merasa harga terlalu tinggi, namun mereka bersedia menaikkan tawaran maksimal mereka.`,
+      revisedFeeEur: offer.maxWillingFeeEur,
+    };
+  }
+  return {
+    outcome: 'REJECTED',
+    message: `${offer.fromClubName} menganggap permintaan harga terlalu mahal dan menarik diri dari negosiasi.`,
+  };
+}
+
 export function getExpectedRenewalWage(player: Player): {
   expectedWageEur: number;
   demandReason: string | null;
@@ -745,8 +1361,8 @@ export function applyWeeklyTraining(
   trainingLevel: number
 ): { improvedCount: number } {
   let improvedCount = 0;
-  // Higher training ground level = higher weekly chance of stat progression
-  const baseGrowChance = 0.045 + trainingLevel * 0.025; // Lv1=7%, Lv5=17%
+  // Higher training ground level (1..20) = higher weekly chance of stat progression (5%..24%)
+  const baseGrowChance = 0.04 + trainingLevel * 0.01;
 
   for (const p of squad) {
     if (p.injuryWeeks > 0) continue;
@@ -841,9 +1457,22 @@ export function generateYouthProspects(
     const ln = YOUTH_LAST[Math.floor(Math.random() * YOUTH_LAST.length)];
     const age = 16 + Math.floor(Math.random() * 3); // 16-18
 
-    const baseOvr = (isL1 ? 54 : 50) + acadLvl * 2 + Math.floor(Math.random() * 6);
+    const baseOvr = (isL1 ? 52 : 48) + Math.round(acadLvl * 0.75) + Math.floor(Math.random() * 5);
     const overall = Math.min(72, baseOvr);
-    const potential = Math.min(91, overall + 10 + acadLvl * 3 + Math.floor(Math.random() * 8));
+
+    // Smooth 20-level Academy potential ceiling + rare generational wonderkid roll (89-94)
+    const minPot = Math.round(58 + (acadLvl - 1) * 1.05); // Lv1=58 .. Lv20=78
+    const maxPot = Math.round(66 + (acadLvl - 1) * 1.1);  // Lv1=66 .. Lv20=87
+    const wonderkidChance = 0.005 + (acadLvl - 1) * 0.0045; // Lv1=0.5% .. Lv20=9%
+
+    let potential: number;
+    if (Math.random() < wonderkidChance) {
+      // Rare generational talent!
+      potential = 89 + Math.floor(Math.random() * 6); // 89..94
+    } else {
+      const rolled = minPot + Math.floor(Math.random() * (maxPot - minPot + 1));
+      potential = Math.max(overall + 3, rolled);
+    }
 
     const secPool = SECONDARY_MAP[pos];
     const secCount = secPool.length === 0 ? 0 : Math.floor(Math.random() * Math.min(3, secPool.length + 1));
@@ -884,7 +1513,7 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
     prospect.position,
     prospect.potential
   );
-  const wage = computeRealisticWeeklyWage(marketValue);
+  const wage = computeRealisticWeeklyWage(marketValue, prospect.overall);
 
   return {
     id: prospect.id,
@@ -935,6 +1564,7 @@ export function runAIClubManagement(
   const playersByClub = new Map<string, Player[]>();
   const freeAgents: Player[] = [];
   for (const p of players) {
+    if (p.clubId === EXTERNAL_CLUB_ID) continue;
     if (!p.clubId) {
       freeAgents.push(p);
     } else {

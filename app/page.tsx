@@ -9,6 +9,7 @@ import { ClubProfileView } from '@/components/views/ClubProfileView';
 import { CompetitionsView } from '@/components/views/CompetitionsView';
 import { DashboardView } from '@/components/views/DashboardView';
 import { MatchdayView } from '@/components/views/MatchdayView';
+import { NewsInboxView } from '@/components/views/NewsInboxView';
 import { PlayerProfileView } from '@/components/views/PlayerProfileView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { SquadTacticsView } from '@/components/views/SquadTacticsView';
@@ -90,6 +91,7 @@ export default function HomePage() {
       {activeTab === 'squad' && <SquadTacticsView />}
       {activeTab === 'calendar' && <CalendarView />}
       {activeTab === 'transfers' && <TransferView />}
+      {activeTab === 'inbox' && <NewsInboxView />}
       {activeTab === 'club' && <ClubManagementView />}
       {activeTab === 'competitions' && <CompetitionsView />}
       {activeTab === 'matchday' && <MatchdayView />}

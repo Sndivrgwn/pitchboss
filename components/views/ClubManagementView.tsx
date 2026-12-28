@@ -21,12 +21,15 @@ import {
 } from 'lucide-react';
 import { ClubAnalyticsCharts } from '@/components/ClubAnalyticsCharts';
 import {
+  computeNextStadiumCapacity,
   estimateMatchAttendance,
   generateSponsorOffersForSlot,
   getFacilityUpgradeCost,
   getSponsorSlotLabel,
   getWeeklyBroadcastIncome,
   getWeeklyFacilityUpkeep,
+  MAX_FACILITY_LEVEL,
+  MAX_STADIUM_CAPACITY,
   type FacilityKey,
   type SponsorContract,
   type SponsorSlotType,
@@ -161,27 +164,43 @@ export function ClubManagementView() {
     icon: typeof Building2;
     level: number;
     benefit: string;
+    nextPreview?: string;
   }[] = [
     {
       key: 'stadium',
       title: 'Stadion',
       icon: Building2,
       level: userClub.facilities.stadium,
-      benefit: `Kapasitas ${(userClub.stadiumCapacity ?? 15000).toLocaleString('id-ID')} • Est. ${attendance.expectedFans.toLocaleString('id-ID')} penonton/laga kandang.`,
+      benefit: `Kapasitas ${(userClub.stadiumCapacity ?? 15000).toLocaleString('id-ID')} / ${MAX_STADIUM_CAPACITY.toLocaleString('id-ID')} • Est. ${attendance.expectedFans.toLocaleString('id-ID')} penonton/laga.`,
+      nextPreview:
+        userClub.facilities.stadium < MAX_FACILITY_LEVEL
+          ? `Lv.${userClub.facilities.stadium + 1}: kapasitas naik ke ${computeNextStadiumCapacity(
+              userClub.stadiumCapacity ?? 15000,
+              userClub.facilities.stadium
+            ).toLocaleString('id-ID')}`
+          : undefined,
     },
     {
       key: 'training',
       title: 'Training Ground',
       icon: Dumbbell,
       level: userClub.facilities.training,
-      benefit: `Pemulihan stamina +${16 + userClub.facilities.training * 3}%/pekan & peluang naik OVR lebih tinggi.`,
+      benefit: `Pemulihan stamina +${15 + Math.round(userClub.facilities.training * 1.15)}%/pekan & peluang berkembang ${(4 + userClub.facilities.training).toFixed(0)}%/pekan.`,
+      nextPreview:
+        userClub.facilities.training < MAX_FACILITY_LEVEL
+          ? `Lv.${userClub.facilities.training + 1}: pemulihan +${15 + Math.round((userClub.facilities.training + 1) * 1.15)}% & latihan lebih tajam`
+          : undefined,
     },
     {
       key: 'academy',
       title: 'Youth Academy',
       icon: GraduationCap,
       level: userClub.facilities.academy,
-      benefit: `Meningkatkan OVR & potensi pemain muda (regen) yang lulus setiap musim baru.`,
+      benefit: `Standar potensi akademi ${Math.round(58 + (userClub.facilities.academy - 1) * 1.05)}–${Math.round(66 + (userClub.facilities.academy - 1) * 1.1)} • Peluang wonderkid 90+: ${(0.5 + (userClub.facilities.academy - 1) * 0.45).toFixed(1)}%.`,
+      nextPreview:
+        userClub.facilities.academy < MAX_FACILITY_LEVEL
+          ? `Lv.${userClub.facilities.academy + 1}: standar potensi & peluang wonderkid meningkat`
+          : undefined,
     },
   ];
 
@@ -387,10 +406,10 @@ export function ClubManagementView() {
 
               <input
                 type="range"
-                min={0.8}
-                max={6.5}
-                step={0.2}
-                value={ticketPriceEur}
+                min={5.7}
+                max={25.0}
+                step={0.25}
+                value={Math.max(5.7, ticketPriceEur)}
                 onChange={(e) => setTicketPriceEur(Number(e.target.value))}
                 className="w-full accent-emerald-600"
               />
@@ -751,20 +770,28 @@ export function ClubManagementView() {
                         {fc.title}
                       </div>
                       <span className="font-mono font-black text-xs px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
-                        Lv.{fc.level} / 5
+                        Lv.{fc.level} / {MAX_FACILITY_LEVEL}
                       </span>
                     </div>
-                    <div className="grid grid-cols-5 gap-1">
-                      {[1, 2, 3, 4, 5].map((lv) => (
+                    <div className="space-y-1">
+                      <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
                         <div
-                          key={lv}
-                          className={`h-1.5 ${
-                            lv <= fc.level ? 'bg-emerald-600' : 'bg-zinc-200 dark:bg-zinc-800'
-                          }`}
+                          className="h-full bg-emerald-600 transition-all"
+                          style={{ width: `${Math.min(100, (fc.level / MAX_FACILITY_LEVEL) * 100)}%` }}
                         />
-                      ))}
+                      </div>
+                      <div className="flex justify-between text-[10px] font-mono text-zinc-400">
+                        <span>Lv.1</span>
+                        <span>{Math.round((fc.level / MAX_FACILITY_LEVEL) * 100)}%</span>
+                        <span>Lv.{MAX_FACILITY_LEVEL}</span>
+                      </div>
                     </div>
                     <p className="text-xs text-zinc-500 leading-relaxed">{fc.benefit}</p>
+                    {fc.nextPreview && (
+                      <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                        {fc.nextPreview}
+                      </p>
+                    )}
                   </div>
 
                   {cost !== null ? (

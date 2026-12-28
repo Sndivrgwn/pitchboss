@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { ArrowLeftRight, Award, BarChart3, Trophy, Wallet } from 'lucide-react';
+import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
@@ -24,6 +25,8 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
   } = useGameStore();
 
   const userClub = clubs.find((c) => c.id === userClubId);
+  const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
+  const domesticCupName = userCountry ? `Piala ${userCountry.name}` : 'Piala Domestik';
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
 
   const financeSummary = useMemo(() => {
@@ -295,41 +298,45 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
                 • {squadAwards.cleanSheets} CS
               </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-white/10">
-              <span className="text-zinc-400">Piala Indonesia</span>
-              <span className="font-semibold text-amber-300">{cupSummary.userStage}</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+              <span className="text-zinc-400 shrink-0">{domesticCupName}</span>
+              <span className="font-semibold text-amber-300 text-right">{cupSummary.userStage}</span>
             </div>
             {cupSummary.champName && (
-              <div className="flex justify-between py-1 border-b border-white/10">
-                <span className="text-zinc-400 flex items-center gap-1">
-                  <Trophy className="w-3 h-3 text-amber-400" /> Juara Piala IDN
+              <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+                <span className="text-zinc-400 flex items-center gap-1 shrink-0">
+                  <Trophy className="w-3 h-3 text-amber-400" /> Juara {domesticCupName}
                 </span>
-                <span className="font-semibold">{cupSummary.champName}</span>
+                <span className="font-semibold text-right">{cupSummary.champName}</span>
               </div>
             )}
-            <div className="flex justify-between py-1 border-b border-white/10">
-              <span className="text-zinc-400">Pemain Terbaik Klub</span>
-              <span className="font-semibold truncate max-w-[160px]">
+            <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+              <span className="text-zinc-400 shrink-0">Pemain Terbaik Klub</span>
+              <span className="font-semibold text-right">
                 {squadAwards.bestRated
                   ? `${squadAwards.bestRated.name} (${squadAwards.bestRated.seasonStats.avgRating.toFixed(1)})`
                   : '—'}
               </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-white/10">
-              <span className="text-zinc-400">Top Skor / Assist Klub</span>
-              <span className="font-mono font-bold truncate max-w-[165px]">
+            <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+              <span className="text-zinc-400 shrink-0">Top Skor Klub</span>
+              <span className="font-mono font-bold text-right">
                 {squadAwards.topGoal && squadAwards.topGoal.seasonStats.goals > 0
-                  ? `${squadAwards.topGoal.name.split(' ').slice(-1)[0]} (${squadAwards.topGoal.seasonStats.goals}G)`
-                  : '—'}{' '}
-                /{' '}
-                {squadAwards.topAssist && squadAwards.topAssist.seasonStats.assists > 0
-                  ? `${squadAwards.topAssist.name.split(' ').slice(-1)[0]} (${squadAwards.topAssist.seasonStats.assists}A)`
+                  ? `${squadAwards.topGoal.name} (${squadAwards.topGoal.seasonStats.goals}G)`
                   : '—'}
               </span>
             </div>
-            <div className="flex justify-between py-1">
-              <span className="text-zinc-400">Sepatu Emas Liga</span>
-              <span className="font-semibold text-amber-300 truncate max-w-[165px]">
+            <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+              <span className="text-zinc-400 shrink-0">Top Assist Klub</span>
+              <span className="font-mono font-bold text-right">
+                {squadAwards.topAssist && squadAwards.topAssist.seasonStats.assists > 0
+                  ? `${squadAwards.topAssist.name} (${squadAwards.topAssist.seasonStats.assists}A)`
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2 py-1">
+              <span className="text-zinc-400 shrink-0">Sepatu Emas Liga</span>
+              <span className="font-semibold text-amber-300 text-right">
                 {squadAwards.leagueTopScorer && squadAwards.leagueTopScorer.seasonStats.goals > 0
                   ? `${squadAwards.leagueTopScorer.name} (${squadAwards.leagueTopScorer.seasonStats.goals}G)`
                   : '—'}

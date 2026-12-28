@@ -53,9 +53,9 @@ export const LeagueSchema = z.object({
 export type League = z.infer<typeof LeagueSchema>;
 
 export const ClubFacilitiesSchema = z.object({
-  stadium: z.number().int().min(1).max(5),
-  training: z.number().int().min(1).max(5),
-  academy: z.number().int().min(1).max(5),
+  stadium: z.number().int().min(1).max(20),
+  training: z.number().int().min(1).max(20),
+  academy: z.number().int().min(1).max(20),
 });
 export type ClubFacilities = z.infer<typeof ClubFacilitiesSchema>;
 

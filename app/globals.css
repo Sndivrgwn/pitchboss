@@ -8,6 +8,12 @@
 }
 
 @layer base {
+  html,
+  body {
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-[#F7F7F5] text-zinc-950 dark:bg-[#0B0D10] dark:text-zinc-100 antialiased selection:bg-emerald-600 selection:text-white;
     font-feature-settings: "tnum" on, "lnum" on;
@@ -16,4 +22,12 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
