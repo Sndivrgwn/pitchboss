@@ -283,6 +283,7 @@ export interface FinanceLedgerEntry {
   category:
     | 'TICKET'
     | 'SPONSOR'
+    | 'MERCHANDISE'
     | 'MATCH_BONUS'
     | 'TRANSFER_IN'
     | 'TRANSFER_OUT'
@@ -415,29 +416,36 @@ export function computeGlobalMarketValue(
 
 /**
  * Realistic OVR-scaled weekly wage curve (in EUR; 1 EUR = Rp 17,500):
- * - OVR 50 -> ~€350/wk (~Rp 6 Jt)
- * - OVR 60 -> ~€2,800/wk (~Rp 49 Jt)
- * - OVR 65 -> ~€11,000/wk (~Rp 190 Jt)
- * - OVR 70 -> >= €46,000/wk (~Rp 805 Jt)
- * - OVR 80 -> >= €230,000/wk (~Rp 4.02 M)
- * - OVR 90 -> >= €575,000/wk (~Rp 10.06 M)
- * - OVR 95 -> ~€800,000/wk (~Rp 14 M)
+ * - OVR 55 -> ~€400/wk (~Rp 7 Jt)
+ * - OVR 60 -> ~€950/wk (~Rp 17 Jt)
+ * - OVR 65 -> ~€2,600/wk (~Rp 45 Jt)
+ * - OVR 70 -> ~€8,500/wk (~Rp 149 Jt)
+ * - OVR 74 (Top Liga 1) -> ~€22,800/wk (~Rp 400 Jt)
+ * - OVR 75 (Bintang Asia min) -> ~€29,000/wk (~Rp 507 Jt)
+ * - OVR 80 (Top Eropa / Saudi) -> ~€85,000/wk (~Rp 1.49 M)
+ * - OVR 85 (World Class) -> ~€210,000/wk (~Rp 3.68 M)
+ * - OVR 90 (Superstar Elite) -> ~€480,000/wk (~Rp 8.4 M)
+ * - OVR 92+ -> >= €600,000/wk (~Rp 10.5 M+)
  */
 export function computeRealisticWeeklyWage(marketValueEur: number, overall?: number): number {
   if (typeof overall === 'number') {
     const anchors: [number, number][] = [
-      [45, 250],
-      [50, 350],
-      [55, 900],
-      [60, 2_800],
-      [65, 11_000],
-      [70, 46_000],
-      [75, 115_000],
-      [80, 230_000],
-      [85, 385_000],
-      [90, 575_000],
+      [45, 150],
+      [50, 200],
+      [55, 400],
+      [60, 950],
+      [65, 2_600],
+      [68, 4_800],
+      [70, 8_500],
+      [74, 22_800],
+      [75, 29_000],
+      [79, 65_000],
+      [80, 85_000],
+      [85, 210_000],
+      [90, 480_000],
+      [92, 600_000],
       [95, 800_000],
-      [99, 1_050_000],
+      [99, 1_100_000],
     ];
     let base = anchors[0][1];
     if (overall >= anchors[anchors.length - 1][0]) {
@@ -454,19 +462,19 @@ export function computeRealisticWeeklyWage(marketValueEur: number, overall?: num
       }
     }
     const step = base >= 50_000 ? 1_000 : base >= 5_000 ? 250 : 50;
-    return Math.max(250, Math.round(base / step) * step);
+    return Math.max(150, Math.round(base / step) * step);
   }
 
   // Fallback when only marketValueEur is passed
   let w: number;
   if (marketValueEur <= 1_500_000) {
-    w = marketValueEur / 35;
+    w = marketValueEur / 160;
   } else if (marketValueEur <= 15_000_000) {
-    w = 46_000 + ((marketValueEur - 1_500_000) / 13_500_000) * 184_000;
+    w = 9_500 + ((marketValueEur - 1_500_000) / 13_500_000) * 75_500;
   } else {
-    w = 230_000 + ((marketValueEur - 15_000_000) / 80_000_000) * 345_000;
+    w = 85_000 + ((marketValueEur - 15_000_000) / 80_000_000) * 395_000;
   }
-  return Math.max(250, Math.round(w / 500) * 500);
+  return Math.max(150, Math.round(w / 250) * 250);
 }
 
 export function isForeignPlayer(nationality: string, leagueId: string): boolean {
@@ -680,14 +688,18 @@ export function generateSponsorOffersForSlot(
   slot: SponsorSlotType,
   trophyCount: number,
   season: string,
-  seasonNumber = 1
+  seasonNumber = 1,
+  clubRankMultiplier = 1.0
 ): SponsorContract[] {
-  const isL1 = club.leagueId === 'idn-liga-1';
-  // Progressive economy: +8% commercial growth per season + reputation + trophy cabinet
-  const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.08);
-  const repScale = (0.78 + (club.reputation / 100) * 0.72 + Math.min(0.35, trophyCount * 0.06)) * progScale;
-  const slotWeight = slot === 'MAIN_JERSEY' ? 1.0 : slot === 'APPAREL' ? 0.58 : 0.38;
-  const baseWeekly = (isL1 ? 16_000 : 7_000) * repScale * slotWeight;
+  const isL1 = club.leagueId.endsWith('-liga-1');
+  // Progressive economy: +6% commercial growth per season + Club Power Ranking tier multiplier + trophy cabinet
+  const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.06);
+  const repScale =
+    (0.75 + (club.reputation / 100) * 0.45 + Math.min(0.35, trophyCount * 0.05)) *
+    clubRankMultiplier *
+    progScale;
+  const slotWeight = slot === 'MAIN_JERSEY' ? 1.0 : slot === 'APPAREL' ? 0.6 : 0.4;
+  const baseWeekly = (isL1 ? 26_000 : 12_000) * repScale * slotWeight;
 
   const brands: Record<SponsorSlotType, [string, string, string]> = {
     MAIN_JERSEY: ['Bank Nusantara', 'Garuda Telecom', 'IndoEnergy Corp'],
@@ -804,10 +816,102 @@ export function getWeeklyFacilityUpkeep(club: Club): number {
   return totalLvl * 600;
 }
 
-export function getWeeklyBroadcastIncome(club: Club, seasonNumber = 1): number {
-  const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.08);
-  const base = club.leagueId === 'idn-liga-1' ? 18_500 : 8_000;
-  return Math.round((base * progScale) / 500) * 500;
+/**
+ * Dynamic Weekly Broadcast (TV Rights) Income scaled by:
+ * - League's AFC Coefficient Rank (Rank 1..9 — rises dynamically if your clubs dominate ACLE/ACL2!)
+ * - Average reputation of clubs in the league
+ * - League Tier (Tier 2 earns ~40% of Tier 1)
+ */
+export function getWeeklyBroadcastIncome(
+  club: Club,
+  seasonNumber = 1,
+  afcRank = 8,
+  avgLeagueRep?: number
+): number {
+  const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.06);
+  const isTier1 = club.leagueId.endsWith('-liga-1');
+
+  // Dynamic AFC Coefficient Rank multiplier (Rank 1 = 4.2x .. Rank 9 = 0.95x)
+  const rankMultipliers: Record<number, number> = {
+    1: 4.2,
+    2: 3.4,
+    3: 2.7,
+    4: 2.15,
+    5: 1.75,
+    6: 1.45,
+    7: 1.2,
+    8: 1.05,
+    9: 0.95,
+  };
+  const rankMult = rankMultipliers[Math.max(1, Math.min(9, afcRank))] ?? 1.0;
+
+  // League commercial stature from average league reputation (default ~68)
+  const leagueRep = avgLeagueRep ?? club.reputation;
+  const repMult = Math.max(0.75, Math.min(1.85, 0.7 + ((leagueRep - 55) / 35) * 0.9));
+
+  const tierBase = isTier1 ? 30_000 : 12_500;
+  return Math.round((tierBase * rankMult * repMult * progScale) / 500) * 500;
+}
+
+/**
+ * Weekly Merchandise & Jersey Sales revenue driven by club reputation,
+ * star players in the squad (top 3 OVR), stadium/fanbase, and trophy cabinet.
+ */
+export function getWeeklyMerchandiseIncome(
+  club: Club,
+  squad: Player[],
+  trophyCount = 0
+): number {
+  const isTier1 = club.leagueId.endsWith('-liga-1');
+  const baseFan = (isTier1 ? 10_000 : 4_200) * (0.65 + (club.reputation / 100) * 0.9);
+  const top3 = [...squad].sort((a, b) => b.overall - a.overall).slice(0, 3);
+  let starBoost = 0;
+  for (const p of top3) {
+    if (p.overall >= 90) starBoost += 42_000;
+    else if (p.overall >= 85) starBoost += 22_000;
+    else if (p.overall >= 80) starBoost += 11_000;
+    else if (p.overall >= 75) starBoost += 5_500;
+    else if (p.overall >= 70) starBoost += 2_400;
+    else if (p.overall >= 65) starBoost += 900;
+  }
+  const trophyMult = 1 + Math.min(0.45, trophyCount * 0.06);
+  const stadiumMult = 1 + club.facilities.stadium * 0.025;
+  return Math.round(((baseFan + starBoost) * trophyMult * stadiumMult) / 500) * 500;
+}
+
+/**
+ * End-of-season Domestic League Merit Payment (Uang Peringkat Akhir) for EVERY club.
+ * Scales smoothly from Rank #1 down to last place, weighted by league's AFC Coefficient Rank & Tier.
+ */
+export function computeDomesticMeritPaymentEur(
+  rank: number,
+  totalTeams: number,
+  isTier1: boolean,
+  afcRank = 8
+): number {
+  const safeTotal = Math.max(2, totalTeams);
+  const safeRank = Math.max(1, Math.min(safeTotal, rank));
+  const rankMultipliers: Record<number, number> = {
+    1: 3.8,
+    2: 3.1,
+    3: 2.5,
+    4: 2.0,
+    5: 1.65,
+    6: 1.35,
+    7: 1.15,
+    8: 1.0,
+    9: 0.9,
+  };
+  const leagueMult = rankMultipliers[Math.max(1, Math.min(9, afcRank))] ?? 1.0;
+
+  // Base pool: Tier 1 Indonesia #1 ≈ €650K (~Rp 11.4M), #18 ≈ €110K (~Rp 1.9M); Top AFC #1 ≈ €2.5M+
+  const topPrize = isTier1 ? 650_000 : 240_000;
+  const bottomPrize = isTier1 ? 110_000 : 45_000;
+  const progress = 1 - (safeRank - 1) / (safeTotal - 1); // 1.0 for #1, 0.0 for last
+  const podiumBonus = safeRank === 1 ? topPrize * 0.25 : safeRank === 2 ? topPrize * 0.1 : safeRank === 3 ? topPrize * 0.05 : 0;
+
+  const raw = (bottomPrize + (topPrize - bottomPrize) * Math.pow(progress, 1.35) + podiumBonus) * leagueMult;
+  return Math.round(raw / 5_000) * 5_000;
 }
 
 /**
@@ -1605,47 +1709,100 @@ export function runAIClubManagement(
       }
     }
 
-    // 2) Smart signing during Transfer Window if club has healthy budget & < 27 players
-    if (windowOpen && club.budget > 260_000 && squad.length < 27 && Math.random() < 0.14) {
-      // Check weakest zone or sign a quality Free Agent matching club tier
-      const affordableFA = freeAgents
-        .filter(
-          (fa) =>
-            fa.clubId === null &&
-            fa.wage <= club.wageBudget * 0.08 &&
-            fa.overall >= (club.leagueId === 'idn-liga-1' ? 63 : 57)
-        )
-        .sort((a, b) => b.overall - a.overall)[0];
+    // 2) Smart reinvestment during Transfer Window when AI club has healthy budget (from AFC prizes, merit, sales)
+    if (windowOpen && club.budget > 350_000 && squad.length < 28 && Math.random() < 0.22) {
+      const avgTop11 =
+        squad.length > 0
+          ? [...squad]
+              .sort((a, b) => b.overall - a.overall)
+              .slice(0, 11)
+              .reduce((s, p) => s + p.overall, 0) / Math.min(11, squad.length)
+          : 60;
 
-      if (affordableFA) {
-        affordableFA.clubId = club.id;
-        affordableFA.contractYears = 2;
-        club.budget -= Math.round(affordableFA.wage * 4); // signing fee
-        news.push({
-          id: `tr-${matchday}-${affordableFA.id}-fa`,
-          season,
-          matchday,
-          playerName: affordableFA.name,
-          position: affordableFA.position,
-          fromClubName: 'Free Agent',
-          toClubName: club.name,
-          feeEur: 0,
-          type: 'FREE_AGENT',
-        });
+      // 2a) High-budget AI clubs actively buy upgrades from other AI clubs to stay competitive!
+      if (club.budget > 900_000 && Math.random() < 0.55) {
+        const target = players.find(
+          (p) =>
+            p.clubId !== null &&
+            p.clubId !== club.id &&
+            p.clubId !== userClubId &&
+            p.clubId !== EXTERNAL_CLUB_ID &&
+            p.overall >= Math.round(avgTop11) + 1 &&
+            p.overall <= club.reputation + 10 &&
+            p.marketValue <= club.budget * 0.45 &&
+            p.wage <= club.wageBudget * 0.14
+        );
+        if (target && target.clubId) {
+          const sellerClub = clubs.find((c) => c.id === target.clubId);
+          const sellerSquad = playersByClub.get(target.clubId) ?? [];
+          if (sellerClub && sellerSquad.length > 20) {
+            const fee = Math.round((target.marketValue * 1.05) / 5_000) * 5_000;
+            club.budget -= fee;
+            sellerClub.budget += fee;
+            target.clubId = club.id;
+            target.contractYears = 3;
+            squad.push(target);
+            news.push({
+              id: `tr-${matchday}-${target.id}-ai-buy`,
+              season,
+              matchday,
+              playerName: target.name,
+              position: target.position,
+              fromClubName: sellerClub.name,
+              toClubName: club.name,
+              feeEur: fee,
+              type: 'TRANSFER',
+            });
+          }
+        }
+      } else {
+        // 2b) Sign a quality Free Agent matching club tier
+        const affordableFA = freeAgents
+          .filter(
+            (fa) =>
+              fa.clubId === null &&
+              fa.wage <= club.wageBudget * 0.1 &&
+              fa.overall >= Math.max(57, Math.round(avgTop11) - 1) &&
+              fa.overall <= club.reputation + 12
+          )
+          .sort((a, b) => b.overall - a.overall)[0];
+
+        if (affordableFA) {
+          const signFee = getFreeAgentSigningBonusEur(affordableFA);
+          if (club.budget > signFee * 1.5) {
+            affordableFA.clubId = club.id;
+            affordableFA.contractYears = 2;
+            club.budget -= signFee;
+            news.push({
+              id: `tr-${matchday}-${affordableFA.id}-fa`,
+              season,
+              matchday,
+              playerName: affordableFA.name,
+              position: affordableFA.position,
+              fromClubName: 'Free Agent',
+              toClubName: club.name,
+              feeEur: 0,
+              type: 'FREE_AGENT',
+            });
+          }
+        }
       }
     }
 
-    // 3) Smart Facility Upgrade when AI club has comfortable surplus
-    if (matchday % 6 === 0 && club.budget > 700_000 && Math.random() < 0.2) {
-      const keys: FacilityKey[] = ['training', 'academy', 'stadium'];
+    // 3) Smart Facility Reinvestment (up to Lv 20!) when AI club has comfortable surplus from AFC/league prizes
+    if (matchday % 5 === 0 && club.budget > 850_000 && Math.random() < 0.35) {
+      const keys: FacilityKey[] = ['training', 'stadium', 'academy'];
       for (const fk of keys) {
         const cost = getFacilityUpgradeCost(fk, club.facilities[fk]);
-        if (cost && club.budget - cost > 350_000) {
+        if (cost && club.budget - cost > 400_000) {
           club.budget -= cost;
-          club.facilities[fk] += 1;
           if (fk === 'stadium') {
-            club.stadiumCapacity = (club.stadiumCapacity ?? 15000) + 4000;
+            club.stadiumCapacity = computeNextStadiumCapacity(
+              club.stadiumCapacity ?? 15000,
+              club.facilities.stadium
+            );
           }
+          club.facilities[fk] += 1;
           break;
         }
       }

@@ -15,6 +15,10 @@ import {
   type AfcTournament,
 } from '@/lib/competition/afcContinentalEngine';
 import {
+  computeClubPowerRankings,
+  type ClubRankingRow,
+} from '@/lib/competition/clubRankingEngine';
+import {
   computeStandings,
   generateLeagueRegularFixtures,
   generateLiga2PlayoffFixtures,
@@ -34,6 +38,7 @@ import {
 } from '@/lib/db/dexie';
 import {
   applyWeeklyTraining,
+  computeDomesticMeritPaymentEur,
   computeGlobalMarketValue,
   computeNextStadiumCapacity,
   computeRealisticWeeklyWage,
@@ -58,6 +63,7 @@ import {
   getFreeAgentSigningBonusEur,
   getWeeklyBroadcastIncome,
   getWeeklyFacilityUpkeep,
+  getWeeklyMerchandiseIncome,
   isForeignPlayer,
   isTransferWindowOpen,
   MAX_FACILITY_LEVEL,
@@ -189,6 +195,7 @@ interface GameState extends GameSettings {
   afcTournaments: AfcTournament[];
   afcChampionsHistory: AfcChampionRecord[];
   afcCoefficients: AfcCoefficientHistory;
+  clubRankings: ClubRankingRow[];
   consecutiveDeficitSeasons: number;
   gameOverReason: string | null;
 
@@ -558,6 +565,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   afcTournaments: [],
   afcChampionsHistory: [],
   afcCoefficients: createInitialAfcCoefficients(),
+  clubRankings: [],
   consecutiveDeficitSeasons: 0,
   gameOverReason: null,
   inspectedPlayerId: null,
@@ -783,6 +791,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcTournaments: initialAfc,
       afcChampionsHistory: [],
       afcCoefficients: initialCoeff,
+      clubRankings: computeClubPowerRankings({
+        clubs,
+        players,
+        leagues,
+        fixtures,
+        afcTournaments: initialAfc,
+        afcChampionsHistory: [],
+        leagueChampionsHistory: [...INITIAL_LEAGUE_CHAMPIONS],
+        afcCoefficients: initialCoeff,
+      }),
       consecutiveDeficitSeasons: 0,
       gameOverReason: null,
       activeTab: 'dashboard',
@@ -901,6 +919,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcTournaments: initialAfc,
       afcChampionsHistory: [],
       afcCoefficients: initialCoeff,
+      clubRankings: computeClubPowerRankings({
+        clubs,
+        players,
+        leagues,
+        fixtures,
+        afcTournaments: initialAfc,
+        afcChampionsHistory: [],
+        leagueChampionsHistory: [...INITIAL_LEAGUE_CHAMPIONS],
+        afcCoefficients: initialCoeff,
+      }),
       consecutiveDeficitSeasons: 0,
       gameOverReason: null,
       activeTab: 'dashboard',
@@ -1007,6 +1035,19 @@ export const useGameStore = create<GameState>((set, get) => ({
             ),
       afcChampionsHistory: rec.afcChampionsHistory ?? [],
       afcCoefficients: rec.afcCoefficients ?? createInitialAfcCoefficients(),
+      clubRankings:
+        rec.clubRankings && rec.clubRankings.length > 0
+          ? rec.clubRankings
+          : computeClubPowerRankings({
+              clubs: rec.clubs,
+              players: cleanedPlayers,
+              leagues: rec.leagues,
+              fixtures: rec.fixtures,
+              afcTournaments: rec.afcTournaments ?? [],
+              afcChampionsHistory: rec.afcChampionsHistory ?? [],
+              leagueChampionsHistory: rec.leagueChampionsHistory ?? [...INITIAL_LEAGUE_CHAMPIONS],
+              afcCoefficients: rec.afcCoefficients ?? createInitialAfcCoefficients(),
+            }),
       consecutiveDeficitSeasons: rec.consecutiveDeficitSeasons ?? 0,
       gameOverReason: rec.gameOverReason ?? null,
       lastSavedAt: rec.updatedAt,
@@ -1077,6 +1118,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcTournaments: s.afcTournaments,
       afcChampionsHistory: s.afcChampionsHistory,
       afcCoefficients: s.afcCoefficients,
+      clubRankings: s.clubRankings,
       consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
       gameOverReason: s.gameOverReason,
     };
@@ -1133,6 +1175,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcTournaments: s.afcTournaments,
       afcChampionsHistory: s.afcChampionsHistory,
       afcCoefficients: s.afcCoefficients,
+      clubRankings: s.clubRankings,
       consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
       gameOverReason: s.gameOverReason,
     };
@@ -2432,19 +2475,46 @@ export const useGameStore = create<GameState>((set, get) => ({
           (sc): sc is SponsorContract => Boolean(sc)
         );
         const sponsorWeekly = activeSponsors.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
-        const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber);
+
+        // Compute dynamic AFC Coefficient rank & average league reputation for TV Broadcast rights
+        const afcRankings = computeAfcCoefficientRankings(
+          state.afcCoefficients,
+          state.afcTournaments,
+          Array.from(clubsById.values())
+        );
+        const clubCountry = getCountryByLeagueId(club.leagueId);
+        const afcRow = afcRankings.find((r) => r.countryCode === clubCountry.code);
+        const afcRank = afcRow?.overallRank ?? 8;
+        const sameLeagueClubs = Array.from(clubsById.values()).filter(
+          (c) => c.leagueId === club.leagueId
+        );
+        const avgLeagueRep =
+          sameLeagueClubs.length > 0
+            ? sameLeagueClubs.reduce((s, c) => s + c.reputation, 0) / sameLeagueClubs.length
+            : club.reputation;
+
+        const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
+        const merchEur = getWeeklyMerchandiseIncome(club, squad, trophyCount);
         const facilityUpkeep = getWeeklyFacilityUpkeep(club);
         const sponsorTotal = sponsorWeekly + broadcastEur;
         const scoutWagesWeekly = state.hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
-        club.budget += sponsorTotal - facilityUpkeep - scoutWagesWeekly;
+        club.budget += sponsorTotal + merchEur - facilityUpkeep - scoutWagesWeekly;
 
         newLedgerEntries.push({
           id: `fin-spon-${md}`,
           season: state.season,
           matchday: md,
           category: 'SPONSOR',
-          label: `Sponsor (${activeSponsors.length} slot) & Hak Siar Pekan ${md}`,
+          label: `Sponsor (${activeSponsors.length} slot) & Hak Siar (Rank #${afcRank} AFC) P${md}`,
           amountEur: sponsorTotal,
+        });
+        newLedgerEntries.push({
+          id: `fin-merch-${md}`,
+          season: state.season,
+          matchday: md,
+          category: 'MERCHANDISE',
+          label: `Merchandise & Penjualan Jersey Pekan ${md}`,
+          amountEur: merchEur,
         });
         newLedgerEntries.push({
           id: `fin-wage-${md}`,
@@ -2704,6 +2774,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         am.homeGoals = res.homeGoals;
         am.awayGoals = res.awayGoals;
         am.penalties = res.penalties;
+
+        // Official AFC Away Travel Subsidy ($40K-$55K per away match)
+        const travelSub = tourn.travelSubsidyEur ?? 0;
+        if (travelSub > 0 && !am.neutralVenue) {
+          aClub.budget += travelSub;
+          if (aClub.id === state.userClubId) {
+            newLedgerEntries.push({
+              id: `fin-afc-trv-${tourn.id}-${am.id}`,
+              season: state.season,
+              matchday: md,
+              category: 'PRIZE',
+              label: `Subsidi Perjalanan Tandang ${tourn.shortName}`,
+              amountEur: travelSub,
+            });
+          }
+        }
 
         if (isSingleLegKnockout) {
           if (res.homeGoals > res.awayGoals) am.winnerId = am.homeClubId;
@@ -3163,6 +3249,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         am.homeGoals = res.homeGoals;
         am.awayGoals = res.awayGoals;
         am.penalties = res.penalties;
+
+        // Official AFC Away Travel Subsidy ($40K-$55K per away match)
+        const travelSub = tourn.travelSubsidyEur ?? 0;
+        if (travelSub > 0 && !am.neutralVenue) {
+          aClub.budget += travelSub;
+          if (aClub.id === state.userClubId) {
+            newLedgerEntries.push({
+              id: `fin-afc-trv-${tourn.id}-${am.id}`,
+              season: state.season,
+              matchday: md,
+              category: 'PRIZE',
+              label: `Subsidi Perjalanan Tandang ${tourn.shortName}`,
+              amountEur: travelSub,
+            });
+          }
+        }
 
         if (isSingleLegKnockout) {
           if (res.homeGoals > res.awayGoals) am.winnerId = am.homeClubId;
@@ -3733,6 +3835,58 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Official End-of-Season Domestic League Merit Payment (Uang Peringkat Akhir) for EVERY club in every league!
+    const afcRankRowsEnd = computeAfcCoefficientRankings(
+      state.afcCoefficients,
+      state.afcTournaments,
+      clubs
+    );
+    const afcRankByCountry = new Map(afcRankRowsEnd.map((r) => [r.countryCode, r.overallRank]));
+    for (const lg of leagues) {
+      const lgCountry = getCountryByLeagueId(lg.id);
+      const lgAfcRank = afcRankByCountry.get(lgCountry.code) ?? 8;
+      const lgClubs = clubs.filter((c) => c.leagueId === lg.id);
+      const lgFixtures = state.fixtures.filter((f) => f.leagueId === lg.id);
+      const lgTable = computeStandings(
+        lgClubs.map((c) => c.id),
+        lgFixtures
+      );
+      lgTable.forEach((row, idx) => {
+        const c = clubs.find((x) => x.id === row.clubId);
+        if (!c) return;
+        const meritEur = computeDomesticMeritPaymentEur(
+          idx + 1,
+          lgTable.length,
+          lg.tier === 1,
+          lgAfcRank
+        );
+        c.budget += meritEur;
+        if (c.id === state.userClubId) {
+          seasonLedgerEntries.push({
+            id: `fin-merit-${state.season}-${c.id}`,
+            season: state.season,
+            matchday: state.currentMatchday,
+            category: 'PRIZE',
+            label: `Hadiah Peringkat #${idx + 1} ${lg.name} (Merit Payment)`,
+            amountEur: meritEur,
+          });
+        }
+      });
+    }
+
+    // Recalculate official End-of-Season Club Power Rankings (with rankDelta vs previous season!)
+    const nextClubRankings = computeClubPowerRankings({
+      clubs,
+      players: remainingPlayers,
+      leagues,
+      fixtures: state.fixtures,
+      afcTournaments: state.afcTournaments,
+      afcChampionsHistory: state.afcChampionsHistory,
+      leagueChampionsHistory: nextLeagueChamps,
+      afcCoefficients: state.afcCoefficients,
+      prevRankings: state.clubRankings,
+    });
+
     const nextAfcCoeff = rollAfcCoefficientHistory(
       state.afcCoefficients,
       state.afcTournaments,
@@ -3747,6 +3901,31 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcLeagueRankings,
       nextDynamicSlots
     );
+
+    // Pay official 2024/25+ AFC Participation Fees ($800K ACLE, $300K ACL2, $100K ACGL) to all qualified clubs!
+    for (const tourn of nextAfc) {
+      const partFee = tourn.prizeParticipationEur ?? 0;
+      if (partFee <= 0) continue;
+      const participantSet = new Set<string>();
+      for (const grp of tourn.groups) {
+        for (const cid of grp.clubIds) participantSet.add(cid);
+      }
+      for (const cid of participantSet) {
+        const c = clubs.find((x) => x.id === cid);
+        if (!c) continue;
+        c.budget += partFee;
+        if (c.id === targetClubId) {
+          seasonLedgerEntries.push({
+            id: `fin-afc-part-${tourn.id}-${nextSeasonLabel}`,
+            season: nextSeasonLabel,
+            matchday: 1,
+            category: 'PRIZE',
+            label: `Uang Partisipasi ${tourn.name} (${tourn.shortName})`,
+            amountEur: partFee,
+          });
+        }
+      }
+    }
 
     set({
       season: nextSeasonLabel,
@@ -3771,6 +3950,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cupMatches: nextCup,
       afcTournaments: nextAfc,
       afcCoefficients: nextAfcCoeff,
+      clubRankings: nextClubRankings,
       consecutiveDeficitSeasons: switchToClubId ? 0 : nextDeficitSeasons,
       gameOverReason: switchToClubId ? null : nextGameOver,
       financeLedger: [...seasonLedgerEntries, ...state.financeLedger].slice(0, 120),

@@ -44,6 +44,11 @@ export interface AfcTournament {
   matches: AfcMatch[];
   championId?: string;
   runnerUpId?: string;
+  prizeParticipationEur?: number;
+  travelSubsidyEur?: number;
+  prizeR16Eur?: number;
+  prizeQfEur?: number;
+  prizeSfEur?: number;
   prizeChampionEur: number;
   prizeRunnerUpEur: number;
   prizeGroupWinEur: number;
@@ -572,10 +577,17 @@ export function generateAfcTournaments(
       season,
       groups,
       matches,
-      prizeChampionEur: 2_500_000,
-      prizeRunnerUpEur: 1_000_000,
-      prizeGroupWinEur: 100_000,
-      prizeKnockoutEur: 350_000,
+      // Official 2024/25+ ACLE prize money (USD -> EUR ~0.925):
+      // Participation $800K, Win $100K, Travel $55K, R16 $200K, QF $400K, SF $600K, RU $4M, Champ $10M
+      prizeParticipationEur: 740_000,
+      travelSubsidyEur: 51_000,
+      prizeR16Eur: 185_000,
+      prizeQfEur: 370_000,
+      prizeSfEur: 555_000,
+      prizeChampionEur: 9_250_000,
+      prizeRunnerUpEur: 3_700_000,
+      prizeGroupWinEur: 92_500,
+      prizeKnockoutEur: 370_000,
     });
   }
 
@@ -611,10 +623,17 @@ export function generateAfcTournaments(
       season,
       groups,
       matches,
-      prizeChampionEur: 1_000_000,
-      prizeRunnerUpEur: 400_000,
-      prizeGroupWinEur: 45_000,
-      prizeKnockoutEur: 150_000,
+      // Official 2024/25+ ACL2 prize money:
+      // Participation $300K, Win $50K, Travel $45K, R16 $80K, QF $160K, SF $240K, RU $1M, Champ $2.5M
+      prizeParticipationEur: 278_000,
+      travelSubsidyEur: 42_000,
+      prizeR16Eur: 74_000,
+      prizeQfEur: 148_000,
+      prizeSfEur: 222_000,
+      prizeChampionEur: 2_315_000,
+      prizeRunnerUpEur: 925_000,
+      prizeGroupWinEur: 46_000,
+      prizeKnockoutEur: 148_000,
     });
   }
 
@@ -651,10 +670,17 @@ export function generateAfcTournaments(
       season,
       groups,
       matches,
-      prizeChampionEur: 400_000,
-      prizeRunnerUpEur: 160_000,
-      prizeGroupWinEur: 20_000,
-      prizeKnockoutEur: 60_000,
+      // Official 2024/25+ ACGL prize money:
+      // Participation $100K, Win $20K, Travel $40K, QF $80K, SF $120K, RU $500K, Champ $1M
+      prizeParticipationEur: 92_500,
+      travelSubsidyEur: 37_000,
+      prizeR16Eur: 0,
+      prizeQfEur: 74_000,
+      prizeSfEur: 111_000,
+      prizeChampionEur: 925_000,
+      prizeRunnerUpEur: 463_000,
+      prizeGroupWinEur: 18_500,
+      prizeKnockoutEur: 74_000,
     });
   }
 

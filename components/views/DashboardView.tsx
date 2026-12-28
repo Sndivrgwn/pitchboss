@@ -89,6 +89,7 @@ export function DashboardView() {
     fixtures,
     cupMatches,
     afcTournaments,
+    clubRankings,
     lastSeasonResolution,
     jobOffers,
     autoPickMode,
@@ -153,6 +154,7 @@ export function DashboardView() {
 
   const userStandingRow = userClubId ? standingsByClubId.get(userClubId) : undefined;
   const userRank = standings.findIndex((r) => r.clubId === userClubId) + 1;
+  const userClubPowerRank = clubRankings.find((r) => r.clubId === userClubId);
 
   // Next playable match on currentMatchday: Priority 1 = AFC (Tue), Priority 2 = Domestic Cup (Wed), Priority 3 = League (Sat)
   const nextMatch = useMemo(() => {
@@ -537,10 +539,11 @@ export function DashboardView() {
               {userStandingRow?.points ?? 0} pts
             </span>
           </div>
-          <div className="text-[10px] sm:text-[11px] font-mono text-zinc-400 mt-0.5">
+          <div className="text-[10px] sm:text-[11px] font-mono text-zinc-400 mt-0.5 truncate">
             {userStandingRow
               ? `${userStandingRow.won}M · ${userStandingRow.drawn}S · ${userStandingRow.lost}K`
               : '0M · 0S · 0K'}
+            {userClubPowerRank ? ` • Asia #${userClubPowerRank.overallRank}` : ''}
           </div>
         </div>
 

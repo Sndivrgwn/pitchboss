@@ -1108,8 +1108,8 @@ export function computeMatchRewards(
 
   const isTopTier = leagueTier === 1;
   const winBonusEur =
-    outcome === 'W' ? (isTopTier ? 25000 : 12000) : outcome === 'D' ? (isTopTier ? 8000 : 4000) : 0;
-  const cleanSheetBonusEur = goalsAgainst === 0 ? (isTopTier ? 5000 : 2500) : 0;
+    outcome === 'W' ? (isTopTier ? 55000 : 24000) : outcome === 'D' ? (isTopTier ? 18000 : 8000) : 0;
+  const cleanSheetBonusEur = goalsAgainst === 0 ? (isTopTier ? 15000 : 7000) : 0;
   const ticketIncomeEur = isHome
     ? Math.round((club.stadiumCapacity ?? 15000) * (0.45 + club.facilities.stadium * 0.1) * 1.4)
     : 0;

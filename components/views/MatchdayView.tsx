@@ -377,12 +377,12 @@ export function MatchdayView() {
   return (
     <div className="space-y-5">
       {/* Broadcast TV Scoreboard */}
-      <section className="bg-zinc-950 text-white border border-zinc-800">
-        <div className="px-4 py-2 border-b border-zinc-800 flex items-center justify-between text-[11px] font-mono text-zinc-400">
-          <span>
+      <section className="bg-zinc-950 text-white border border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+        <div className="px-3.5 sm:px-4 py-2 border-b border-zinc-800 flex items-center justify-between text-[11px] font-mono text-zinc-400">
+          <span className="truncate">
             {t.common.matchday} {currentMatchday} • {activeMatch.stageLabel}
           </span>
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-1.5 shrink-0">
             {running && <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />}
             {matchState.finished
               ? 'FULL TIME (90\')'
@@ -394,53 +394,57 @@ export function MatchdayView() {
           </span>
         </div>
 
-        <div className="p-5 sm:p-6 grid grid-cols-12 items-center gap-2">
+        <div className="px-3 py-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
           {/* Home */}
-          <div className="col-span-5 flex items-center justify-end gap-3 min-w-0">
-            <div className="text-right min-w-0">
-              <div className="font-bold text-sm sm:text-lg leading-tight truncate">
+          <div className="flex flex-col-reverse sm:flex-row items-center sm:justify-end gap-1.5 sm:gap-3 min-w-0">
+            <div className="text-center sm:text-right min-w-0 w-full sm:w-auto">
+              <div className="font-bold text-xs sm:text-lg leading-tight truncate">
                 {homeClub.name}
               </div>
-              <div className="text-[10px] font-mono text-zinc-400 flex items-center justify-end gap-1.5">
+              <div className="text-[10px] font-mono text-zinc-400 flex items-center justify-center sm:justify-end gap-1 mt-0.5 whitespace-nowrap">
                 <span>
                   {matchState.home.formation} • {matchState.home.mentality}
                 </span>
                 {homePenalties.activePlayers < 11 && (
                   <span className="px-1 bg-red-600 text-white font-bold">
-                    {homePenalties.activePlayers} PEMAIN
+                    {homePenalties.activePlayers}P
                   </span>
                 )}
               </div>
             </div>
-            <ClubBadge club={homeClub} size="lg" />
+            <div className="shrink-0">
+              <ClubBadge club={homeClub} size="md" />
+            </div>
           </div>
 
-          {/* Score */}
-          <div className="col-span-2 text-center">
-            <div className="text-3xl sm:text-5xl font-mono font-black tracking-tighter tabular-nums">
+          {/* Score (never wraps to 2 lines!) */}
+          <div className="text-center px-1 sm:px-3 shrink-0">
+            <div className="text-2xl sm:text-5xl font-mono font-black tracking-tight tabular-nums whitespace-nowrap">
               {matchState.home.goals}–{matchState.away.goals}
             </div>
             {matchState.penalties && (
-              <div className="text-[11px] font-mono text-amber-400 mt-1">
+              <div className="text-[10px] sm:text-[11px] font-mono text-amber-400 mt-0.5 whitespace-nowrap">
                 PEN {matchState.penalties.home}–{matchState.penalties.away}
               </div>
             )}
           </div>
 
           {/* Away */}
-          <div className="col-span-5 flex items-center gap-3 min-w-0">
-            <ClubBadge club={awayClub} size="lg" />
-            <div className="min-w-0">
-              <div className="font-bold text-sm sm:text-lg leading-tight truncate">
+          <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 min-w-0">
+            <div className="shrink-0">
+              <ClubBadge club={awayClub} size="md" />
+            </div>
+            <div className="text-center sm:text-left min-w-0 w-full sm:w-auto">
+              <div className="font-bold text-xs sm:text-lg leading-tight truncate">
                 {awayClub.name}
               </div>
-              <div className="text-[10px] font-mono text-zinc-400 flex items-center gap-1.5">
+              <div className="text-[10px] font-mono text-zinc-400 flex items-center justify-center sm:justify-start gap-1 mt-0.5 whitespace-nowrap">
                 <span>
                   {matchState.away.formation} • {matchState.away.mentality}
                 </span>
                 {awayPenalties.activePlayers < 11 && (
                   <span className="px-1 bg-red-600 text-white font-bold">
-                    {awayPenalties.activePlayers} PEMAIN
+                    {awayPenalties.activePlayers}P
                   </span>
                 )}
               </div>
@@ -473,14 +477,14 @@ export function MatchdayView() {
           </div>
         )}
 
-        {/* Control Bar */}
-        <div className="px-4 py-3 border-t border-zinc-800 bg-zinc-900/70 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {!matchState.finished ? (
-              <>
+        {/* Control Bar (Clean 2-row game controls on mobile, single row on desktop) */}
+        <div className="px-3 sm:px-4 py-3 border-t border-zinc-800 bg-zinc-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          {!matchState.finished ? (
+            <>
+              <div className="flex items-stretch gap-2">
                 <button
                   onClick={handleToggleRun}
-                  className={`px-4 py-2 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer ${
+                  className={`flex-1 sm:flex-none px-4 py-2 rounded-lg sm:rounded-none text-xs font-black uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer ${
                     running
                       ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
                       : 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -496,7 +500,7 @@ export function MatchdayView() {
                     : t.matchday.resume}
                 </button>
 
-                <div className="flex border border-zinc-700">
+                <div className="flex border border-zinc-700 rounded-lg sm:rounded-none overflow-hidden shrink-0">
                   {([1, 2, 4] as const).map((sp) => (
                     <button
                       key={sp}
@@ -511,41 +515,41 @@ export function MatchdayView() {
                     </button>
                   ))}
                 </div>
+              </div>
 
+              <div className="grid grid-cols-2 sm:flex items-center gap-2">
                 <button
                   onClick={() => {
                     setRunning(false);
                     setShowTactics((v) => !v);
                   }}
-                  className={`px-3 py-2 text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3 py-2 rounded-lg sm:rounded-none text-xs font-semibold border flex items-center justify-center gap-1.5 cursor-pointer ${
                     showTactics
                       ? 'bg-white text-zinc-950 border-white'
                       : 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  {t.matchday.liveTactics} ({userTeam.subsUsed}/5)
+                  <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Taktik &amp; Subs ({userTeam.subsUsed}/5)</span>
                 </button>
-              </>
-            ) : (
-              <button
-                onClick={handleFinishMatchday}
-                disabled={saving}
-                className="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {t.matchday.finishMatchday}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            )}
-          </div>
 
-          {!matchState.finished && (
+                <button
+                  onClick={handleInstantResult}
+                  className="px-3 py-2 rounded-lg sm:rounded-none border border-zinc-700 hover:bg-zinc-800 text-zinc-300 text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>{t.matchday.instant}</span>
+                </button>
+              </div>
+            </>
+          ) : (
             <button
-              onClick={handleInstantResult}
-              className="px-3 py-2 border border-zinc-700 hover:bg-zinc-800 text-zinc-300 text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer"
+              onClick={handleFinishMatchday}
+              disabled={saving}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg sm:rounded-none bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
-              {t.matchday.instant}
+              {t.matchday.finishMatchday}
+              <ArrowRight className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -977,11 +981,13 @@ export function MatchdayView() {
                         </td>
                         <td className="py-1.5 pl-1.5 pr-3 text-right font-mono font-black tabular-nums">
                           <span
-                            className={`px-1.5 py-0.5 ${
+                            className={`px-1.5 py-0.5 rounded sm:rounded-none ${
                               r.rating >= 7.5
                                 ? 'bg-emerald-600 text-white'
                                 : r.rating >= 6.5
-                                ? 'bg-zinc-200 dark:bg-zinc-700'
+                                ? 'bg-zinc-200 dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100'
+                                : r.rating >= 6.0
+                                ? 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300'
                                 : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'
                             }`}
                           >

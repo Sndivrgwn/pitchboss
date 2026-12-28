@@ -4,6 +4,7 @@ import type {
   AfcChampionRecord,
   AfcTournament,
 } from '@/lib/competition/afcContinentalEngine';
+import type { ClubRankingRow } from '@/lib/competition/clubRankingEngine';
 import type { SeasonResolution } from '@/lib/competition/competitionEngine';
 import type {
   AutoPickMode,
@@ -79,6 +80,7 @@ export interface SaveSlotRecord {
   afcTournaments?: AfcTournament[];
   afcChampionsHistory?: AfcChampionRecord[];
   afcCoefficients?: AfcCoefficientHistory;
+  clubRankings?: ClubRankingRow[];
   consecutiveDeficitSeasons?: number;
   gameOverReason?: string | null;
 }

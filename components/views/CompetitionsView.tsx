@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { AfcContinentalPanel } from '@/components/AfcContinentalPanel';
 import { ClubBadge } from '@/components/ClubBadge';
 import { ClubProfileModal } from '@/components/ClubProfileModal';
+import { ClubRankingPanel } from '@/components/ClubRankingPanel';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   buildDynamicSlotsByLeague,
@@ -53,6 +54,7 @@ export function CompetitionsView() {
   );
   const [showCup, setShowCup] = useState(false);
   const [showAfc, setShowAfc] = useState(false);
+  const [showRankings, setShowRankings] = useState(false);
   const [subView, setSubView] = useState<'standings' | 'fixtures' | 'stats' | 'info'>('standings');
   const [fixtureMd, setFixtureMd] = useState<number>(currentMatchday);
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
@@ -237,14 +239,15 @@ export function CompetitionsView() {
       <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           {/* Primary Scope: Domestic League / Domestic Cup / AFC Continental */}
-          <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
+          <div className="inline-flex flex-wrap border border-zinc-200 dark:border-zinc-700">
             <button
               onClick={() => {
                 setShowAfc(false);
                 setShowCup(false);
+                setShowRankings(false);
               }}
               className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
-                !showAfc && !showCup
+                !showAfc && !showCup && !showRankings
                   ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
                   : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
@@ -255,6 +258,7 @@ export function CompetitionsView() {
               onClick={() => {
                 setShowAfc(false);
                 setShowCup(true);
+                setShowRankings(false);
               }}
               className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
                 showCup
@@ -268,6 +272,7 @@ export function CompetitionsView() {
               onClick={() => {
                 setShowAfc(true);
                 setShowCup(false);
+                setShowRankings(false);
               }}
               className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
                 showAfc
@@ -277,10 +282,24 @@ export function CompetitionsView() {
             >
               AFC (ACLE / ACL2 / ACGL)
             </button>
+            <button
+              onClick={() => {
+                setShowAfc(false);
+                setShowCup(false);
+                setShowRankings(true);
+              }}
+              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+                showRankings
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+              }`}
+            >
+              Peringkat Klub
+            </button>
           </div>
 
           {/* Country Dropdown + Tier Switcher (only in Domestic League mode) */}
-          {!showAfc && !showCup && (
+          {!showAfc && !showCup && !showRankings && (
             <>
               <div className="flex items-center gap-1.5 pl-2 border-l border-zinc-200 dark:border-zinc-800">
                 <CountryFlag
@@ -344,7 +363,7 @@ export function CompetitionsView() {
         </div>
 
         {/* SubView Switcher */}
-        {!showAfc && !showCup && (
+        {!showAfc && !showCup && !showRankings && (
         <div className="flex gap-1">
           <button
             onClick={() => setSubView('standings')}
@@ -390,7 +409,9 @@ export function CompetitionsView() {
         )}
       </div>
 
-      {showAfc ? (
+      {showRankings ? (
+        <ClubRankingPanel onInspectClub={(cid) => setInspectClubId(cid)} />
+      ) : showAfc ? (
         <AfcContinentalPanel onInspectClub={(cid) => setInspectClubId(cid)} />
       ) : showCup ? (
         /* Piala Indonesia Knockout Bracket */

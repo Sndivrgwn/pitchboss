@@ -20,6 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { ClubAnalyticsCharts } from '@/components/ClubAnalyticsCharts';
+import { computeAfcCoefficientRankings } from '@/lib/competition/afcCoefficientEngine';
+import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
   computeNextStadiumCapacity,
   estimateMatchAttendance,
@@ -28,6 +30,7 @@ import {
   getSponsorSlotLabel,
   getWeeklyBroadcastIncome,
   getWeeklyFacilityUpkeep,
+  getWeeklyMerchandiseIncome,
   MAX_FACILITY_LEVEL,
   MAX_STADIUM_CAPACITY,
   type FacilityKey,
@@ -82,6 +85,10 @@ export function ClubManagementView() {
     financeLedger,
     seasonHistory,
     managerProfile,
+    afcTournaments,
+    afcCoefficients,
+    clubRankings,
+    hiredScouts,
     consecutiveDeficitSeasons,
     setTrainingFocus,
     upgradeFacility,
@@ -140,12 +147,31 @@ export function ClubManagementView() {
     (sc): sc is SponsorContract => Boolean(sc)
   );
   const seasonNumber = seasonHistory.length + 1;
+  const userClubRanking = clubRankings.find((r) => r.clubId === userClub.id);
+  const clubRankMult = userClubRanking?.sponsorMultiplier ?? 1.0;
+
   const weeklySponsorTotal = activeSponsorsList.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
-  const weeklyBroadcast = getWeeklyBroadcastIncome(userClub, seasonNumber);
+  const afcRankings = useMemo(
+    () => computeAfcCoefficientRankings(afcCoefficients, afcTournaments, clubs),
+    [afcCoefficients, afcTournaments, clubs]
+  );
+  const userCountry = getCountryByLeagueId(userClub.leagueId);
+  const afcRow = afcRankings.find((r) => r.countryCode === userCountry.code);
+  const afcRank = afcRow?.overallRank ?? 8;
+  const sameLeagueClubs = clubs.filter((c) => c.leagueId === userClub.leagueId);
+  const avgLeagueRep =
+    sameLeagueClubs.length > 0
+      ? sameLeagueClubs.reduce((s, c) => s + c.reputation, 0) / sameLeagueClubs.length
+      : userClub.reputation;
+
+  const weeklyBroadcast = getWeeklyBroadcastIncome(userClub, seasonNumber, afcRank, avgLeagueRep);
+  const weeklyMerchandise = getWeeklyMerchandiseIncome(userClub, squad, trophyCount);
+  const weeklyScoutWages = hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
   const attendance = estimateMatchAttendance(userClub, ticketPriceEur, recentForm, trophyCount);
   const avgWeeklyTicketEst = Math.round(attendance.ticketRevenueEur * 0.5);
-  const estWeeklyIncome = weeklySponsorTotal + weeklyBroadcast + avgWeeklyTicketEst;
-  const estWeeklyExpense = weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep;
+  const estWeeklyIncome =
+    weeklySponsorTotal + weeklyBroadcast + weeklyMerchandise + avgWeeklyTicketEst;
+  const estWeeklyExpense = weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep + weeklyScoutWages;
   const estWeeklyNet = estWeeklyIncome - estWeeklyExpense;
   const SPONSOR_SLOTS: SponsorSlotType[] = ['MAIN_JERSEY', 'APPAREL', 'OFFICIAL_PARTNER'];
 
@@ -247,7 +273,7 @@ export function ClubManagementView() {
             +{formatMoney(estWeeklyIncome, currency)}
           </div>
           <div className="text-[10px] font-mono text-zinc-400">
-            Sponsor + TV + Avg Tiket
+            Sponsor + TV (#{afcRank} AFC) + Merch + Tiket
           </div>
         </div>
 
@@ -346,9 +372,15 @@ export function ClubManagementView() {
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
-                  <span>Hak Siar TV Liga</span>
+                  <span>Hak Siar TV Liga (Rank #{afcRank} AFC)</span>
                   <span className="font-mono font-bold">
                     +{formatMoney(weeklyBroadcast, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Merchandise &amp; Penjualan Jersey</span>
+                  <span className="font-mono font-bold">
+                    +{formatMoney(weeklyMerchandise, currency)}
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
@@ -383,6 +415,14 @@ export function ClubManagementView() {
                     -{formatMoney(weeklyFacilityUpkeep, currency)}
                   </span>
                 </div>
+                {weeklyScoutWages > 0 && (
+                  <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                    <span>Gaji Pencari Bakat ({hiredScouts.length} scout)</span>
+                    <span className="font-mono font-bold">
+                      -{formatMoney(weeklyScoutWages, currency)}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-1 font-bold text-red-600 dark:text-red-400">
                   <span>Total Estimasi Pengeluaran</span>
                   <span className="font-mono">-{formatMoney(estWeeklyExpense, currency)}</span>
@@ -596,7 +636,11 @@ export function ClubManagementView() {
                     </div>
                     <h3 className="text-base font-bold">{getSponsorSlotLabel(browsingSlot)}</h3>
                     <p className="text-xs text-zinc-500">
-                      Pilih 1 tawaran. Setelah ditandatangani, kontrak terkunci selama durasi musim yang dipilih.
+                      Pilih 1 tawaran. Nilai sponsor dipengaruhi peringkat klubmu
+                      {userClubRanking
+                        ? ` (Rank #${userClubRanking.overallRank} • Tier ${userClubRanking.tier} • ${userClubRanking.sponsorMultiplier.toFixed(2)}×)`
+                        : ''}
+                      .
                     </p>
                   </div>
                   <button
@@ -613,7 +657,8 @@ export function ClubManagementView() {
                     browsingSlot,
                     trophyCount,
                     season,
-                    seasonNumber
+                    seasonNumber,
+                    clubRankMult
                   ).map(
                     (offer) => (
                       <div
