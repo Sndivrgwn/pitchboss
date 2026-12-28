@@ -1,0 +1,214 @@
+import { z } from 'zod';
+
+export const POSITIONS = [
+  'GK',
+  'LB', 'RB', 'CB',
+  'CDM', 'CM', 'CAM', 'LM', 'RM',
+  'LW', 'RW', 'CF', 'ST',
+] as const;
+
+export const PositionSchema = z.enum(POSITIONS);
+export type Position = z.infer<typeof PositionSchema>;
+
+export const CURRENCY_CODES = ['EUR', 'GBP', 'USD', 'IDR'] as const;
+export const CurrencyCodeSchema = z.enum(CURRENCY_CODES);
+export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
+
+export const LANGUAGE_CODES = ['id', 'en'] as const;
+export const LanguageCodeSchema = z.enum(LANGUAGE_CODES);
+export type LanguageCode = z.infer<typeof LanguageCodeSchema>;
+
+export const MENTALITIES = ['DEF', 'BAL', 'ATT'] as const;
+export const MentalitySchema = z.enum(MENTALITIES);
+export type Mentality = z.infer<typeof MentalitySchema>;
+
+export const FORMATION_IDS = [
+  '4-3-3',
+  '4-4-2',
+  '3-5-2',
+  '4-2-3-1',
+  '5-3-2',
+  '4-1-4-1',
+] as const;
+export const FormationIdSchema = z.enum(FORMATION_IDS);
+export type FormationId = z.infer<typeof FormationIdSchema>;
+
+export const LeagueGroupSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  clubIds: z.array(z.string()),
+});
+export type LeagueGroup = z.infer<typeof LeagueGroupSchema>;
+
+export const LeagueSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  country: z.string(),
+  tier: z.number().int().min(1),
+  format: z.enum(['ROUND_ROBIN', 'REGIONAL_GROUPS_PLAYOFF']),
+  groups: z.array(LeagueGroupSchema).optional(),
+  promotionSpots: z.number().int().min(0),
+  relegationSpots: z.number().int().min(0),
+});
+export type League = z.infer<typeof LeagueSchema>;
+
+export const ClubFacilitiesSchema = z.object({
+  stadium: z.number().int().min(1).max(5),
+  training: z.number().int().min(1).max(5),
+  academy: z.number().int().min(1).max(5),
+});
+export type ClubFacilities = z.infer<typeof ClubFacilitiesSchema>;
+
+export const ClubTacticsSchema = z.object({
+  formation: FormationIdSchema,
+  mentality: MentalitySchema,
+  lineup: z.record(z.string(), z.string()),
+  bench: z.array(z.string()),
+});
+export type ClubTactics = z.infer<typeof ClubTacticsSchema>;
+
+export const ClubSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  shortCode: z.string().min(2).max(5),
+  leagueId: z.string(),
+  groupId: z.string().optional(),
+  city: z.string().optional(),
+  stadiumName: z.string().optional(),
+  stadiumCapacity: z.number().int().positive().optional(),
+  logoUrl: z.string().optional(),
+  primaryColor: z.string(),
+  secondaryColor: z.string(),
+  reputation: z.number().int().min(1).max(100),
+  budget: z.number(),
+  wageBudget: z.number().nonnegative(),
+  facilities: ClubFacilitiesSchema,
+  tactics: ClubTacticsSchema,
+});
+export type Club = z.infer<typeof ClubSchema>;
+
+export const PlayerStatsSchema = z.object({
+  atk: z.number().int().min(1).max(99),
+  mid: z.number().int().min(1).max(99),
+  def: z.number().int().min(1).max(99),
+  gk: z.number().int().min(1).max(99),
+});
+export type PlayerStats = z.infer<typeof PlayerStatsSchema>;
+
+export const PlayerSeasonStatsSchema = z.object({
+  appearances: z.number().int().min(0),
+  goals: z.number().int().min(0),
+  assists: z.number().int().min(0),
+  cleanSheets: z.number().int().min(0),
+  avgRating: z.number().min(0).max(10),
+});
+export type PlayerSeasonStats = z.infer<typeof PlayerSeasonStatsSchema>;
+
+export const PlayerSchema = z.object({
+  id: z.string(),
+  clubId: z.string().nullable(),
+  name: z.string(),
+  age: z.number().int().min(15).max(50),
+  nationality: z.string(),
+  position: PositionSchema,
+  secondaryPositions: z.array(PositionSchema),
+  adaptability: z.number().int().min(1).max(100),
+  stats: PlayerStatsSchema,
+  overall: z.number().int().min(1).max(99),
+  potential: z.number().int().min(1).max(99),
+  stamina: z.number().min(0).max(100),
+  morale: z.number().min(0).max(100),
+  form: z.number().min(0).max(100),
+  marketValue: z.number().nonnegative(),
+  wage: z.number().nonnegative(),
+  contractYears: z.number().int().min(0),
+  injuryWeeks: z.number().int().min(0),
+  yellowCards: z.number().int().min(0),
+  redCards: z.number().int().min(0),
+  suspendedMatches: z.number().int().min(0),
+  seasonStats: PlayerSeasonStatsSchema,
+});
+export type Player = z.infer<typeof PlayerSchema>;
+
+export const DatabaseSchema = z.object({
+  version: z.string(),
+  season: z.string(),
+  generatedAt: z.string(),
+  leagues: z.array(LeagueSchema),
+  clubs: z.array(ClubSchema),
+  players: z.array(PlayerSchema),
+});
+export type PitchBossDatabase = z.infer<typeof DatabaseSchema>;
+
+// ---------------------------------------------------------------------------
+// Match & Competition Types
+// ---------------------------------------------------------------------------
+
+export type MatchEventType =
+  | 'KICKOFF'
+  | 'GOAL'
+  | 'CHANCE'
+  | 'SAVE'
+  | 'YELLOW_CARD'
+  | 'RED_CARD'
+  | 'INJURY'
+  | 'SUBSTITUTION'
+  | 'TACTIC_CHANGE'
+  | 'HALFTIME'
+  | 'FULLTIME';
+
+export interface MatchEvent {
+  minute: number;
+  type: MatchEventType;
+  team: 'HOME' | 'AWAY' | 'NEUTRAL';
+  playerId?: string;
+  playerName?: string;
+  assistPlayerId?: string;
+  assistPlayerName?: string;
+  subOutPlayerId?: string;
+  subOutPlayerName?: string;
+  isPenalty?: boolean;
+  isKeyHighlight: boolean;
+  /** Normalized 0-100 pitch coordinates for 2D mini-pitch highlight */
+  pitchOrigin?: { x: number; y: number };
+  pitchTarget?: { x: number; y: number };
+  commentary: string;
+}
+
+export interface MatchStats {
+  possession: [number, number]; // [home%, away%]
+  shots: [number, number];
+  shotsOnTarget: [number, number];
+  xg: [number, number];
+  fouls: [number, number];
+  yellowCards: [number, number];
+  redCards: [number, number];
+}
+
+export interface Fixture {
+  id: string;
+  leagueId: string;
+  stage: 'REGULAR' | 'GROUP' | 'PROMOTION_PLAYOFF' | 'RELEGATION_PLAYOFF' | 'FINAL';
+  groupId?: string;
+  matchday: number;
+  homeClubId: string;
+  awayClubId: string;
+  played: boolean;
+  homeGoals?: number;
+  awayGoals?: number;
+  /** For knockout/playoff ties decided by penalties */
+  penalties?: { home: number; away: number };
+}
+
+export interface StandingRow {
+  clubId: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  goalDifference: number;
+  points: number;
+  form: ('W' | 'D' | 'L')[];
+}

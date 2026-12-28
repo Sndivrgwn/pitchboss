@@ -1,0 +1,59 @@
+/// <reference lib="webworker" />
+
+import { simulateMatchInstant, type PlayerMatchDelta } from '@/lib/engine/matchEngine';
+import type { Club, Fixture, Player } from '@/lib/types/game';
+
+export interface WorkerSimRequest {
+  fixtures: Fixture[];
+  clubsById: Record<string, Club>;
+  squadsByClubId: Record<string, Player[]>;
+}
+
+export interface WorkerFixtureOutcome {
+  fixtureId: string;
+  homeGoals: number;
+  awayGoals: number;
+  penalties?: { home: number; away: number };
+  playerDeltas: Record<string, PlayerMatchDelta>;
+}
+
+export interface WorkerSimResponse {
+  outcomes: WorkerFixtureOutcome[];
+}
+
+self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
+  const { fixtures, clubsById, squadsByClubId } = e.data;
+  const outcomes: WorkerFixtureOutcome[] = [];
+
+  for (const f of fixtures) {
+    const homeClub = clubsById[f.homeClubId];
+    const awayClub = clubsById[f.awayClubId];
+    if (!homeClub || !awayClub) continue;
+    const isPlayoff =
+      f.stage === 'FINAL' ||
+      f.stage === 'PROMOTION_PLAYOFF' ||
+      f.stage === 'RELEGATION_PLAYOFF';
+
+    const res = simulateMatchInstant(
+      homeClub,
+      awayClub,
+      squadsByClubId[homeClub.id] ?? [],
+      squadsByClubId[awayClub.id] ?? [],
+      {
+        neutralVenue: isPlayoff,
+        allowPenalties: isPlayoff,
+      }
+    );
+
+    outcomes.push({
+      fixtureId: f.id,
+      homeGoals: res.homeGoals,
+      awayGoals: res.awayGoals,
+      penalties: res.penalties,
+      playerDeltas: res.playerDeltas,
+    });
+  }
+
+  const resp: WorkerSimResponse = { outcomes };
+  self.postMessage(resp);
+};

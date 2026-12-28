@@ -1,0 +1,967 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpCircle,
+  Building2,
+  Dumbbell,
+  GraduationCap,
+  History,
+  Landmark,
+  Lock,
+  Search,
+  Ticket,
+  Trash2,
+  Trophy,
+  UserPlus,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { ClubAnalyticsCharts } from '@/components/ClubAnalyticsCharts';
+import {
+  estimateMatchAttendance,
+  generateSponsorOffersForSlot,
+  getFacilityUpgradeCost,
+  getSponsorSlotLabel,
+  getWeeklyBroadcastIncome,
+  getWeeklyFacilityUpkeep,
+  type FacilityKey,
+  type SponsorContract,
+  type SponsorSlotType,
+  type TrainingFocus,
+} from '@/lib/engine/managementEngine';
+import { useGameStore } from '@/lib/store/useGameStore';
+import { formatMoney } from '@/lib/utils/currency';
+
+const TRAINING_OPTIONS: { id: TrainingFocus; title: string; desc: string }[] = [
+  {
+    id: 'BALANCED',
+    title: 'Seimbang',
+    desc: 'Perkembangan merata untuk seluruh pemain muda & menjaga kebugaran tim.',
+  },
+  {
+    id: 'PHYSICAL',
+    title: 'Fisik & Stamina',
+    desc: 'Pemulihan stamina mingguan ekstra (+4%) & ketahanan di menit akhir.',
+  },
+  {
+    id: 'ATTACK',
+    title: 'Serangan',
+    desc: 'Mempercepat peningkatan atribut ATK penyerang & gelandang serang.',
+  },
+  {
+    id: 'DEFENSE',
+    title: 'Pertahanan',
+    desc: 'Mempercepat peningkatan atribut DEF & GK bek, gelandang bertahan, serta kiper.',
+  },
+  {
+    id: 'TACTICS',
+    title: 'Taktik & Adaptasi',
+    desc: 'Meningkatkan atribut MID serta adaptability pemain untuk posisi sekunder.',
+  },
+];
+
+export function ClubManagementView() {
+  const {
+    currency,
+    season,
+    userClubId,
+    clubs,
+    players,
+    fixtures,
+    trainingFocus,
+    youthProspects,
+    ticketPriceEur,
+    sponsorContracts,
+    bankLoans,
+    financeLedger,
+    seasonHistory,
+    managerProfile,
+    consecutiveDeficitSeasons,
+    setTrainingFocus,
+    upgradeFacility,
+    promoteYouthProspect,
+    releaseYouthProspect,
+    setTicketPriceEur,
+    signSponsorContract,
+    takeBankLoan,
+    repayLoanEarly,
+  } = useGameStore();
+
+  const [tab, setTab] = useState<'finance' | 'operations' | 'history'>('finance');
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [browsingSlot, setBrowsingSlot] = useState<SponsorSlotType | null>(null);
+
+  const userClub = clubs.find((c) => c.id === userClubId);
+  const squad = useMemo(
+    () => players.filter((p) => p.clubId === userClubId),
+    [players, userClubId]
+  );
+
+  const recentForm = useMemo(() => {
+    if (!userClubId) return [] as ('W' | 'D' | 'L')[];
+    return fixtures
+      .filter((f) => f.played && (f.homeClubId === userClubId || f.awayClubId === userClubId))
+      .slice(-5)
+      .map((f) => {
+        const isH = f.homeClubId === userClubId;
+        const gf = isH ? f.homeGoals ?? 0 : f.awayGoals ?? 0;
+        const ga = isH ? f.awayGoals ?? 0 : f.homeGoals ?? 0;
+        return gf > ga ? 'W' : gf < ga ? 'L' : 'D';
+      });
+  }, [fixtures, userClubId]);
+
+  const trophyCount = useMemo(
+    () => seasonHistory.reduce((s, h) => s + h.trophies.length, 0),
+    [seasonHistory]
+  );
+
+  const ledgerTotals = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    for (const e of financeLedger) {
+      if (e.amountEur >= 0) income += e.amountEur;
+      else expense += Math.abs(e.amountEur);
+    }
+    return { income, expense, net: income - expense };
+  }, [financeLedger]);
+
+  if (!userClub) return null;
+
+  const weeklyWages = squad.reduce((s, p) => s + p.wage, 0);
+  const weeklyLoanPay = bankLoans.reduce((s, l) => s + l.weeklyInstallmentEur, 0);
+  const weeklyFacilityUpkeep = getWeeklyFacilityUpkeep(userClub);
+  const activeSponsorsList = Object.values(sponsorContracts).filter(
+    (sc): sc is SponsorContract => Boolean(sc)
+  );
+  const seasonNumber = seasonHistory.length + 1;
+  const weeklySponsorTotal = activeSponsorsList.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
+  const weeklyBroadcast = getWeeklyBroadcastIncome(userClub, seasonNumber);
+  const attendance = estimateMatchAttendance(userClub, ticketPriceEur, recentForm, trophyCount);
+  const avgWeeklyTicketEst = Math.round(attendance.ticketRevenueEur * 0.5);
+  const estWeeklyIncome = weeklySponsorTotal + weeklyBroadcast + avgWeeklyTicketEst;
+  const estWeeklyExpense = weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep;
+  const estWeeklyNet = estWeeklyIncome - estWeeklyExpense;
+  const SPONSOR_SLOTS: SponsorSlotType[] = ['MAIN_JERSEY', 'APPAREL', 'OFFICIAL_PARTNER'];
+
+  const flash = (msg: string) => {
+    setFeedbackMsg(msg);
+    setTimeout(() => setFeedbackMsg(null), 3000);
+  };
+
+  const handleUpgrade = (key: FacilityKey) => {
+    flash(upgradeFacility(key).message);
+  };
+
+  const facilityCards: {
+    key: FacilityKey;
+    title: string;
+    icon: typeof Building2;
+    level: number;
+    benefit: string;
+  }[] = [
+    {
+      key: 'stadium',
+      title: 'Stadion',
+      icon: Building2,
+      level: userClub.facilities.stadium,
+      benefit: `Kapasitas ${(userClub.stadiumCapacity ?? 15000).toLocaleString('id-ID')} • Est. ${attendance.expectedFans.toLocaleString('id-ID')} penonton/laga kandang.`,
+    },
+    {
+      key: 'training',
+      title: 'Training Ground',
+      icon: Dumbbell,
+      level: userClub.facilities.training,
+      benefit: `Pemulihan stamina +${16 + userClub.facilities.training * 3}%/pekan & peluang naik OVR lebih tinggi.`,
+    },
+    {
+      key: 'academy',
+      title: 'Youth Academy',
+      icon: GraduationCap,
+      level: userClub.facilities.academy,
+      benefit: `Meningkatkan OVR & potensi pemain muda (regen) yang lulus setiap musim baru.`,
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Bankruptcy Risk Warning */}
+      {(userClub.budget < 0 || consecutiveDeficitSeasons > 0) && (
+        <div className="bg-red-50 dark:bg-red-950/50 border-l-4 border-l-red-600 p-4 flex items-start gap-3 text-xs">
+          <AlertTriangle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
+          <div>
+            <div className="font-bold text-red-800 dark:text-red-200 uppercase font-mono">
+              Peringatan Keuangan Klub ({consecutiveDeficitSeasons}/2 Musim Defisit)
+            </div>
+            <p className="text-red-900 dark:text-red-100 mt-0.5">
+              {consecutiveDeficitSeasons >= 1
+                ? 'Klub sudah mengalami defisit 1 musim! Jika akhir musim ini kas tetap minus, klub akan dinyatakan pailit (Game Over). Ajukan pinjaman bank, naikkan harga tiket, atau jual pemain.'
+                : 'Kas klub sedang minus! Segera seimbangkan anggaran sebelum akhir musim agar tidak masuk hitungan musim defisit.'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Top Financial Summary Strip */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+            <Wallet className="w-3 h-3" /> Kas Klub Aktif
+          </div>
+          <div
+            className={`mt-1 text-xl font-mono font-black tabular-nums ${
+              userClub.budget < 0 ? 'text-red-600' : ''
+            }`}
+          >
+            {formatMoney(userClub.budget, currency)}
+          </div>
+          <div className="text-[10px] font-mono text-zinc-400">
+            Defisit berturut: {consecutiveDeficitSeasons}/2 musim
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500">Est. Pendapatan / Mgg</div>
+          <div className="mt-1 text-xl font-mono font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+            +{formatMoney(estWeeklyIncome, currency)}
+          </div>
+          <div className="text-[10px] font-mono text-zinc-400">
+            Sponsor + TV + Avg Tiket
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500">Est. Pengeluaran / Mgg</div>
+          <div className="mt-1 text-xl font-mono font-black tabular-nums text-red-600 dark:text-red-400">
+            -{formatMoney(estWeeklyExpense, currency)}
+          </div>
+          <div className="text-[10px] font-mono text-zinc-400">
+            Neto:{' '}
+            <strong className={estWeeklyNet >= 0 ? 'text-emerald-600' : 'text-red-600'}>
+              {estWeeklyNet >= 0 ? '+' : ''}
+              {formatMoney(estWeeklyNet, currency)}/mgg
+            </strong>
+          </div>
+        </div>
+
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
+          <div className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+            <Users className="w-3 h-3" /> Est. Penonton Kandang
+          </div>
+          <div className="mt-1 text-xl font-mono font-black tabular-nums">
+            {attendance.expectedFans.toLocaleString('id-ID')}
+          </div>
+          <div className="text-[10px] font-mono text-zinc-400">
+            {attendance.occupancyPct}% terisi • +{formatMoney(attendance.ticketRevenueEur, currency)}
+          </div>
+        </div>
+      </section>
+
+      {/* Sub Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'finance', label: 'Keuangan, Sponsor & Bank', icon: Landmark },
+            { id: 'operations', label: 'Latihan, Fasilitas & Akademi', icon: Dumbbell },
+            { id: 'history', label: `Sejarah & Trofi (${seasonHistory.length})`, icon: History },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id as 'finance' | 'operations' | 'history')}
+                className={`px-3.5 py-2 text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                  tab === item.id
+                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                    : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        {feedbackMsg && (
+          <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            {feedbackMsg}
+          </span>
+        )}
+      </div>
+
+      {/* TAB 1: FINANCE, TICKETS, SPONSORS, BANK LOANS & LEDGER */}
+      {tab === 'finance' && (
+        <div className="space-y-5">
+          {/* Editorial Recharts Analytics */}
+          <ClubAnalyticsCharts />
+
+          {/* Weekly Cashflow Projection Breakdown */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+              <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Proyeksi Arus Kas Mingguan
+              </h3>
+              <span
+                className={`text-xs font-mono font-black px-2 py-0.5 ${
+                  estWeeklyNet >= 0
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                    : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                }`}
+              >
+                Proyeksi Neto: {estWeeklyNet >= 0 ? '+' : ''}
+                {formatMoney(estWeeklyNet, currency)} / mgg
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono uppercase font-bold text-emerald-600">
+                  Estimasi Pemasukan / Minggu
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Sponsor Aktif ({activeSponsorsList.length}/3 slot)</span>
+                  <span className="font-mono font-bold">
+                    +{formatMoney(weeklySponsorTotal, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Hak Siar TV Liga</span>
+                  <span className="font-mono font-bold">
+                    +{formatMoney(weeklyBroadcast, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Rata-rata Tiket Kandang (50% pekan)</span>
+                  <span className="font-mono font-bold">
+                    +{formatMoney(avgWeeklyTicketEst, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-1 font-bold text-emerald-600 dark:text-emerald-400">
+                  <span>Total Estimasi Pemasukan</span>
+                  <span className="font-mono">+{formatMoney(estWeeklyIncome, currency)}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono uppercase font-bold text-red-600">
+                  Estimasi Pengeluaran / Minggu
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Gaji Skuad ({squad.length} pemain)</span>
+                  <span className="font-mono font-bold">-{formatMoney(weeklyWages, currency)}</span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Cicilan Pinjaman Bank ({bankLoans.length} aktif)</span>
+                  <span className="font-mono font-bold">
+                    -{formatMoney(weeklyLoanPay, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Operasional &amp; Perawatan Fasilitas</span>
+                  <span className="font-mono font-bold">
+                    -{formatMoney(weeklyFacilityUpkeep, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between pt-1 font-bold text-red-600 dark:text-red-400">
+                  <span>Total Estimasi Pengeluaran</span>
+                  <span className="font-mono">-{formatMoney(estWeeklyExpense, currency)}</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Ticket Pricing & Dynamic Attendance + Bank Loans */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Ticket Pricing */}
+            <section className="lg:col-span-6 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
+                  <Ticket className="w-4 h-4 text-emerald-600" /> Harga Tiket &amp; Estimasi Penonton
+                </div>
+                <span className="font-mono font-black text-sm">
+                  {formatMoney(ticketPriceEur, currency, false)} / tiket
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={0.8}
+                max={6.5}
+                step={0.2}
+                value={ticketPriceEur}
+                onChange={(e) => setTicketPriceEur(Number(e.target.value))}
+                className="w-full accent-emerald-600"
+              />
+
+              <div className="grid grid-cols-3 gap-2 text-center text-xs border-y border-zinc-200 dark:border-zinc-800 py-3">
+                <div>
+                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Est. Penonton</div>
+                  <div className="font-mono font-black text-sm mt-0.5">
+                    {attendance.expectedFans.toLocaleString('id-ID')}
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-400">
+                    dari {attendance.capacity.toLocaleString('id-ID')} ({attendance.occupancyPct}%)
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Pendapatan Tiket</div>
+                  <div className="font-mono font-black text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    +{formatMoney(attendance.ticketRevenueEur, currency)}
+                  </div>
+                  <div className="text-[10px] font-mono text-zinc-400">per laga kandang</div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Faktor Animo</div>
+                  <div className="font-mono text-[10px] mt-1 space-y-0.5 text-zinc-500">
+                    <div>Form: x{attendance.formFactor}</div>
+                    <div>Sejarah: x{attendance.historyFactor}</div>
+                  </div>
+                </div>
+              </div>
+              <p className="text-[11px] text-zinc-500">
+                Harga tiket lebih murah menarik lebih banyak suporter; performa menang dan koleksi trofi klub meningkatkan okupansi stadion.
+              </p>
+            </section>
+
+            {/* Bank Loans */}
+            <section className="lg:col-span-6 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
+                  <Landmark className="w-4 h-4 text-amber-500" /> Pinjaman Bank (Bunga 10%)
+                </div>
+                <span className="text-[11px] font-mono text-zinc-500">
+                  Aktif: {bankLoans.length} / 2
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { amt: 150_000, wks: 15, label: 'Kecil' },
+                  { amt: 350_000, wks: 20, label: 'Menengah' },
+                  { amt: 700_000, wks: 28, label: 'Besar' },
+                ].map((opt) => (
+                  <button
+                    key={opt.amt}
+                    onClick={() => flash(takeBankLoan(opt.amt, opt.wks).message)}
+                    disabled={bankLoans.length >= 2}
+                    className="p-2.5 border border-zinc-200 dark:border-zinc-700 hover:border-zinc-950 dark:hover:border-emerald-400 text-left disabled:opacity-35 cursor-pointer"
+                  >
+                    <div className="text-[10px] font-mono uppercase text-zinc-500">{opt.label}</div>
+                    <div className="font-mono font-black text-xs mt-0.5">
+                      +{formatMoney(opt.amt, currency)}
+                    </div>
+                    <div className="text-[10px] font-mono text-zinc-400 mt-0.5">
+                      {opt.wks} pekan
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              {bankLoans.length > 0 ? (
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border-t border-zinc-200 dark:border-zinc-800 pt-2 text-xs">
+                  {bankLoans.map((l) => (
+                    <div key={l.id} className="py-2 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-mono font-bold">
+                          Sisa: {formatMoney(l.remainingEur, currency)}
+                        </div>
+                        <div className="text-[10px] font-mono text-zinc-500">
+                          Cicilan {formatMoney(l.weeklyInstallmentEur, currency)}/mgg • {l.weeksLeft}{' '}
+                          pekan lagi
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => flash(repayLoanEarly(l.id).message)}
+                        disabled={userClub.budget < l.remainingEur}
+                        className="px-2.5 py-1 bg-zinc-950 dark:bg-emerald-600 disabled:opacity-35 text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Lunasi
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-zinc-400">Tidak ada pinjaman bank aktif.</p>
+              )}
+            </section>
+          </div>
+
+          {/* Compact 3-Column Locked Sponsor Contracts Grid */}
+          <section className="space-y-3">
+            <div>
+              <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Kontrak Sponsor Klub (3 Slot — Terkunci Selama Durasi Kontrak)
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {SPONSOR_SLOTS.map((slot) => {
+                const signed = sponsorContracts[slot];
+                return (
+                  <div
+                    key={slot}
+                    className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
+                        <span className="text-[11px] font-mono font-bold uppercase">
+                          {getSponsorSlotLabel(slot)}
+                        </span>
+                        {signed ? (
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-zinc-950 text-white dark:bg-emerald-600 inline-flex items-center gap-1 shrink-0">
+                            <Lock className="w-2.5 h-2.5" />
+                            {signed.remainingSeasons} Thn
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 shrink-0">
+                            KOSONG
+                          </span>
+                        )}
+                      </div>
+
+                      {signed ? (
+                        <div className="space-y-1.5 text-xs">
+                          <div className="font-bold text-sm">{signed.brandName}</div>
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span className="text-zinc-500">Mingguan:</span>
+                            <strong className="text-emerald-600 dark:text-emerald-400">
+                              +{formatMoney(signed.weeklyIncomeEur, currency)}
+                            </strong>
+                          </div>
+                          <div className="flex justify-between font-mono text-[11px]">
+                            <span className="text-zinc-500">Bonus Target:</span>
+                            <strong>+{formatMoney(signed.seasonBonusEur, currency)}</strong>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-500 pt-1 border-t border-zinc-100 dark:border-zinc-800">
+                            Target: <strong className="text-zinc-800 dark:text-zinc-200">{signed.targetLabel}</strong>
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-zinc-500 py-2 leading-relaxed">
+                          Slot sponsor ini belum terisi. Cari tawaran untuk mendapatkan pemasukan mingguan &amp; bonus target musim.
+                        </p>
+                      )}
+                    </div>
+
+                    {!signed && (
+                      <button
+                        onClick={() => setBrowsingSlot(slot)}
+                        className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        Cari Tawaran
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Sponsor Offers Modal */}
+          {browsingSlot && !sponsorContracts[browsingSlot] && (
+            <div
+              className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[1px] flex items-center justify-center p-4"
+              onClick={() => setBrowsingSlot(null)}
+            >
+              <div
+                className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-3xl p-5 space-y-4 shadow-2xl"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+                  <div>
+                    <div className="text-[10px] font-mono uppercase text-zinc-500">
+                      Tawaran Kontrak Sponsor
+                    </div>
+                    <h3 className="text-base font-bold">{getSponsorSlotLabel(browsingSlot)}</h3>
+                    <p className="text-xs text-zinc-500">
+                      Pilih 1 tawaran. Setelah ditandatangani, kontrak terkunci selama durasi musim yang dipilih.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setBrowsingSlot(null)}
+                    className="p-1.5 border border-zinc-200 dark:border-zinc-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {generateSponsorOffersForSlot(
+                    userClub,
+                    browsingSlot,
+                    trophyCount,
+                    season,
+                    seasonNumber
+                  ).map(
+                    (offer) => (
+                      <div
+                        key={offer.id}
+                        className="border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-sm">{offer.brandName}</span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 font-bold">
+                              {offer.durationSeasons} Musim
+                            </span>
+                          </div>
+                          <div className="text-xs font-mono space-y-1">
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">Mingguan:</span>
+                              <strong className="text-emerald-600 dark:text-emerald-400">
+                                +{formatMoney(offer.weeklyIncomeEur, currency)}
+                              </strong>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-zinc-500">Bonus Target:</span>
+                              <strong>+{formatMoney(offer.seasonBonusEur, currency)}</strong>
+                            </div>
+                          </div>
+                          <div className="text-[11px] font-mono text-zinc-500 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                            Target:{' '}
+                            <strong className="text-zinc-900 dark:text-zinc-100">
+                              {offer.targetLabel}
+                            </strong>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => {
+                            flash(signSponsorContract(offer).message);
+                            setBrowsingSlot(null);
+                          }}
+                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Tanda Tangani ({offer.durationSeasons} Thn)
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Finance Ledger History */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Rincian Buku Kas ({financeLedger.length} transaksi)
+              </span>
+              <div className="flex gap-4 text-xs font-mono">
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                  Masuk: +{formatMoney(ledgerTotals.income, currency)}
+                </span>
+                <span className="text-red-600 dark:text-red-400 font-bold">
+                  Keluar: -{formatMoney(ledgerTotals.expense, currency)}
+                </span>
+              </div>
+            </div>
+
+            {financeLedger.length === 0 ? (
+              <div className="p-6 text-center text-xs text-zinc-400">
+                Belum ada transaksi tercatat. Mainkan pertandingan pertama untuk melihat arus kas.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70 max-h-[340px] overflow-y-auto">
+                {financeLedger.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-mono text-[10px] text-zinc-400 w-14 shrink-0">
+                        Pekan {entry.matchday}
+                      </span>
+                      <span className="truncate">{entry.label}</span>
+                    </div>
+                    <span
+                      className={`font-mono font-bold tabular-nums shrink-0 ${
+                        entry.amountEur >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-red-600 dark:text-red-400'
+                      }`}
+                    >
+                      {entry.amountEur >= 0 ? '+' : ''}
+                      {formatMoney(entry.amountEur, currency)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: TRAINING, FACILITIES & YOUTH ACADEMY */}
+      {tab === 'operations' && (
+        <div className="space-y-6">
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div>
+              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+                Fokus Latihan Mingguan (Training Ground Lv.{userClub.facilities.training})
+              </h2>
+              <p className="text-xs text-zinc-500 mt-0.5">
+                Diterapkan otomatis setiap selesai pekan pertandingan.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+              {TRAINING_OPTIONS.map((opt) => {
+                const active = trainingFocus === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    onClick={() => setTrainingFocus(opt.id)}
+                    className={`text-left p-3 border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-500'
+                        : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <div className="text-xs font-bold">{opt.title}</div>
+                    <p
+                      className={`text-[11px] mt-1 leading-snug ${
+                        active ? 'text-zinc-200' : 'text-zinc-500'
+                      }`}
+                    >
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {facilityCards.map((fc) => {
+              const Icon = fc.icon;
+              const cost = getFacilityUpgradeCost(fc.key, fc.level);
+              const canAfford = cost !== null && userClub.budget >= cost;
+              return (
+                <div
+                  key={fc.key}
+                  className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2 font-bold text-sm">
+                        <Icon className="w-4 h-4 text-emerald-600" />
+                        {fc.title}
+                      </div>
+                      <span className="font-mono font-black text-xs px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                        Lv.{fc.level} / 5
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[1, 2, 3, 4, 5].map((lv) => (
+                        <div
+                          key={lv}
+                          className={`h-1.5 ${
+                            lv <= fc.level ? 'bg-emerald-600' : 'bg-zinc-200 dark:bg-zinc-800'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <p className="text-xs text-zinc-500 leading-relaxed">{fc.benefit}</p>
+                  </div>
+
+                  {cost !== null ? (
+                    <button
+                      onClick={() => handleUpgrade(fc.key)}
+                      disabled={!canAfford}
+                      className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-35 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowUpCircle className="w-3.5 h-3.5" />
+                      Upgrade ke Lv.{fc.level + 1} ({formatMoney(cost, currency)})
+                    </button>
+                  ) : (
+                    <div className="text-center py-2 text-xs font-mono font-bold text-emerald-600 border border-emerald-200 dark:border-emerald-900">
+                      LEVEL MAKSIMAL
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+                Akademi Pemain Muda ({youthProspects.length} Prospek)
+              </h2>
+            </div>
+            {youthProspects.length === 0 ? (
+              <div className="p-6 text-center text-xs text-zinc-400">
+                Angkatan akademi baru akan hadir pada awal musim berikutnya.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                {youthProspects.map((y) => (
+                  <div
+                    key={y.id}
+                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold flex items-center gap-2">
+                        <span>{y.name}</span>
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                          {y.position}
+                        </span>
+                        <span className="font-mono text-zinc-400">{y.age} th</span>
+                      </div>
+                      <div className="text-[11px] font-mono text-zinc-500">
+                        OVR <strong>{y.overall}</strong> • Potensi{' '}
+                        <strong className="text-emerald-600 dark:text-emerald-400">
+                          {y.potential}
+                        </strong>{' '}
+                        • Adaptability {y.adaptability}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => promoteYouthProspect(y.id)}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" /> Promosikan
+                      </button>
+                      <button
+                        onClick={() => releaseYouthProspect(y.id)}
+                        className="p-1.5 border border-zinc-200 dark:border-zinc-700 text-zinc-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {/* TAB 3: MANAGER PROFILE, SEASON HISTORY & TROPHY CABINET */}
+      {tab === 'history' && (
+        <div className="space-y-5">
+          {/* Manager RPG Profile Card */}
+          <section className="bg-zinc-950 text-white border border-zinc-800 p-5 grid grid-cols-2 sm:grid-cols-5 gap-4 text-xs">
+            <div className="col-span-2 sm:col-span-2">
+              <div className="text-[10px] font-mono uppercase text-emerald-400 font-bold">
+                Profil Manajer • Level {managerProfile.level}
+              </div>
+              <div className="text-lg font-black mt-0.5">{managerProfile.name}</div>
+              <div className="text-[11px] font-mono text-zinc-400 mt-0.5">
+                XP {managerProfile.xp} • Reputasi {managerProfile.reputation}/100
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-400">Laga Dilatih</div>
+              <div className="text-lg font-mono font-black mt-0.5">
+                {managerProfile.matchesManaged}
+              </div>
+              <div className="text-[10px] font-mono text-zinc-400">
+                {managerProfile.wins}M · {managerProfile.draws}S · {managerProfile.losses}K
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-400">Win Rate</div>
+              <div className="text-lg font-mono font-black text-emerald-400 mt-0.5">
+                {managerProfile.matchesManaged > 0
+                  ? `${Math.round((managerProfile.wins / managerProfile.matchesManaged) * 100)}%`
+                  : '0%'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-400">Trofi Pribadi</div>
+              <div className="text-lg font-mono font-black text-amber-400 mt-0.5">
+                {managerProfile.trophies.length} Trofi
+              </div>
+              <div className="text-[10px] text-zinc-400 truncate">
+                {managerProfile.clubsManaged.join(', ')}
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+            <span className="text-xs font-mono font-bold uppercase text-zinc-500">
+              Riwayat Musim Klub
+            </span>
+            <span className="text-xs font-mono font-bold flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+              <Trophy className="w-4 h-4" /> Total Trofi: {trophyCount}
+            </span>
+          </div>
+
+          {seasonHistory.length === 0 ? (
+            <div className="p-8 text-center text-xs text-zinc-400">
+              Belum ada musim yang selesai. Selesaikan musim berjalan untuk mencatat sejarah peringkat dan trofi klub!
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                    <th className="py-2.5 pl-4 pr-1 text-left">Musim</th>
+                    <th className="py-2.5 px-1.5 text-left">Kompetisi</th>
+                    <th className="py-2.5 px-1.5 text-right">Posisi</th>
+                    <th className="py-2.5 px-1.5 text-right">M-S-K</th>
+                    <th className="py-2.5 px-1.5 text-right">Poin</th>
+                    <th className="py-2.5 px-1.5 text-left">Status &amp; Trofi</th>
+                    <th className="py-2.5 pl-1.5 pr-4 text-right">Kas Akhir</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {seasonHistory.map((h) => (
+                    <tr
+                      key={h.season}
+                      className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
+                    >
+                      <td className="py-2.5 pl-4 pr-1 font-mono font-bold">{h.season}</td>
+                      <td className="py-2.5 px-1.5">{h.leagueName}</td>
+                      <td className="py-2.5 px-1.5 text-right font-mono font-black">
+                        #{h.position}
+                      </td>
+                      <td className="py-2.5 px-1.5 text-right font-mono">
+                        {h.won}-{h.drawn}-{h.lost}
+                      </td>
+                      <td className="py-2.5 px-1.5 text-right font-mono font-bold">{h.points}</td>
+                      <td className="py-2.5 px-1.5">
+                        <span
+                          className={`text-[10px] font-mono font-bold px-1.5 py-0.5 mr-1.5 ${
+                            h.outcome === 'JUARA'
+                              ? 'bg-amber-400 text-zinc-950'
+                              : h.outcome === 'PROMOSI'
+                              ? 'bg-emerald-600 text-white'
+                              : h.outcome === 'DEGRADASI'
+                              ? 'bg-red-600 text-white'
+                              : 'bg-zinc-200 dark:bg-zinc-700'
+                          }`}
+                        >
+                          {h.outcome}
+                        </span>
+                        {h.trophies.length > 0 && (
+                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            {h.trophies.join(', ')}
+                          </span>
+                        )}
+                      </td>
+                      <td
+                        className={`py-2.5 pl-1.5 pr-4 text-right font-mono font-bold ${
+                          h.endingBudgetEur < 0 ? 'text-red-600' : ''
+                        }`}
+                      >
+                        {formatMoney(h.endingBudgetEur, currency)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        </div>
+      )}
+    </div>
+  );
+}

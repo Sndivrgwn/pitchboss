@@ -1,0 +1,97 @@
+import Dexie, { type EntityTable } from 'dexie';
+import type { AfcCoefficientHistory } from '@/lib/competition/afcCoefficientEngine';
+import type {
+  AfcChampionRecord,
+  AfcTournament,
+} from '@/lib/competition/afcContinentalEngine';
+import type { SeasonResolution } from '@/lib/competition/competitionEngine';
+import type {
+  BankLoan,
+  CupMatch,
+  FinanceLedgerEntry,
+  JobOffer,
+  LeagueChampionRecord,
+  ManagerProfile,
+  PlayerClubHistoryEntry,
+  SeasonHistoryEntry,
+  SponsorContract,
+  SponsorSlotType,
+  SponsorTierId,
+  TrainingFocus,
+  TransferNewsItem,
+  YouthProspect,
+} from '@/lib/engine/managementEngine';
+import type { Club, Fixture, League, Player } from '@/lib/types/game';
+
+export interface WeeklySnapshot {
+  season: string;
+  matchday: number;
+  rank: number;
+  budgetEur: number;
+}
+
+export interface SaveSlotRecord {
+  id: string;
+  name: string;
+  clubId: string;
+  clubName: string;
+  leagueName: string;
+  season: string;
+  matchday: number;
+  updatedAt: string;
+  leagues: League[];
+  clubs: Club[];
+  players: Player[];
+  fixtures: Fixture[];
+  lastSeasonResolution: SeasonResolution | null;
+  trainingFocus?: TrainingFocus;
+  youthProspects?: YouthProspect[];
+  transferNews?: TransferNewsItem[];
+  ticketPriceEur?: number;
+  sponsorTier?: SponsorTierId;
+  sponsorContracts?: Partial<Record<SponsorSlotType, SponsorContract>>;
+  bankLoans?: BankLoan[];
+  financeLedger?: FinanceLedgerEntry[];
+  seasonHistory?: SeasonHistoryEntry[];
+  leagueChampionsHistory?: LeagueChampionRecord[];
+  playerHistory?: Record<string, PlayerClubHistoryEntry[]>;
+  registeredForeignIds?: string[];
+  weeklySnapshots?: WeeklySnapshot[];
+  managerProfile?: ManagerProfile;
+  jobOffers?: JobOffer[];
+  cupMatches?: CupMatch[];
+  afcTournaments?: AfcTournament[];
+  afcChampionsHistory?: AfcChampionRecord[];
+  afcCoefficients?: AfcCoefficientHistory;
+  consecutiveDeficitSeasons?: number;
+  gameOverReason?: string | null;
+}
+
+class PitchBossDexie extends Dexie {
+  saves!: EntityTable<SaveSlotRecord, 'id'>;
+
+  constructor() {
+    super('PitchBossDB');
+    this.version(1).stores({
+      saves: 'id, updatedAt, clubId',
+    });
+  }
+}
+
+export const db = new PitchBossDexie();
+
+export async function listSaveSlots(): Promise<SaveSlotRecord[]> {
+  return db.saves.orderBy('updatedAt').reverse().toArray();
+}
+
+export async function saveCareerToDexie(record: SaveSlotRecord): Promise<void> {
+  await db.saves.put(record);
+}
+
+export async function loadCareerFromDexie(id: string): Promise<SaveSlotRecord | undefined> {
+  return db.saves.get(id);
+}
+
+export async function deleteCareerFromDexie(id: string): Promise<void> {
+  await db.saves.delete(id);
+}

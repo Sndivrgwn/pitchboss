@@ -1,69 +1,97 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+import { useEffect } from 'react';
+import { AppShell } from '@/components/AppShell';
+import { ClubPicker } from '@/components/ClubPicker';
+import { CalendarView } from '@/components/views/CalendarView';
+import { ClubManagementView } from '@/components/views/ClubManagementView';
+import { CompetitionsView } from '@/components/views/CompetitionsView';
+import { DashboardView } from '@/components/views/DashboardView';
+import { MatchdayView } from '@/components/views/MatchdayView';
+import { SettingsView } from '@/components/views/SettingsView';
+import { SquadTacticsView } from '@/components/views/SquadTacticsView';
+import { TransferView } from '@/components/views/TransferView';
+import { getT } from '@/lib/i18n/translations';
+import { useGameStore } from '@/lib/store/useGameStore';
+
+export default function HomePage() {
+  const {
+    initApp,
+    baseDb,
+    loadingBaseDb,
+    baseDbError,
+    userClubId,
+    activeTab,
+    language,
+    gameOverReason,
+    exitToClubPicker,
+  } = useGameStore();
+  const t = getT(language);
+
+  useEffect(() => {
+    initApp();
+  }, [initApp]);
+
+  if (loadingBaseDb || (!baseDb && !baseDbError)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="text-center space-y-2">
+          <div className="w-10 h-10 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black">
+            PB
+          </div>
+          <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+            {t.common.loading}
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </div>
+    );
+  }
+
+  if (baseDbError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="max-w-md border border-red-300 bg-red-50 dark:bg-red-950/40 p-5 text-xs space-y-2">
+          <div className="font-bold text-red-700 dark:text-red-300">Gagal Memuat Database</div>
+          <p className="font-mono">{baseDbError}</p>
         </div>
-      </main>
-    </div>
+      </div>
+    );
+  }
+
+  if (!userClubId) {
+    return <ClubPicker />;
+  }
+
+  if (gameOverReason) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-zinc-950 text-white">
+        <div className="max-w-md w-full border border-red-600 bg-[#13161B] p-7 text-center space-y-4">
+          <div className="text-xs font-mono uppercase tracking-widest text-red-500 font-black">
+            GAME OVER • PAILIT
+          </div>
+          <h1 className="text-2xl font-black tracking-tight">Klub Dinyatakan Bangkrut</h1>
+          <p className="text-xs text-zinc-300 leading-relaxed">{gameOverReason}</p>
+          <button
+            onClick={exitToClubPicker}
+            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
+          >
+            Kembali ke Menu &amp; Mulai Karier Baru
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <AppShell>
+      {activeTab === 'dashboard' && <DashboardView />}
+      {activeTab === 'squad' && <SquadTacticsView />}
+      {activeTab === 'calendar' && <CalendarView />}
+      {activeTab === 'transfers' && <TransferView />}
+      {activeTab === 'club' && <ClubManagementView />}
+      {activeTab === 'competitions' && <CompetitionsView />}
+      {activeTab === 'matchday' && <MatchdayView />}
+      {activeTab === 'settings' && <SettingsView />}
+    </AppShell>
   );
 }

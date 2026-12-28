@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local data caches & python bytecode
+scripts/.cache/
+__pycache__/
+*.pyc

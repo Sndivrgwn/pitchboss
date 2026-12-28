@@ -1,0 +1,250 @@
+'use client';
+
+import { useRef, useState } from 'react';
+import { Check, Download, LogOut, Moon, Play, Save, Sun, Trash2, Upload } from 'lucide-react';
+import { getT } from '@/lib/i18n/translations';
+import { useGameStore } from '@/lib/store/useGameStore';
+import { CURRENCY_CODES, type CurrencyCode, type LanguageCode } from '@/lib/types/game';
+
+export function SettingsView() {
+  const {
+    language,
+    currency,
+    theme,
+    season,
+    currentMatchday,
+    userClubId,
+    clubs,
+    saveId,
+    saveSlots,
+    lastSavedAt,
+    setLanguage,
+    setCurrency,
+    setTheme,
+    persistCurrentCareer,
+    exportActiveSaveJson,
+    importSaveJson,
+    loadCareer,
+    deleteCareer,
+    exitToClubPicker,
+  } = useGameStore();
+  const t = getT(language);
+  const [justSaved, setJustSaved] = useState(false);
+  const [ioMsg, setIoMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSave = async () => {
+    await persistCurrentCareer();
+    setJustSaved(true);
+    setTimeout(() => setJustSaved(false), 1800);
+  };
+
+  const handleExport = () => {
+    const json = exportActiveSaveJson();
+    if (!json) return;
+    const club = clubs.find((c) => c.id === userClubId);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pitchboss-${club?.id ?? 'save'}-${season.replace('/', '-')}-md${currentMatchday}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setIoMsg('File backup JSON berhasil diunduh!');
+    setTimeout(() => setIoMsg(null), 2600);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = await importSaveJson(text);
+    setIoMsg(res.message);
+    setTimeout(() => setIoMsg(null), 3200);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
+        <h2 className="text-lg font-bold tracking-tight">{t.settings.title}</h2>
+        <button
+          onClick={exitToClubPicker}
+          className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          {t.common.backToMenu}
+        </button>
+      </div>
+
+      {/* Preferences Card */}
+      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
+        {/* Language */}
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold">{t.settings.language}</div>
+            <div className="text-xs text-zinc-500">Indonesia (default) / English</div>
+          </div>
+          <div className="flex gap-1.5">
+            {(['id', 'en'] as LanguageCode[]).map((code) => (
+              <button
+                key={code}
+                onClick={() => setLanguage(code)}
+                className={`px-3.5 py-1.5 text-xs font-bold border cursor-pointer ${
+                  language === code
+                    ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                    : 'border-zinc-200 dark:border-zinc-700'
+                }`}
+              >
+                {code === 'id' ? 'Bahasa Indonesia' : 'English'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Currency */}
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold">{t.settings.currency}</div>
+            <div className="text-xs text-zinc-500">EUR (€) • GBP (£) • USD ($) • IDR (Rp)</div>
+          </div>
+          <div className="flex gap-1.5">
+            {CURRENCY_CODES.map((c: CurrencyCode) => (
+              <button
+                key={c}
+                onClick={() => setCurrency(c)}
+                className={`px-3 py-1.5 text-xs font-mono font-bold border cursor-pointer ${
+                  currency === c
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'border-zinc-200 dark:border-zinc-700'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Theme */}
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold">{t.settings.theme}</div>
+            <div className="text-xs text-zinc-500">Editorial Light / Broadcast Dark</div>
+          </div>
+          <div className="flex gap-1.5">
+            <button
+              onClick={() => setTheme('light')}
+              className={`px-3 py-1.5 text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                theme === 'light'
+                  ? 'bg-zinc-950 text-white border-zinc-950'
+                  : 'border-zinc-200 dark:border-zinc-700'
+              }`}
+            >
+              <Sun className="w-3.5 h-3.5" />
+              {t.settings.lightMode}
+            </button>
+            <button
+              onClick={() => setTheme('dark')}
+              className={`px-3 py-1.5 text-xs font-semibold border flex items-center gap-1.5 cursor-pointer ${
+                theme === 'dark'
+                  ? 'bg-white text-zinc-950 border-white'
+                  : 'border-zinc-200 dark:border-zinc-700'
+              }`}
+            >
+              <Moon className="w-3.5 h-3.5" />
+              {t.settings.darkMode}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* IndexedDB Save Manager */}
+      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">{t.settings.savesTitle}</h3>
+            {lastSavedAt && (
+              <p className="text-[11px] font-mono text-zinc-500">
+                Terakhir disimpan: {new Date(lastSavedAt).toLocaleString('id-ID')}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={handleSave}
+              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              {justSaved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+              {justSaved ? t.common.saved : t.settings.manualSave}
+            </button>
+            <button
+              onClick={handleExport}
+              className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export JSON
+            </button>
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import JSON
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+          </div>
+        </div>
+        {ioMsg && (
+          <div className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            {ioMsg}
+          </div>
+        )}
+
+        <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border-t border-zinc-200 dark:border-zinc-800">
+          {saveSlots.map((slot) => (
+            <div key={slot.id} className="py-3 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold flex items-center gap-2">
+                  {slot.clubName}
+                  {slot.id === saveId && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      AKTIF
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] font-mono text-zinc-500">
+                  {slot.season} • {t.common.matchday} {slot.matchday} •{' '}
+                  {new Date(slot.updatedAt).toLocaleString('id-ID')}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {slot.id !== saveId && (
+                  <button
+                    onClick={() => loadCareer(slot.id)}
+                    className="px-2.5 py-1 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Play className="w-3 h-3" />
+                    Muat
+                  </button>
+                )}
+                <button
+                  onClick={() => deleteCareer(slot.id)}
+                  className="p-1.5 text-zinc-400 hover:text-red-600 cursor-pointer"
+                  title={t.common.delete}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

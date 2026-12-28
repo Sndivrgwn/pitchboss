@@ -1,0 +1,383 @@
+{
+  "version": "2.0.0",
+  "season": "2025/2026",
+  "generatedAt": "2026-12-28T08:59:52.352040+00:00",
+  "packs": [
+    {
+      "code": "idn",
+      "country": "Indonesia",
+      "file": "/data/packs/idn.json",
+      "leagues": 2,
+      "clubs": 38,
+      "players": 1032
+    },
+    {
+      "code": "tha",
+      "country": "Thailand",
+      "file": "/data/packs/tha.json",
+      "leagues": 2,
+      "clubs": 30,
+      "players": 718
+    },
+    {
+      "code": "mas",
+      "country": "Malaysia",
+      "file": "/data/packs/mas.json",
+      "leagues": 2,
+      "clubs": 26,
+      "players": 596
+    },
+    {
+      "code": "vie",
+      "country": "Vietnam",
+      "file": "/data/packs/vie.json",
+      "leagues": 2,
+      "clubs": 24,
+      "players": 560
+    },
+    {
+      "code": "sgp",
+      "country": "Singapura",
+      "file": "/data/packs/sgp.json",
+      "leagues": 2,
+      "clubs": 18,
+      "players": 430
+    },
+    {
+      "code": "jpn",
+      "country": "Jepang",
+      "file": "/data/packs/jpn.json",
+      "leagues": 2,
+      "clubs": 40,
+      "players": 895
+    },
+    {
+      "code": "kor",
+      "country": "Korea Selatan",
+      "file": "/data/packs/kor.json",
+      "leagues": 2,
+      "clubs": 24,
+      "players": 570
+    },
+    {
+      "code": "chn",
+      "country": "Tiongkok",
+      "file": "/data/packs/chn.json",
+      "leagues": 2,
+      "clubs": 26,
+      "players": 616
+    },
+    {
+      "code": "hkg",
+      "country": "Hong Kong",
+      "file": "/data/packs/hkg.json",
+      "leagues": 2,
+      "clubs": 18,
+      "players": 422
+    },
+    {
+      "code": "sau",
+      "country": "Arab Saudi",
+      "file": "/data/packs/sau.json",
+      "leagues": 2,
+      "clubs": 32,
+      "players": 770
+    },
+    {
+      "code": "uae",
+      "country": "Uni Emirat Arab",
+      "file": "/data/packs/uae.json",
+      "leagues": 2,
+      "clubs": 24,
+      "players": 573
+    },
+    {
+      "code": "qat",
+      "country": "Qatar",
+      "file": "/data/packs/qat.json",
+      "leagues": 2,
+      "clubs": 20,
+      "players": 482
+    },
+    {
+      "code": "irn",
+      "country": "Iran",
+      "file": "/data/packs/irn.json",
+      "leagues": 2,
+      "clubs": 28,
+      "players": 667
+    },
+    {
+      "code": "ind",
+      "country": "India",
+      "file": "/data/packs/ind.json",
+      "leagues": 2,
+      "clubs": 24,
+      "players": 562
+    },
+    {
+      "code": "aus",
+      "name": "Australia",
+      "file": "/data/packs/aus.json",
+      "leagueCount": 1,
+      "clubCount": 12,
+      "playerCount": 304
+    },
+    {
+      "code": "phi",
+      "name": "Filipina",
+      "file": "/data/packs/phi.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 184
+    },
+    {
+      "code": "cam",
+      "name": "Kamboja",
+      "file": "/data/packs/cam.json",
+      "leagueCount": 1,
+      "clubCount": 10,
+      "playerCount": 228
+    },
+    {
+      "code": "mya",
+      "name": "Myanmar",
+      "file": "/data/packs/mya.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 181
+    },
+    {
+      "code": "lao",
+      "name": "Laos",
+      "file": "/data/packs/lao.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "bru",
+      "name": "Brunei Darussalam",
+      "file": "/data/packs/bru.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "tls",
+      "name": "Timor Leste",
+      "file": "/data/packs/tls.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "tpe",
+      "name": "Taiwan",
+      "file": "/data/packs/tpe.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 178
+    },
+    {
+      "code": "mac",
+      "name": "Makau",
+      "file": "/data/packs/mac.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "prk",
+      "name": "Korea Utara",
+      "file": "/data/packs/prk.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "mng",
+      "name": "Mongolia",
+      "file": "/data/packs/mng.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "gum",
+      "name": "Guam",
+      "file": "/data/packs/gum.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "nmi",
+      "name": "Kep. Mariana Utara",
+      "file": "/data/packs/nmi.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "irq",
+      "name": "Irak",
+      "file": "/data/packs/irq.json",
+      "leagueCount": 1,
+      "clubCount": 12,
+      "playerCount": 273
+    },
+    {
+      "code": "jor",
+      "name": "Yordania",
+      "file": "/data/packs/jor.json",
+      "leagueCount": 1,
+      "clubCount": 10,
+      "playerCount": 227
+    },
+    {
+      "code": "oma",
+      "name": "Oman",
+      "file": "/data/packs/oma.json",
+      "leagueCount": 1,
+      "clubCount": 10,
+      "playerCount": 224
+    },
+    {
+      "code": "bhr",
+      "name": "Bahrain",
+      "file": "/data/packs/bhr.json",
+      "leagueCount": 1,
+      "clubCount": 10,
+      "playerCount": 228
+    },
+    {
+      "code": "kuw",
+      "name": "Kuwait",
+      "file": "/data/packs/kuw.json",
+      "leagueCount": 1,
+      "clubCount": 10,
+      "playerCount": 227
+    },
+    {
+      "code": "syr",
+      "name": "Suriah",
+      "file": "/data/packs/syr.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "lbn",
+      "name": "Lebanon",
+      "file": "/data/packs/lbn.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "yem",
+      "name": "Yaman",
+      "file": "/data/packs/yem.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "ple",
+      "name": "Palestina",
+      "file": "/data/packs/ple.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "uzb",
+      "name": "Uzbekistan",
+      "file": "/data/packs/uzb.json",
+      "leagueCount": 1,
+      "clubCount": 12,
+      "playerCount": 270
+    },
+    {
+      "code": "tjk",
+      "name": "Tajikistan",
+      "file": "/data/packs/tjk.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 177
+    },
+    {
+      "code": "kgz",
+      "name": "Kirgistan",
+      "file": "/data/packs/kgz.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "tkm",
+      "name": "Turkmenistan",
+      "file": "/data/packs/tkm.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "afg",
+      "name": "Afghanistan",
+      "file": "/data/packs/afg.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "ban",
+      "name": "Bangladesh",
+      "file": "/data/packs/ban.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 180
+    },
+    {
+      "code": "mdv",
+      "name": "Maladewa",
+      "file": "/data/packs/mdv.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "nep",
+      "name": "Nepal",
+      "file": "/data/packs/nep.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "sri",
+      "name": "Sri Lanka",
+      "file": "/data/packs/sri.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "bhu",
+      "name": "Bhutan",
+      "file": "/data/packs/bhu.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    },
+    {
+      "code": "pak",
+      "name": "Pakistan",
+      "file": "/data/packs/pak.json",
+      "leagueCount": 1,
+      "clubCount": 8,
+      "playerCount": 176
+    }
+  ]
+}
