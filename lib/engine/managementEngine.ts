@@ -1473,7 +1473,7 @@ export function applyWeeklyTraining(
 
     // Physical focus gives extra stamina boost
     if (focus === 'PHYSICAL') {
-      p.stamina = Math.min(100, p.stamina + 4);
+      p.stamina = Math.min(100, p.stamina + 8);
     }
 
     // Only players below potential (and generally <= 27) grow regularly
@@ -1660,13 +1660,16 @@ export function runAIClubManagement(
   players: Player[],
   userClubId: string,
   season: string,
-  matchday: number
+  matchday: number,
+  recentlySignedPlayers?: Record<string, { season: string; matchday: number }>
 ): TransferNewsItem[] {
   const news: TransferNewsItem[] = [];
   const windowOpen = isTransferWindowOpen(matchday);
 
   const playersByClub = new Map<string, Player[]>();
   const freeAgents: Player[] = [];
+  const clubById = new Map<string, Club>(clubs.map((c) => [c.id, c]));
+
   for (const p of players) {
     if (p.clubId === EXTERNAL_CLUB_ID) continue;
     if (!p.clubId) {
@@ -1678,25 +1681,66 @@ export function runAIClubManagement(
     }
   }
 
-  for (const club of clubs) {
+  // Lock players who already moved this matchday so nobody bounces between clubs in the same week
+  const movedPlayerIds = new Set<string>();
+  const isOnCooldown = (playerId: string): boolean => {
+    if (movedPlayerIds.has(playerId)) return true;
+    const signed = recentlySignedPlayers?.[playerId];
+    if (signed && signed.season === season && matchday - signed.matchday < 12) {
+      return true;
+    }
+    return false;
+  };
+  const markMoved = (playerId: string) => {
+    movedPlayerIds.add(playerId);
+    if (recentlySignedPlayers) {
+      recentlySignedPlayers[playerId] = { season, matchday };
+    }
+  };
+  const removeFromClubSquad = (clubId: string, playerId: string) => {
+    const list = playersByClub.get(clubId);
+    if (!list) return;
+    const idx = list.findIndex((x) => x.id === playerId);
+    if (idx >= 0) list.splice(idx, 1);
+  };
+  const removeFromFreeAgents = (playerId: string) => {
+    const idx = freeAgents.findIndex((x) => x.id === playerId);
+    if (idx >= 0) freeAgents.splice(idx, 1);
+  };
+
+  // Shuffle club processing order each matchday so the same clubs don't always get first pick
+  const shuffledClubs = [...clubs];
+  for (let i = shuffledClubs.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffledClubs[i], shuffledClubs[j]] = [shuffledClubs[j], shuffledClubs[i]];
+  }
+
+  let clubToClubTransfersCount = 0;
+  let freeAgentSigningsCount = 0;
+  const MAX_CLUB_TO_CLUB_PER_MD = 6;
+  const MAX_FA_SIGNINGS_PER_MD = 5;
+
+  for (const club of shuffledClubs) {
     if (club.id === userClubId) continue;
     const squad = playersByClub.get(club.id) ?? [];
     const totalWages = squad.reduce((s, p) => s + p.wage, 0);
 
     // 1) Financial protection: if budget is low or wages exceed 115% of wageBudget, offload a surplus player
-    if (windowOpen && (club.budget < 80_000 || totalWages > club.wageBudget * 1.15) && squad.length > 20) {
-      // Find a non-essential high-wage or aging player
+    if (windowOpen && (club.budget < 80_000 || totalWages > club.wageBudget * 1.15) && squad.length > 21) {
+      // Find a non-essential high-wage or aging player not on transfer cooldown
       const candidate = [...squad]
-        .filter((p) => p.position !== 'GK')
+        .filter((p) => p.position !== 'GK' && !isOnCooldown(p.id))
         .sort((a, b) => b.wage - a.wage)[0];
       if (candidate) {
         const fee = Math.round((candidate.marketValue * 0.85) / 5000) * 5000;
         club.budget += fee;
+        removeFromClubSquad(club.id, candidate.id);
         candidate.clubId = null; // Moves to free market / external league
         candidate.contractYears = 0;
         freeAgents.push(candidate);
+        markMoved(candidate.id);
         news.push({
-          id: `tr-${matchday}-${candidate.id}-sell`,
+          id: `tr-${matchday}-${candidate.id}-${club.id}-sell`,
           season,
           matchday,
           playerName: candidate.name,
@@ -1710,7 +1754,7 @@ export function runAIClubManagement(
     }
 
     // 2) Smart reinvestment during Transfer Window when AI club has healthy budget (from AFC prizes, merit, sales)
-    if (windowOpen && club.budget > 350_000 && squad.length < 28 && Math.random() < 0.22) {
+    if (windowOpen && club.budget > 350_000 && squad.length < 28 && Math.random() < 0.16) {
       const avgTop11 =
         squad.length > 0
           ? [...squad]
@@ -1720,30 +1764,60 @@ export function runAIClubManagement(
           : 60;
 
       // 2a) High-budget AI clubs actively buy upgrades from other AI clubs to stay competitive!
-      if (club.budget > 900_000 && Math.random() < 0.55) {
-        const target = players.find(
-          (p) =>
-            p.clubId !== null &&
-            p.clubId !== club.id &&
-            p.clubId !== userClubId &&
-            p.clubId !== EXTERNAL_CLUB_ID &&
-            p.overall >= Math.round(avgTop11) + 1 &&
-            p.overall <= club.reputation + 10 &&
-            p.marketValue <= club.budget * 0.45 &&
-            p.wage <= club.wageBudget * 0.14
-        );
-        if (target && target.clubId) {
-          const sellerClub = clubs.find((c) => c.id === target.clubId);
-          const sellerSquad = playersByClub.get(target.clubId) ?? [];
-          if (sellerClub && sellerSquad.length > 20) {
+      if (
+        clubToClubTransfersCount < MAX_CLUB_TO_CLUB_PER_MD &&
+        club.budget > 900_000 &&
+        Math.random() < 0.5
+      ) {
+        const buyerCountry = getCountryByLeagueId(club.leagueId).code;
+        const candidates: Player[] = [];
+        for (const p of players) {
+          if (
+            p.clubId === null ||
+            p.clubId === club.id ||
+            p.clubId === userClubId ||
+            p.clubId === EXTERNAL_CLUB_ID ||
+            isOnCooldown(p.id)
+          ) {
+            continue;
+          }
+          if (
+            p.overall < Math.round(avgTop11) + 1 ||
+            p.overall > club.reputation + 10 ||
+            p.marketValue > club.budget * 0.45 ||
+            p.wage > club.wageBudget * 0.14
+          ) {
+            continue;
+          }
+          const sellerClub = clubById.get(p.clubId);
+          const sellerSquad = playersByClub.get(p.clubId);
+          if (!sellerClub || !sellerSquad || sellerSquad.length <= 21) continue;
+          // Prefer domestic / same-country targets (85% domestic, 15% cross-league)
+          const sellerCountry = getCountryByLeagueId(sellerClub.leagueId).code;
+          if (sellerCountry !== buyerCountry && Math.random() > 0.15) continue;
+          candidates.push(p);
+        }
+
+        if (candidates.length > 0) {
+          // Pick randomly among up to 8 good candidates instead of always picking index 0!
+          candidates.sort((a, b) => b.overall - a.overall);
+          const pool = candidates.slice(0, Math.min(8, candidates.length));
+          const target = pool[Math.floor(Math.random() * pool.length)];
+          const sellerClubId = target.clubId;
+          const sellerClub = sellerClubId ? clubById.get(sellerClubId) : undefined;
+          if (sellerClub && sellerClubId) {
             const fee = Math.round((target.marketValue * 1.05) / 5_000) * 5_000;
             club.budget -= fee;
             sellerClub.budget += fee;
+            removeFromClubSquad(sellerClubId, target.id);
             target.clubId = club.id;
             target.contractYears = 3;
             squad.push(target);
+            playersByClub.set(club.id, squad);
+            markMoved(target.id);
+            clubToClubTransfersCount += 1;
             news.push({
-              id: `tr-${matchday}-${target.id}-ai-buy`,
+              id: `tr-${matchday}-${target.id}-${club.id}-ai-buy`,
               season,
               matchday,
               playerName: target.name,
@@ -1755,26 +1829,34 @@ export function runAIClubManagement(
             });
           }
         }
-      } else {
+      } else if (freeAgentSigningsCount < MAX_FA_SIGNINGS_PER_MD) {
         // 2b) Sign a quality Free Agent matching club tier
-        const affordableFA = freeAgents
+        const affordableFAs = freeAgents
           .filter(
             (fa) =>
               fa.clubId === null &&
+              !isOnCooldown(fa.id) &&
               fa.wage <= club.wageBudget * 0.1 &&
               fa.overall >= Math.max(57, Math.round(avgTop11) - 1) &&
               fa.overall <= club.reputation + 12
           )
-          .sort((a, b) => b.overall - a.overall)[0];
+          .sort((a, b) => b.overall - a.overall);
 
-        if (affordableFA) {
+        if (affordableFAs.length > 0) {
+          const topPool = affordableFAs.slice(0, Math.min(5, affordableFAs.length));
+          const affordableFA = topPool[Math.floor(Math.random() * topPool.length)];
           const signFee = getFreeAgentSigningBonusEur(affordableFA);
           if (club.budget > signFee * 1.5) {
+            removeFromFreeAgents(affordableFA.id);
             affordableFA.clubId = club.id;
             affordableFA.contractYears = 2;
             club.budget -= signFee;
+            squad.push(affordableFA);
+            playersByClub.set(club.id, squad);
+            markMoved(affordableFA.id);
+            freeAgentSigningsCount += 1;
             news.push({
-              id: `tr-${matchday}-${affordableFA.id}-fa`,
+              id: `tr-${matchday}-${affordableFA.id}-${club.id}-fa`,
               season,
               matchday,
               playerName: affordableFA.name,

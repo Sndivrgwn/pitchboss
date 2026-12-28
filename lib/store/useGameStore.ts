@@ -382,8 +382,11 @@ function buildBestLineupForClub(
         const ratingBonus = p.seasonStats.avgRating > 0 ? (p.seasonStats.avgRating - 6.0) * 10 : 0;
         return eff * 0.58 + p.form * 0.35 + p.morale * 0.12 + ratingBonus;
       }
-      case 'BALANCED':
-        return eff * 0.72 + p.stamina * 0.24 + p.form * 0.14;
+      case 'BALANCED': {
+        // Rotate tired players automatically so starters rest before hitting extreme fatigue
+        const tiredPenalty = p.stamina < 55 ? -22 : p.stamina < 65 ? -12 : p.stamina < 72 ? -5 : 0;
+        return eff * 0.72 + p.stamina * 0.24 + p.form * 0.14 + tiredPenalty;
+      }
       case 'OVR':
       default:
         return eff;
@@ -462,7 +465,12 @@ function autoRegisterForeignPlayers(players: Player[], clubId: string, leagueId:
     .map((p) => p.id);
 }
 
-function normalizeBalancedWages(clubs: Club[], players: Player[], userClubId?: string | null): void {
+function normalizeBalancedWages(
+  clubs: Club[],
+  players: Player[],
+  userClubId?: string | null,
+  assignAiFormations = false
+): void {
   // Normalize Market Value (no €256M bloat) & OVR-scaled Weekly Wages (OVR 90+ >= Rp10M, 80+ >= Rp4M, 70+ >= Rp800Jt)
   for (const p of players) {
     p.marketValue = computeGlobalMarketValue(
@@ -479,11 +487,18 @@ function normalizeBalancedWages(clubs: Club[], players: Player[], userClubId?: s
     const clubPlayers = players.filter((p) => p.clubId === c.id);
     const totalWages = clubPlayers.reduce((s, p) => s + p.wage, 0);
     c.wageBudget = Math.max(8000, Math.round((totalWages * 1.35) / 500) * 500);
-    // Give AI clubs varied natural formations instead of everyone using 4-3-3
-    if (c.id !== userClubId && c.tactics.formation === '4-3-3') {
+    // Give AI clubs varied natural formations on fresh career start (never touch user club or existing saves)
+    if (assignAiFormations && c.id !== userClubId && c.tactics.formation === '4-3-3') {
       const naturalForm = pickClubNaturalFormation(c);
       if (naturalForm !== '4-3-3') {
-        const { lineup, bench } = buildBestLineupForClub(naturalForm, clubPlayers, c.leagueId);
+        const { lineup, bench } = buildBestLineupForClub(
+          naturalForm,
+          clubPlayers,
+          c.leagueId,
+          undefined,
+          false,
+          'BALANCED'
+        );
         c.tactics = {
           ...c.tactics,
           formation: naturalForm,
@@ -712,7 +727,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const leagues = structuredClone(baseDb.leagues);
     const clubs = structuredClone(baseDb.clubs);
     const players = structuredClone(baseDb.players);
-    normalizeBalancedWages(clubs, players);
+    normalizeBalancedWages(clubs, players, clubId, true);
 
     const fixtures: Fixture[] = [];
     for (const league of leagues) {
@@ -816,11 +831,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const leagues = structuredClone(baseDb.leagues);
     const clubs = structuredClone(baseDb.clubs);
     const players = structuredClone(baseDb.players);
-    normalizeBalancedWages(clubs, players);
-
     // Replace the lowest-reputation Liga 2 East club so league stays exactly 20 clubs (10 West, 10 East)
     const liga2 = leagues.find((l) => l.id === 'idn-liga-2');
     const replacedClub = clubs.find((c) => c.id === 'persipal') ?? clubs[clubs.length - 1];
+    normalizeBalancedWages(clubs, players, replacedClub?.id, true);
     const customId = `custom-${Date.now()}`;
 
     const customClub: Club = {
@@ -952,7 +966,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       age: isInitialSeason && baseAgeById.has(p.id) ? baseAgeById.get(p.id)! : p.age,
     }));
     // Normalize legacy high wages so older saves immediately benefit from balanced economy
-    normalizeBalancedWages(rec.clubs, cleanedPlayers);
+    // Never overwrite saved formations on load!
+    normalizeBalancedWages(rec.clubs, cleanedPlayers, rec.clubId, false);
     const userClubObj = rec.clubs.find((c) => c.id === rec.clubId);
     const existingProspects =
       rec.youthProspects && rec.youthProspects.length > 0
@@ -1233,6 +1248,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
+    void get().persistCurrentCareer();
   },
 
   setUserMentality: (mentality) => {
@@ -1245,6 +1261,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
+    void get().persistCurrentCareer();
   },
 
   assignPlayerToSlot: (slotKey, playerId) => {
@@ -1359,9 +1376,13 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
+    void get().persistCurrentCareer();
   },
 
-  setTrainingFocus: (trainingFocus) => set({ trainingFocus }),
+  setTrainingFocus: (trainingFocus) => {
+    set({ trainingFocus });
+    void get().persistCurrentCareer();
+  },
 
   upgradeFacility: (key) => {
     const { userClubId, clubs } = get();
@@ -2300,12 +2321,26 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       if (hClub.id !== state.userClubId) {
         const tac = computeAdaptiveAITactics(hClub, hSquad, aSquad, true);
-        const { lineup, bench } = buildBestLineupForClub(tac.formation, hSquad, hClub.leagueId);
+        const { lineup, bench } = buildBestLineupForClub(
+          tac.formation,
+          hSquad,
+          hClub.leagueId,
+          undefined,
+          false,
+          'BALANCED'
+        );
         hClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
       }
       if (aClub.id !== state.userClubId) {
         const tac = computeAdaptiveAITactics(aClub, aSquad, hSquad, false);
-        const { lineup, bench } = buildBestLineupForClub(tac.formation, aSquad, aClub.leagueId);
+        const { lineup, bench } = buildBestLineupForClub(
+          tac.formation,
+          aSquad,
+          aClub.leagueId,
+          undefined,
+          false,
+          'BALANCED'
+        );
         aClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
       }
     }
@@ -2581,15 +2616,17 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (delta.injuryWeeksAdded > 0) {
           p.injuryWeeks = Math.max(p.injuryWeeks, delta.injuryWeeksAdded);
         }
-        // Recover some stamina between weeks based on Training Ground level (Lv 1..20)
-        const recovery = 15 + Math.round(trainingLvl * 1.15);
-        p.stamina = Math.min(100, Math.max(25, delta.staminaAfter + recovery));
+        // Balanced weekly recovery: starters last ~4-6 consecutive weeks before needing 1 week rest
+        const ageRecPenalty = p.age >= 34 ? -3 : p.age >= 31 ? -1 : p.age <= 22 ? 2 : 0;
+        const recovery = Math.max(14, 19 + Math.round(trainingLvl * 0.65) + ageRecPenalty);
+        p.stamina = Math.min(100, Math.max(30, delta.staminaAfter + recovery));
         p.form = Math.max(40, Math.min(99, Math.round(p.form * 0.7 + delta.rating * 10 * 0.3)));
       } else {
-        // Did not play: tick down suspension & injury, recover stamina
+        // Did not play: tick down suspension & injury, recover stamina strongly (1 week rest = fresh)
         if (p.suspendedMatches > 0) p.suspendedMatches -= 1;
         if (p.injuryWeeks > 0) p.injuryWeeks -= 1;
-        const recovery = 20 + Math.round(trainingLvl * 1.25);
+        const ageRecPenalty = p.age >= 34 ? -3 : p.age >= 31 ? -1 : p.age <= 22 ? 2 : 0;
+        const recovery = Math.max(28, 34 + Math.round(trainingLvl * 0.85) + ageRecPenalty);
         p.stamina = Math.min(100, p.stamina + recovery);
       }
     }
@@ -2666,9 +2703,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Smart AI Club Management (transfers, financial balancing, facility upgrades, training)
     const aiClubsList = Array.from(clubsById.values());
     const allPlayersList = Array.from(playersById.values());
+    const nextRecentlySigned = { ...state.recentlySignedPlayers };
     const aiNews = state.userClubId
-      ? runAIClubManagement(aiClubsList, allPlayersList, state.userClubId, state.season, md)
+      ? runAIClubManagement(
+          aiClubsList,
+          allPlayersList,
+          state.userClubId,
+          state.season,
+          md,
+          nextRecentlySigned
+        )
       : [];
+    const championNews: ClubNewsItem[] = [];
 
     // Record weekly snapshot (rank & budget) for Recharts analytics
     const nextSnapshots = [...state.weeklySnapshots];
@@ -2727,21 +2773,36 @@ export const useGameStore = create<GameState>((set, get) => ({
           cm.winnerId = cm.homeClubId;
         }
 
-        // Prize money for Piala Indonesia Champion!
+        // Prize money & champion news for Domestic Cup Champion!
         if (cm.roundIndex === 5 && cm.winnerId) {
           const champClub = clubsById.get(cm.winnerId);
+          const runnerClub = clubsById.get(
+            cm.winnerId === cm.homeClubId ? cm.awayClubId : cm.homeClubId
+          );
           if (champClub) {
-            champClub.budget += 200_000;
+            const ct = getCountryByLeagueId(champClub.leagueId);
+            champClub.budget += ct.cupPrizeEur;
+            championNews.push({
+              id: `news-champ-cup-${state.season}-${champClub.id}`,
+              season: state.season,
+              matchday: md,
+              category: 'MATCH',
+              title: `JUARA ${ct.domesticCupName.toUpperCase()}! ${champClub.name} Angkat Trofi`,
+              body: `${champClub.name} resmi menjuarai ${ct.domesticCupName} ${state.season}${runnerClub ? ` usai menaklukkan ${runnerClub.name} di partai puncak` : ''}!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: champClub.id,
+            });
             if (champClub.id === state.userClubId) {
               newLedgerEntries.push({
                 id: `fin-cup-${state.season}`,
                 season: state.season,
                 matchday: md,
                 category: 'PRIZE',
-                label: 'Hadiah Juara Piala Domestik',
-                amountEur: 200_000,
+                label: `Hadiah Juara ${ct.domesticCupName}`,
+                amountEur: ct.cupPrizeEur,
               });
-              nextManager.trophies.push(`Piala Indonesia ${state.season}`);
+              nextManager.trophies.push(`${ct.domesticCupName} ${state.season}`);
               nextManager.xp += 500;
             }
           }
@@ -2861,6 +2922,17 @@ export const useGameStore = create<GameState>((set, get) => ({
               clubId: champClub.id,
               clubName: champClub.name,
             });
+            championNews.push({
+              id: `news-champ-afc-${tourn.id}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'MATCH',
+              title: `RAJA ASIA! ${champClub.name} Juara ${tourn.name} (${tourn.shortName})`,
+              body: `${champClub.name} resmi keluar sebagai juara ${tourn.name} musim ${state.season}${runnerClub ? ` setelah mengalahkan ${runnerClub.name} di final` : ''}!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: champClub.id,
+            });
             if (champClub.id === state.userClubId) {
               newLedgerEntries.push({
                 id: `fin-afc-champ-${tourn.id}-${state.season}`,
@@ -2951,25 +3023,78 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     // Generate Berita & Info + Incoming Transfer Offers for this matchday
     const nextMatchdayNum = allPlayed ? md : md + 1;
-    const generatedNews: ClubNewsItem[] = [];
+    const generatedNews: ClubNewsItem[] = [...championNews];
 
-    // 1) Shocking / notable AI transfer news
-    for (const tr of aiNews.slice(0, 3)) {
-      if (tr.feeEur >= 200_000 || tr.type === 'FREE_AGENT') {
-        generatedNews.push({
-          id: `news-ai-tr-${tr.id}`,
-          season: state.season,
-          matchday: md,
-          category: 'TRANSFER',
-          title:
-            tr.feeEur >= 500_000
-              ? `BURSA MENGEJUTKAN! ${tr.playerName} Pindah ke ${tr.toClubName}`
-              : `Bursa Transfer: ${tr.playerName} Menuju ${tr.toClubName}`,
-          body: `${tr.playerName} (${tr.position}) resmi hengkang dari ${tr.fromClubName} menuju ${tr.toClubName}${tr.feeEur > 0 ? ' dalam kesepakatan transfer bernilai besar.' : ' secara bebas transfer.'}`,
-          isBreaking: tr.feeEur >= 500_000,
-          read: false,
-        });
+    // 0) Local league champion news (ONLY for the domestic league the user plays in!)
+    if (userClubRef) {
+      const userLg = state.leagues.find((l) => l.id === userClubRef.leagueId);
+      if (userLg) {
+        const leagueChampNewsId = `news-champ-league-${userLg.id}-${state.season}`;
+        const alreadyAnnounced = state.newsItems.some((n) => n.id === leagueChampNewsId);
+        const userLeagueFixtures = fixtures.filter((f) => f.leagueId === userLg.id);
+        const userLeagueFinished =
+          userLeagueFixtures.length > 0 &&
+          userLeagueFixtures.every((f) => f.played) &&
+          (userLg.id !== 'idn-liga-2' || Boolean(lastSeasonResolution?.liga2Champion));
+
+        if (!alreadyAnnounced && userLeagueFinished) {
+          let champClubId: string | undefined;
+          let runnerUpClubId: string | undefined;
+          let champPoints: number | undefined;
+          if (userLg.id === 'idn-liga-1' && lastSeasonResolution?.liga1Champion) {
+            champClubId = lastSeasonResolution.liga1Champion;
+          } else if (userLg.id === 'idn-liga-2' && lastSeasonResolution?.liga2Champion) {
+            champClubId = lastSeasonResolution.liga2Champion;
+          } else {
+            const lgClubIds = aiClubsList
+              .filter((c) => c.leagueId === userLg.id)
+              .map((c) => c.id);
+            const lgTable = computeStandings(lgClubIds, userLeagueFixtures);
+            champClubId = lgTable[0]?.clubId;
+            runnerUpClubId = lgTable[1]?.clubId;
+            champPoints = lgTable[0]?.points;
+          }
+          const champClub = champClubId ? clubsById.get(champClubId) : undefined;
+          const runnerClub = runnerUpClubId ? clubsById.get(runnerUpClubId) : undefined;
+          if (champClub) {
+            generatedNews.push({
+              id: leagueChampNewsId,
+              season: state.season,
+              matchday: md,
+              category: 'MATCH',
+              title: `JUARA ${userLg.name.toUpperCase()}! ${champClub.name} Kunci Gelar Musim ${state.season}`,
+              body: `${champClub.name} resmi dinobatkan sebagai juara ${userLg.name} musim ${state.season}${champPoints !== undefined ? ` dengan koleksi ${champPoints} poin` : ''}${runnerClub ? `, mengungguli ${runnerClub.name} di posisi kedua` : ''}!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: champClub.id,
+            });
+          }
+        }
       }
+    }
+
+    // 1) Shocking / notable AI transfer news (deduplicated & max 3 per matchday)
+    const seenTransferIds = new Set<string>();
+    const notableAiTransfers = aiNews
+      .filter((tr) => tr.feeEur >= 200_000 || tr.type === 'FREE_AGENT')
+      .sort((a, b) => b.feeEur - a.feeEur);
+    for (const tr of notableAiTransfers) {
+      if (seenTransferIds.size >= 3) break;
+      if (seenTransferIds.has(tr.id)) continue;
+      seenTransferIds.add(tr.id);
+      generatedNews.push({
+        id: `news-ai-tr-${tr.id}`,
+        season: state.season,
+        matchday: md,
+        category: 'TRANSFER',
+        title:
+          tr.feeEur >= 500_000
+            ? `BURSA MENGEJUTKAN! ${tr.playerName} Pindah ke ${tr.toClubName}`
+            : `Bursa Transfer: ${tr.playerName} Menuju ${tr.toClubName}`,
+        body: `${tr.playerName} (${tr.position}) resmi hengkang dari ${tr.fromClubName} menuju ${tr.toClubName}${tr.feeEur > 0 ? ' dalam kesepakatan transfer bernilai besar.' : ' secara bebas transfer.'}`,
+        isBreaking: tr.feeEur >= 500_000,
+        read: false,
+      });
     }
 
     // 2) User matchday headline (big win or tough loss)
@@ -3109,7 +3234,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const remainingPendingTransfers: PendingTransfer[] = [];
     const executedPendingNews: TransferNewsItem[] = [];
     let nextRegForeignForPending = [...state.registeredForeignIds];
-    const nextRecentlySigned = { ...state.recentlySignedPlayers };
 
     for (const pt of state.pendingTransfers) {
       if (pt.effectiveSeason === state.season && pt.effectiveMatchday <= nextMatchdayNum) {
@@ -3224,6 +3348,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextAfcChampionsHistory = [...state.afcChampionsHistory];
     const nextManager = structuredClone(state.managerProfile);
     const newLedgerEntries: FinanceLedgerEntry[] = [];
+    const afcChampNews: ClubNewsItem[] = [];
 
     for (const tourn of nextAfcTournaments) {
       const dueAfc = tourn.matches.filter((m) => !m.played && m.matchdayTrigger === md);
@@ -3342,6 +3467,17 @@ export const useGameStore = create<GameState>((set, get) => ({
               clubId: champClub.id,
               clubName: champClub.name,
             });
+            afcChampNews.push({
+              id: `news-champ-afc-${tourn.id}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'MATCH',
+              title: `RAJA ASIA! ${champClub.name} Juara ${tourn.name} (${tourn.shortName})`,
+              body: `${champClub.name} resmi keluar sebagai juara ${tourn.name} musim ${state.season}${runnerClub ? ` setelah mengalahkan ${runnerClub.name} di final` : ''}!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: champClub.id,
+            });
             if (champClub.id === state.userClubId) {
               newLedgerEntries.push({
                 id: `fin-afc-champ-${tourn.id}-${state.season}`,
@@ -3401,6 +3537,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcChampionsHistory: nextAfcChampionsHistory,
       managerProfile: nextManager,
       financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
+      newsItems:
+        afcChampNews.length > 0
+          ? [...afcChampNews, ...state.newsItems].slice(0, 80)
+          : state.newsItems,
     });
     await get().persistCurrentCareer();
   },
@@ -3432,6 +3572,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const dueCupMatches = nextCupMatches.filter((m) => !m.played && m.matchdayTrigger === md);
     const nextManager = structuredClone(state.managerProfile);
     const newLedgerEntries: FinanceLedgerEntry[] = [];
+    const cupChampNews: ClubNewsItem[] = [];
 
     for (const cm of dueCupMatches) {
       const hClub = clubsById.get(cm.homeClubId);
@@ -3468,9 +3609,23 @@ export const useGameStore = create<GameState>((set, get) => ({
 
       if (cm.roundIndex === 5 && cm.winnerId) {
         const champClub = clubsById.get(cm.winnerId);
+        const runnerClub = clubsById.get(
+          cm.winnerId === cm.homeClubId ? cm.awayClubId : cm.homeClubId
+        );
         if (champClub) {
           const ct = getCountryByLeagueId(champClub.leagueId);
           champClub.budget += ct.cupPrizeEur;
+          cupChampNews.push({
+            id: `news-champ-cup-${state.season}-${champClub.id}`,
+            season: state.season,
+            matchday: md,
+            category: 'MATCH',
+            title: `JUARA ${ct.domesticCupName.toUpperCase()}! ${champClub.name} Angkat Trofi`,
+            body: `${champClub.name} resmi menjuarai ${ct.domesticCupName} ${state.season}${runnerClub ? ` usai menaklukkan ${runnerClub.name} di partai puncak` : ''}!`,
+            isBreaking: true,
+            read: false,
+            relatedClubId: champClub.id,
+          });
           if (champClub.id === state.userClubId) {
             newLedgerEntries.push({
               id: `fin-cup-${state.season}`,
@@ -3497,6 +3652,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       cupMatches: nextCupMatches,
       managerProfile: nextManager,
       financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
+      newsItems:
+        cupChampNews.length > 0
+          ? [...cupChampNews, ...state.newsItems].slice(0, 80)
+          : state.newsItems,
     });
     await get().persistCurrentCareer();
   },

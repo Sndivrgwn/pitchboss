@@ -475,14 +475,15 @@ export function runAISubstitutions(state: LiveMatchState, side: MatchSide): void
     const isInjured = team.injured.includes(pid);
     const stamina = team.liveStamina[pid] ?? 100;
 
-    if (isInjured || (state.minute >= 58 && stamina < 58)) {
+    if (isInjured || (state.minute >= 58 && stamina < 62)) {
       let bestSubId: string | undefined;
       let bestScore = -1;
       for (const bid of team.bench) {
         const bp = team.playersById[bid];
         if (!bp || bp.position === 'GK') continue;
         const fit = getPositionFit(bp, slot.position).multiplier;
-        const score = bp.overall * fit;
+        const freshBonus = (team.liveStamina[bid] ?? bp.stamina) >= 75 ? 1.05 : 0.92;
+        const score = bp.overall * fit * freshBonus;
         if (score > bestScore) {
           bestScore = score;
           bestSubId = bid;
@@ -498,14 +499,19 @@ export function runAISubstitutions(state: LiveMatchState, side: MatchSide): void
 
 function drainStamina(team: LiveTeamState, isAttackingMentality: boolean): void {
   const formDef = FORMATIONS[team.formation];
-  const drainMult = isAttackingMentality ? 1.18 : team.mentality === 'DEF' ? 0.92 : 1.0;
+  const drainMult = isAttackingMentality ? 1.18 : team.mentality === 'DEF' ? 0.9 : 1.0;
 
   for (const slot of formDef.slots) {
     const pid = team.lineup[slot.slotKey];
     if (!pid || team.sentOff.includes(pid)) continue;
-    const baseDrain = slot.position === 'GK' ? 0.08 : 0.42;
+    const p = team.playersById[pid];
+    const ageMult = !p ? 1.0 : p.age >= 35 ? 1.15 : p.age >= 32 ? 1.08 : p.age <= 23 ? 0.94 : 1.0;
+    const baseDrain = slot.position === 'GK' ? 0.07 : 0.27;
     const current = team.liveStamina[pid] ?? 80;
-    team.liveStamina[pid] = Math.max(15, Number((current - baseDrain * drainMult).toFixed(2)));
+    team.liveStamina[pid] = Math.max(
+      20,
+      Number((current - baseDrain * drainMult * ageMult).toFixed(2))
+    );
   }
 }
 
