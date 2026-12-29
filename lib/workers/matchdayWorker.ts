@@ -4,6 +4,7 @@ import { simulateMatchInstant, type PlayerMatchDelta } from '@/lib/engine/matchE
 import type { Club, Fixture, Player } from '@/lib/types/game';
 
 export interface WorkerSimRequest {
+  requestId?: number;
   fixtures: Fixture[];
   clubsById: Record<string, Club>;
   squadsByClubId: Record<string, Player[]>;
@@ -18,11 +19,12 @@ export interface WorkerFixtureOutcome {
 }
 
 export interface WorkerSimResponse {
+  requestId?: number;
   outcomes: WorkerFixtureOutcome[];
 }
 
 self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
-  const { fixtures, clubsById, squadsByClubId } = e.data;
+  const { requestId, fixtures, clubsById, squadsByClubId } = e.data;
   const outcomes: WorkerFixtureOutcome[] = [];
 
   for (const f of fixtures) {
@@ -54,6 +56,6 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
     });
   }
 
-  const resp: WorkerSimResponse = { outcomes };
+  const resp: WorkerSimResponse = { requestId, outcomes };
   self.postMessage(resp);
 };

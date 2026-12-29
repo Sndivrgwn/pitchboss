@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'PitchBoss — Web Football Manager',
     short_name: 'PitchBoss',
     description:
-      'Game manajemen sepak bola cepat berbasis web dengan data Liga 1 & Liga 2 Indonesia. Dapat dimainkan offline.',
+      'Game manajemen sepak bola cepat berbasis web dengan 47 negara AFC dan kompetisi kontinental. Dapat dimainkan offline.',
     start_url: '/',
     display: 'standalone',
     background_color: '#0B0D10',

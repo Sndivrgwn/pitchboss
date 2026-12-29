@@ -56,7 +56,7 @@ export function computeAdaptiveAITactics(
   const aiOvr = estimateSquadTop11Ovr(aiSquad);
   const oppOvr = estimateSquadTop11Ovr(oppSquad);
   const effectiveDiff = aiOvr - oppOvr + (isHome ? 1.5 : -1.5);
-  const natural = pickClubNaturalFormation(aiClub);
+  const natural = aiClub.tactics?.formation ?? pickClubNaturalFormation(aiClub);
 
   if (effectiveDiff <= -7) {
     // Clearly outmatched: full defensive setup
@@ -75,6 +75,175 @@ export function computeAdaptiveAITactics(
     return { formation: natural, mentality: 'ATT' };
   }
   return { formation: natural, mentality: 'BAL' };
+}
+
+/**
+ * Computes a club's canonical PURE Best Starting XI & Bench for a given formation,
+ * strictly ranked by pure player quality (OVR) and position fit — ignoring temporary
+ * stamina/fatigue dips, short-term form, or temporary injuries/suspensions.
+ * Used for Club Profile displays and stored AI club lineups.
+ */
+export function buildPureBestLineupForClub(
+  formation: FormationId,
+  squad: Player[],
+  leagueId: string,
+  registeredForeignSet?: Set<string>,
+  unlimitedForeign = false
+): { lineup: Record<string, string>; bench: string[] } {
+  const slots = FORMATIONS[formation].slots;
+  const rules = getForeignQuotaRules(leagueId);
+  const eligible = squad.filter((p) => {
+    if (
+      !unlimitedForeign &&
+      registeredForeignSet &&
+      isForeignPlayer(p.nationality, leagueId) &&
+      !registeredForeignSet.has(p.id)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const pool = eligible.length >= 11 ? eligible : squad;
+  const used = new Set<string>();
+  const lineup: Record<string, string> = {};
+  let foreignInXI = 0;
+
+  for (const slot of slots) {
+    let best: Player | undefined;
+    let bestScore = -Infinity;
+    for (const p of pool) {
+      if (used.has(p.id)) continue;
+      if (
+        !unlimitedForeign &&
+        isForeignPlayer(p.nationality, leagueId) &&
+        foreignInXI >= rules.maxOnPitch
+      ) {
+        continue;
+      }
+      const fit = getPositionFit(p, slot.position);
+      const naturalBonus = fit.fit === 'NATURAL' ? 1.5 : fit.fit === 'SECONDARY' ? 0.6 : 0;
+      const score = p.overall * fit.multiplier + naturalBonus;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    if (!best) {
+      best = pool.find((p) => !used.has(p.id));
+    }
+    if (best) {
+      lineup[slot.slotKey] = best.id;
+      used.add(best.id);
+      if (isForeignPlayer(best.nationality, leagueId)) foreignInXI += 1;
+    }
+  }
+
+  let foreignInMatchday = foreignInXI;
+  const bench: string[] = [];
+  for (const p of [...pool].filter((x) => !used.has(x.id)).sort((a, b) => b.overall - a.overall)) {
+    if (bench.length >= 9) break;
+    if (
+      !unlimitedForeign &&
+      isForeignPlayer(p.nationality, leagueId) &&
+      foreignInMatchday >= rules.maxMatchdaySquad
+    ) {
+      continue;
+    }
+    bench.push(p.id);
+    if (isForeignPlayer(p.nationality, leagueId)) foreignInMatchday += 1;
+  }
+
+  return { lineup, bench };
+}
+
+/**
+ * Builds an ephemeral matchday Club copy for an AI team:
+ * - Starts from their Best XI adapted to the opponent's strength (formation & mentality)
+ * - Excludes injured/suspended players
+ * - Only rotates out a Best-XI starter when fatigued (stamina < 68), keeping fresh starters in!
+ * Never mutates the permanent Club object so Club Profile always displays the pure Best XI.
+ */
+export function buildMatchdayClubForAI(
+  aiClub: Club,
+  aiSquad: Player[],
+  oppSquad: Player[],
+  isHome: boolean,
+  unlimitedForeign = false
+): Club {
+  const tac = computeAdaptiveAITactics(aiClub, aiSquad, oppSquad, isHome);
+  const slots = FORMATIONS[tac.formation].slots;
+  const rules = getForeignQuotaRules(aiClub.leagueId);
+  const available = aiSquad.filter((p) => p.injuryWeeks === 0 && p.suspendedMatches === 0);
+  const pool = available.length >= 11 ? available : aiSquad;
+
+  const used = new Set<string>();
+  const lineup: Record<string, string> = {};
+  let foreignInXI = 0;
+
+  for (const slot of slots) {
+    let best: Player | undefined;
+    let bestScore = -Infinity;
+    for (const p of pool) {
+      if (used.has(p.id)) continue;
+      if (
+        !unlimitedForeign &&
+        isForeignPlayer(p.nationality, aiClub.leagueId) &&
+        foreignInXI >= rules.maxOnPitch
+      ) {
+        continue;
+      }
+      const fit = getPositionFit(p, slot.position);
+      const naturalBonus = fit.fit === 'NATURAL' ? 1.5 : fit.fit === 'SECONDARY' ? 0.6 : 0;
+      const pureAbility = p.overall * fit.multiplier + naturalBonus;
+      // Only apply rotation penalty when fatigued (< 68 stamina); fresh Best XI always starts!
+      const fatiguePenalty =
+        p.stamina >= 68
+          ? 0
+          : p.stamina >= 58
+          ? (68 - p.stamina) * 1.15
+          : 11.5 + (58 - p.stamina) * 1.65;
+      const score = pureAbility - fatiguePenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    }
+    if (!best) {
+      best = pool.find((p) => !used.has(p.id));
+    }
+    if (best) {
+      lineup[slot.slotKey] = best.id;
+      used.add(best.id);
+      if (isForeignPlayer(best.nationality, aiClub.leagueId)) foreignInXI += 1;
+    }
+  }
+
+  let foreignInMatchday = foreignInXI;
+  const bench: string[] = [];
+  for (const p of [...pool]
+    .filter((x) => !used.has(x.id))
+    .sort((a, b) => b.overall * (b.stamina >= 65 ? 1 : 0.9) - a.overall * (a.stamina >= 65 ? 1 : 0.9))) {
+    if (bench.length >= 9) break;
+    if (
+      !unlimitedForeign &&
+      isForeignPlayer(p.nationality, aiClub.leagueId) &&
+      foreignInMatchday >= rules.maxMatchdaySquad
+    ) {
+      continue;
+    }
+    bench.push(p.id);
+    if (isForeignPlayer(p.nationality, aiClub.leagueId)) foreignInMatchday += 1;
+  }
+
+  return {
+    ...aiClub,
+    tactics: {
+      formation: tac.formation,
+      mentality: tac.mentality,
+      lineup,
+      bench,
+    },
+  };
 }
 
 export type MatchSide = 'HOME' | 'AWAY';
@@ -97,6 +266,12 @@ export interface LiveTeamState {
 
 export interface LiveMatchState {
   minute: number;
+  /** Stoppage/added minute offset when in injury time (e.g. minute 90, addedMinute 3 => 90+3') */
+  addedMinute?: number;
+  stoppageTime1?: number;
+  stoppageTime2?: number;
+  inExtraTime?: boolean;
+  justHitHalftime?: boolean;
   finished: boolean;
   home: LiveTeamState;
   away: LiveTeamState;
@@ -114,6 +289,50 @@ export interface LiveMatchState {
   _rngState: number;
 }
 
+export function formatMatchMinute(minute: number, addedMinute?: number): string {
+  if (addedMinute && addedMinute > 0) return `${minute}+${addedMinute}'`;
+  return `${minute}'`;
+}
+
+/**
+ * Fast shallow clone for LiveMatchState so the live Matchday interval
+ * avoids expensive structuredClone on immutable player objects every 65ms.
+ */
+export function cloneLiveMatchShallow(state: LiveMatchState): LiveMatchState {
+  return {
+    ...state,
+    home: {
+      ...state.home,
+      lineup: { ...state.home.lineup },
+      bench: [...state.home.bench],
+      liveStamina: { ...state.home.liveStamina },
+      yellowCards: { ...state.home.yellowCards },
+      sentOff: [...state.home.sentOff],
+      injured: [...state.home.injured],
+    },
+    away: {
+      ...state.away,
+      lineup: { ...state.away.lineup },
+      bench: [...state.away.bench],
+      liveStamina: { ...state.away.liveStamina },
+      yellowCards: { ...state.away.yellowCards },
+      sentOff: [...state.away.sentOff],
+      injured: [...state.away.injured],
+    },
+    stats: {
+      possession: [...state.stats.possession] as [number, number],
+      shots: [...state.stats.shots] as [number, number],
+      shotsOnTarget: [...state.stats.shotsOnTarget] as [number, number],
+      xg: [...state.stats.xg] as [number, number],
+      fouls: [...state.stats.fouls] as [number, number],
+      yellowCards: [...state.stats.yellowCards] as [number, number],
+      redCards: [...state.stats.redCards] as [number, number],
+    },
+    momentumHistory: [...state.momentumHistory],
+    events: [...state.events],
+  };
+}
+
 export interface MatchSimulationOptions {
   seed?: number;
   neutralVenue?: boolean;
@@ -121,6 +340,10 @@ export interface MatchSimulationOptions {
   unlimitedForeign?: boolean;
   aiAutoSubsHome?: boolean;
   aiAutoSubsAway?: boolean;
+  /** When set, preserves this club's user-chosen tactics while auto-picking AI opponents */
+  userClubId?: string | null;
+  /** Defaults to true: picks AI's Best XI adapted to opponent with match-only fatigue rotation */
+  autoPickAILineup?: boolean;
 }
 
 export interface PlayerMatchDelta {
@@ -521,21 +744,81 @@ export function stepMatchMinute(
   options: MatchSimulationOptions = {}
 ): MatchEvent[] {
   if (state.finished) return [];
+  state.justHitHalftime = false;
 
-  state.minute += 1;
+  // Handle clock progression with realistic stoppage time after 45' and 90'
+  // plus Extra Time (91'–120') for knockout ties still level after regulation.
   const minuteEvents: MatchEvent[] = [];
+  const inFirstHalfStoppage =
+    state.minute === 45 &&
+    !state.inExtraTime &&
+    (state.stoppageTime1 ?? 0) > 0 &&
+    (state.addedMinute ?? 0) < (state.stoppageTime1 ?? 0);
+  const inSecondHalfStoppage =
+    state.minute === 90 &&
+    !state.inExtraTime &&
+    (state.stoppageTime2 ?? 0) > 0 &&
+    (state.addedMinute ?? 0) < (state.stoppageTime2 ?? 0);
 
-  if (state.minute === 45) {
-    const htEvent: MatchEvent = {
+  if (inFirstHalfStoppage) {
+    state.addedMinute = (state.addedMinute ?? 0) + 1;
+  } else if (inSecondHalfStoppage) {
+    state.addedMinute = (state.addedMinute ?? 0) + 1;
+  } else {
+    state.addedMinute = 0;
+    state.minute += 1;
+  }
+
+  // Trigger stoppage time announcement once at 45' and 90'
+  if (state.minute === 45 && (state.stoppageTime1 ?? 0) === 0 && !state.inExtraTime) {
+    const subs = state.home.subsUsed + state.away.subsUsed;
+    const stop1 = Math.min(4, Math.max(1, 1 + Math.floor(nextRand(state) * 2) + (subs >= 2 ? 1 : 0)));
+    state.stoppageTime1 = stop1;
+    state.addedMinute = 0;
+    const stopEv: MatchEvent = {
       minute: 45,
+      type: 'CHANCE',
+      team: 'NEUTRAL',
+      isKeyHighlight: false,
+      commentary: `Ofisial keempat mengangkat papan: tambahan waktu ${stop1} menit di babak pertama.`,
+    };
+    state.events.push(stopEv);
+    minuteEvents.push(stopEv);
+  }
+
+  if (state.minute === 90 && (state.stoppageTime2 ?? 0) === 0 && !state.inExtraTime) {
+    const subs = state.home.subsUsed + state.away.subsUsed;
+    const goals = state.home.goals + state.away.goals;
+    const stop2 = Math.min(
+      6,
+      Math.max(2, 2 + Math.floor(nextRand(state) * 2) + (subs >= 5 ? 1 : 0) + (goals >= 4 ? 1 : 0))
+    );
+    state.stoppageTime2 = stop2;
+    state.addedMinute = 0;
+    const stopEv: MatchEvent = {
+      minute: 90,
+      type: 'CHANCE',
+      team: 'NEUTRAL',
+      isKeyHighlight: false,
+      commentary: `Tambahan waktu ${stop2} menit di babak kedua!`,
+    };
+    state.events.push(stopEv);
+    minuteEvents.push(stopEv);
+  }
+
+  if (state.minute === 105 && state.inExtraTime) {
+    const etHtEv: MatchEvent = {
+      minute: 105,
       type: 'HALFTIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Turun minum! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
+      commentary: `Akhir babak pertama perpanjangan waktu! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
     };
-    state.events.push(htEvent);
-    minuteEvents.push(htEvent);
+    state.events.push(etHtEv);
+    minuteEvents.push(etHtEv);
   }
+
+  const eventAddedMin = state.addedMinute && state.addedMinute > 0 ? state.addedMinute : undefined;
 
   // Drain stamina
   drainStamina(state.home, state.home.mentality === 'ATT');
@@ -632,11 +915,18 @@ export function stepMatchMinute(
 
       if (nextRand(state) < goalProb) {
         attTeam.goals += 1;
-        const isPenalty = nextRand(state) < 0.14;
+        // Contextual penalty probability (~6.5%-11.5%) influenced by attacking edge & opponent fouls
+        const defFouls = state.stats.fouls[homeHasBall ? 1 : 0];
+        const penChance = Math.max(
+          0.055,
+          Math.min(0.12, 0.065 + (defFouls > 10 ? 0.025 : 0) + (duelDiff > 6 ? 0.015 : 0))
+        );
+        const isPenalty = nextRand(state) < penChance;
         const validAssister =
           !isPenalty && assister && assister.id !== shooter?.id ? assister : undefined;
         const ev: MatchEvent = {
           minute: state.minute,
+          addedMinute: eventAddedMin,
           type: 'GOAL',
           team: attackingSide,
           playerId: shooter?.id,
@@ -658,6 +948,7 @@ export function stepMatchMinute(
       } else {
         const ev: MatchEvent = {
           minute: state.minute,
+          addedMinute: eventAddedMin,
           type: 'SAVE',
           team: attackingSide,
           playerId: shooter?.id,
@@ -673,6 +964,7 @@ export function stepMatchMinute(
     } else if (xg >= 0.17) {
       const ev: MatchEvent = {
         minute: state.minute,
+        addedMinute: eventAddedMin,
         type: 'CHANCE',
         team: attackingSide,
         playerId: shooter?.id,
@@ -759,8 +1051,50 @@ export function stepMatchMinute(
     }
   }
 
-  // 5) Full-time at minute 90
-  if (state.minute >= 90) {
+  // 5) Half-time end (after stoppage time 1)
+  if (
+    state.minute === 45 &&
+    !state.inExtraTime &&
+    (state.stoppageTime1 ?? 0) > 0 &&
+    (state.addedMinute ?? 0) >= (state.stoppageTime1 ?? 0)
+  ) {
+    state.justHitHalftime = true;
+    const htEvent: MatchEvent = {
+      minute: 45,
+      addedMinute: state.addedMinute,
+      type: 'HALFTIME',
+      team: 'NEUTRAL',
+      isKeyHighlight: false,
+      commentary: `Turun minum! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
+    };
+    state.events.push(htEvent);
+    minuteEvents.push(htEvent);
+  }
+
+  // 6) End of regulation (90' + stoppage time 2): Extra Time if knockout & level, otherwise Full Time
+  const finishedRegulation =
+    state.minute === 90 &&
+    !state.inExtraTime &&
+    (state.stoppageTime2 ?? 0) > 0 &&
+    (state.addedMinute ?? 0) >= (state.stoppageTime2 ?? 0);
+
+  if (finishedRegulation && options.allowPenalties && state.home.goals === state.away.goals) {
+    state.inExtraTime = true;
+    state.addedMinute = 0;
+    const etEvent: MatchEvent = {
+      minute: 90,
+      addedMinute: state.stoppageTime2,
+      type: 'EXTRA_TIME',
+      team: 'NEUTRAL',
+      isKeyHighlight: false,
+      commentary: `Skor imbang ${state.home.goals}–${state.away.goals} di waktu normal! Pertandingan dilanjutkan ke Babak Perpanjangan Waktu (2×15 menit).`,
+    };
+    state.events.push(etEvent);
+    minuteEvents.push(etEvent);
+    return minuteEvents;
+  }
+
+  if (finishedRegulation || (state.inExtraTime && state.minute >= 120)) {
     if (options.allowPenalties && state.home.goals === state.away.goals) {
       const homePenProb = Math.max(0.66, Math.min(0.84, 0.75 + (homeR.atk - awayR.gk) * 0.0025));
       const awayPenProb = Math.max(0.66, Math.min(0.84, 0.75 + (awayR.atk - homeR.gk) * 0.0025));
@@ -780,9 +1114,12 @@ export function stepMatchMinute(
     state.finished = true;
     const penText = state.penalties
       ? ` (Adu Penalti ${state.penalties.home}–${state.penalties.away})`
+      : state.inExtraTime
+      ? ' (Setelah Perpanjangan Waktu)'
       : '';
     const ftEvent: MatchEvent = {
-      minute: 90,
+      minute: state.inExtraTime ? 120 : 90,
+      addedMinute: state.inExtraTime ? undefined : state.stoppageTime2,
       type: 'FULLTIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
@@ -914,10 +1251,32 @@ export function simulateMatchInstant(
   awaySquad: Player[],
   options: MatchSimulationOptions = {}
 ): MatchResultSummary {
-  const state = createLiveMatch(homeClub, awayClub, homeSquad, awaySquad, options);
+  const autoAI = options.autoPickAILineup !== false;
+  const effHome =
+    autoAI && homeClub.id !== options.userClubId
+      ? buildMatchdayClubForAI(
+          homeClub,
+          homeSquad,
+          awaySquad,
+          !options.neutralVenue,
+          Boolean(options.unlimitedForeign)
+        )
+      : homeClub;
+  const effAway =
+    autoAI && awayClub.id !== options.userClubId
+      ? buildMatchdayClubForAI(
+          awayClub,
+          awaySquad,
+          homeSquad,
+          false,
+          Boolean(options.unlimitedForeign)
+        )
+      : awayClub;
+
+  const state = createLiveMatch(effHome, effAway, homeSquad, awaySquad, options);
   const fullOptions: MatchSimulationOptions = {
-    aiAutoSubsHome: true,
-    aiAutoSubsAway: true,
+    aiAutoSubsHome: homeClub.id !== options.userClubId,
+    aiAutoSubsAway: awayClub.id !== options.userClubId,
     ...options,
   };
   while (!state.finished) {

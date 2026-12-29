@@ -45,6 +45,7 @@ export interface WeeklySnapshot {
 
 export interface SaveSlotRecord {
   id: string;
+  schemaVersion?: number;
   name: string;
   clubId: string;
   clubName: string;

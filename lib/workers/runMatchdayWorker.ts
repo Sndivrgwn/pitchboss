@@ -6,9 +6,44 @@ import type {
   WorkerSimResponse,
 } from '@/lib/workers/matchdayWorker';
 
+// Persistent singleton worker reused across matchdays to avoid spawn/terminate overhead
+let sharedWorker: Worker | null = null;
+let nextRequestId = 1;
+const pendingRequests = new Map<
+  number,
+  { resolve: (v: WorkerFixtureOutcome[]) => void; reject: (err: unknown) => void }
+>();
+
+function getOrCreateWorker(): Worker {
+  if (!sharedWorker) {
+    sharedWorker = new Worker(new URL('./matchdayWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+    sharedWorker.onmessage = (ev: MessageEvent<WorkerSimResponse>) => {
+      const reqId = ev.data.requestId;
+      if (reqId !== undefined) {
+        const entry = pendingRequests.get(reqId);
+        if (entry) {
+          pendingRequests.delete(reqId);
+          entry.resolve(ev.data.outcomes);
+        }
+      }
+    };
+    sharedWorker.onerror = (err) => {
+      for (const entry of pendingRequests.values()) {
+        entry.reject(err);
+      }
+      pendingRequests.clear();
+      sharedWorker?.terminate();
+      sharedWorker = null;
+    };
+  }
+  return sharedWorker;
+}
+
 /**
- * Offloads simulating background AI league matches across all 9+ AFC countries
- * to a dedicated Web Worker so the UI stays 60fps with zero freeze.
+ * Offloads simulating background AI league matches across all 47 AFC countries
+ * to a persistent dedicated Web Worker so the UI stays 60fps with zero freeze.
  * Automatically falls back to synchronous simulation if Worker is unavailable.
  */
 export async function simulateFixturesOffThread(
@@ -34,19 +69,12 @@ export async function simulateFixturesOffThread(
         if (sq) squadsObj[cid] = sq;
       }
 
+      const worker = getOrCreateWorker();
+      const requestId = nextRequestId++;
       return await new Promise<WorkerFixtureOutcome[]>((resolve, reject) => {
-        const worker = new Worker(new URL('./matchdayWorker.ts', import.meta.url), {
-          type: 'module',
-        });
-        worker.onmessage = (ev: MessageEvent<WorkerSimResponse>) => {
-          worker.terminate();
-          resolve(ev.data.outcomes);
-        };
-        worker.onerror = (err) => {
-          worker.terminate();
-          reject(err);
-        };
+        pendingRequests.set(requestId, { resolve, reject });
         const payload: WorkerSimRequest = {
+          requestId,
           fixtures,
           clubsById: clubsObj,
           squadsByClubId: squadsObj,

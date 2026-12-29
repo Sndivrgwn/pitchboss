@@ -15,8 +15,8 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
+import { FormationPitchCard } from '@/components/FormationPitchCard';
 import { MiniPitchHighlight } from '@/components/MiniPitchHighlight';
-import { FORMATIONS } from '@/lib/constants/formations';
 import {
   estimateMatchAttendance,
   getForeignQuotaRules,
@@ -26,11 +26,13 @@ import {
 import {
   applySubstitution,
   applyTacticChange,
-  computeAdaptiveAITactics,
+  buildMatchdayClubForAI,
+  cloneLiveMatchShallow,
   computeMatchRewards,
   countForeignOnPitch,
   createLiveMatch,
   extractMatchSummary,
+  formatMatchMinute,
   getLivePlayerRatings,
   getTeamLivePenalties,
   stepMatchMinute,
@@ -171,6 +173,8 @@ export function MatchdayView() {
   const [saving, setSaving] = useState(false);
 
   const fixtureIdRef = useRef<string | null>(null);
+  const matchStateRef = useRef<LiveMatchState | null>(null);
+  matchStateRef.current = matchState;
 
   // Initialize fresh live match when fixture changes
   useEffect(() => {
@@ -186,28 +190,24 @@ export function MatchdayView() {
 
     const homeSquad = players.filter((p) => p.clubId === homeClub.id);
     const awaySquad = players.filter((p) => p.clubId === awayClub.id);
-    const initial = createLiveMatch(homeClub, awayClub, homeSquad, awaySquad, {
+    const isUnlimitedForeign = activeMatch.kind === 'AFC' || activeMatch.kind === 'FRIENDLY';
+
+    // Build ephemeral matchday Best XI (with match-only fatigue rotation) for AI opponent
+    // without touching the opponent club's canonical profile lineup!
+    const effHomeClub =
+      homeClub.id !== userClubId
+        ? buildMatchdayClubForAI(homeClub, homeSquad, awaySquad, !isNeutral, isUnlimitedForeign)
+        : homeClub;
+    const effAwayClub =
+      awayClub.id !== userClubId
+        ? buildMatchdayClubForAI(awayClub, awaySquad, homeSquad, false, isUnlimitedForeign)
+        : awayClub;
+
+    const initial = createLiveMatch(effHomeClub, effAwayClub, homeSquad, awaySquad, {
       neutralVenue: isNeutral,
       allowPenalties: isPlayoff,
-      unlimitedForeign: activeMatch.kind === 'AFC' || activeMatch.kind === 'FRIENDLY',
+      unlimitedForeign: isUnlimitedForeign,
     });
-
-    // Dynamically adapt the AI opponent's formation & mentality to the matchup!
-    if (homeClub.id !== userClubId) {
-      const aiTac = computeAdaptiveAITactics(homeClub, homeSquad, awaySquad, !isNeutral);
-      if (aiTac.formation !== initial.home.formation || aiTac.mentality !== initial.home.mentality) {
-        applyTacticChange(initial, 'HOME', aiTac.formation, aiTac.mentality);
-        // Remove pre-match setup event from live commentary feed
-        initial.events = initial.events.filter((e) => e.type !== 'TACTIC_CHANGE');
-      }
-    }
-    if (awayClub.id !== userClubId) {
-      const aiTac = computeAdaptiveAITactics(awayClub, awaySquad, homeSquad, false);
-      if (aiTac.formation !== initial.away.formation || aiTac.mentality !== initial.away.mentality) {
-        applyTacticChange(initial, 'AWAY', aiTac.formation, aiTac.mentality);
-        initial.events = initial.events.filter((e) => e.type !== 'TACTIC_CHANGE');
-      }
-    }
 
     setMatchState(initial);
     setRunning(false);
@@ -218,34 +218,51 @@ export function MatchdayView() {
     setSubInId('');
   }, [activeMatch, homeClub, awayClub, players, isNeutral, isPlayoff, userClubId]);
 
-  // Simulation interval with AUTOMATIC HALF-TIME PAUSE at minute 45
+  // Simulation interval with shallow clone (avoids structuredClone every 65ms)
   useEffect(() => {
-    if (!running || !matchState || matchState.finished) return;
+    if (!running) return;
 
     const timer = window.setInterval(() => {
-      setMatchState((prev) => {
-        if (!prev || prev.finished) return prev;
-        const clone: LiveMatchState = structuredClone(prev);
-        stepMatchMinute(clone, {
-          neutralVenue: isNeutral,
-          allowPenalties: isPlayoff,
-          aiAutoSubsHome: userSide !== 'HOME',
-          aiAutoSubsAway: userSide !== 'AWAY',
-        });
-        if (clone.minute === 45 && !clone.finished) {
-          setRunning(false);
-          setPausedAtHalftime(true);
-        }
-        if (clone.finished) {
-          setRunning(false);
-          setPausedAtHalftime(false);
-        }
-        return clone;
+      const prev = matchStateRef.current;
+      if (!prev || prev.finished) {
+        setRunning(false);
+        return;
+      }
+      const clone = cloneLiveMatchShallow(prev);
+      stepMatchMinute(clone, {
+        neutralVenue: isNeutral,
+        allowPenalties: isPlayoff,
+        aiAutoSubsHome: userSide !== 'HOME',
+        aiAutoSubsAway: userSide !== 'AWAY',
       });
+      matchStateRef.current = clone;
+      setMatchState(clone);
+      if (clone.finished) {
+        setRunning(false);
+        setPausedAtHalftime(false);
+      } else if (clone.justHitHalftime) {
+        setRunning(false);
+        setPausedAtHalftime(true);
+      }
     }, SPEED_MS[speed]);
 
     return () => window.clearInterval(timer);
-  }, [running, speed, isPlayoff, userSide, matchState?.finished]);
+  }, [running, speed, isNeutral, isPlayoff, userSide]);
+
+  // Keyboard shortcut: Spacebar to pause/resume live match
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (!matchState || matchState.finished) return;
+      e.preventDefault();
+      setPausedAtHalftime(false);
+      setRunning((r) => !r);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [matchState]);
 
   const handleToggleRun = () => {
     setPausedAtHalftime(false);
@@ -256,10 +273,10 @@ export function MatchdayView() {
     if (!matchState || matchState.finished) return;
     setRunning(false);
     setPausedAtHalftime(false);
-    const clone: LiveMatchState = structuredClone(matchState);
+    const clone = cloneLiveMatchShallow(matchState);
     while (!clone.finished) {
       stepMatchMinute(clone, {
-        neutralVenue: isPlayoff,
+        neutralVenue: isNeutral,
         allowPenalties: isPlayoff,
         aiAutoSubsHome: true,
         aiAutoSubsAway: true,
@@ -487,12 +504,14 @@ export function MatchdayView() {
           <span className="flex items-center gap-1.5 shrink-0">
             {running && <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />}
             {matchState.finished
-              ? 'FULL TIME (90\')'
+              ? matchState.inExtraTime
+                ? "FULL TIME (AET 120')"
+                : "FULL TIME (90')"
               : pausedAtHalftime
-              ? 'HALF TIME (45\')'
+              ? "HALF TIME (45')"
               : matchState.minute === 0
               ? 'PRE-MATCH'
-              : `${matchState.minute}'`}
+              : `${matchState.inExtraTime ? 'ET ' : ''}${formatMatchMinute(matchState.minute, matchState.addedMinute)}`}
           </span>
         </div>
 
@@ -965,8 +984,8 @@ export function MatchdayView() {
                       : ''
                   }`}
                 >
-                  <span className="font-mono font-bold text-zinc-400 w-8 shrink-0 tabular-nums">
-                    {ev.minute}&apos;
+                  <span className="font-mono font-bold text-zinc-400 w-10 shrink-0 tabular-nums">
+                    {formatMatchMinute(ev.minute, ev.addedMinute)}
                   </span>
                   <span className="flex-1 leading-relaxed">{ev.commentary}</span>
                 </div>
@@ -1102,76 +1121,40 @@ export function MatchdayView() {
                 </table>
               </div>
             ) : (
-              /* Formation Pitch Mode with Flags, Live Ratings & Goal Scorers */
+              /* Compact FotMob-Style Live Formation Pitch */
               (() => {
                 const viewTeam = ratingsSide === 'HOME' ? matchState.home : matchState.away;
                 const viewRatings = ratingsSide === 'HOME' ? homeRatings : awayRatings;
                 const ratingById = new Map(viewRatings.map((r) => [r.playerId, r]));
-                const formDef = FORMATIONS[viewTeam.formation];
                 const teamGoals = ratingsSide === 'HOME' ? homeGoalEvents : awayGoalEvents;
 
                 return (
                   <div className="p-4 space-y-3">
-                    <div className="relative w-full max-w-[420px] mx-auto aspect-[3/4] bg-[#166534] dark:bg-[#114826] border-2 border-emerald-900/40 overflow-hidden select-none">
-                      <div className="absolute inset-3 border border-white/25 pointer-events-none" />
-                      <div className="absolute left-3 right-3 top-1/2 h-px bg-white/25 pointer-events-none" />
-                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full border border-white/25 pointer-events-none" />
-
-                      {formDef.slots.map((slot) => {
-                        const pid = viewTeam.lineup[slot.slotKey];
+                    <FormationPitchCard
+                      formation={viewTeam.formation}
+                      clubColor={viewTeam.club.primaryColor}
+                      headerIcon={<ClubBadge club={viewTeam.club} size="xs" />}
+                      headerTitle={viewTeam.club.name}
+                      headerRight={`${viewTeam.formation} • ${viewTeam.mentality}`}
+                      getSlotInfo={(slotKey) => {
+                        const pid = viewTeam.lineup[slotKey];
                         const p = pid ? viewTeam.playersById[pid] : undefined;
                         const r = pid ? ratingById.get(pid) : undefined;
                         const sentOff = pid ? viewTeam.sentOff.includes(pid) : false;
-
-                        return (
-                          <div
-                            key={slot.slotKey}
-                            style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-                            className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center ${
-                              sentOff ? 'opacity-45' : ''
-                            }`}
-                          >
-                            <div className="relative">
-                              <div
-                                className={`w-10 h-10 rounded-full border-2 flex flex-col items-center justify-center shadow-sm ${
-                                  (r?.rating ?? 6.5) >= 7.5
-                                    ? 'bg-emerald-600 text-white border-white'
-                                    : (r?.rating ?? 6.5) < 6.5
-                                    ? 'bg-red-600 text-white border-white'
-                                    : 'bg-zinc-900 text-white border-white'
-                                }`}
-                              >
-                                <span className="text-[11px] font-mono font-black leading-none">
-                                  {r ? r.rating.toFixed(1) : '6.5'}
-                                </span>
-                                <span className="text-[7px] font-mono uppercase leading-none mt-0.5 opacity-85">
-                                  {slot.position}
-                                </span>
-                              </div>
-                              {r && r.goals > 0 && (
-                                <span className="absolute -top-1.5 -right-2 px-1 bg-white text-zinc-950 text-[9px] font-mono font-black rounded-full shadow">
-                                  {r.goals}G
-                                  {r.penaltyGoals > 0 ? '(p)' : ''}
-                                </span>
-                              )}
-                              {r && r.yellowCards > 0 && !r.redCard && (
-                                <span className="absolute -top-1 -left-1 w-2 h-3 bg-amber-400 border border-black/30" />
-                              )}
-                              {r && r.redCard && (
-                                <span className="absolute -top-1 -left-1 w-2 h-3 bg-red-600 border border-white" />
-                              )}
-                            </div>
-
-                            <span className="mt-1 px-1.5 py-0.5 bg-zinc-950/85 text-white text-[9px] font-semibold leading-none max-w-[96px] inline-flex items-center gap-1">
-                              {p && <CountryFlag code={p.nationality} size="xs" />}
-                              <span className="truncate">
-                                {p ? p.name.split(' ').slice(-1)[0] : '—'}
-                              </span>
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
+                        const rtg = r ? r.rating : 6.0;
+                        return {
+                          player: p,
+                          badgeText: rtg.toFixed(1).replace('.', ','),
+                          badgeTone: rtg >= 7.0 ? 'green' : rtg >= 6.4 ? 'orange' : 'red',
+                          goals: r?.goals ?? 0,
+                          penaltyGoals: r?.penaltyGoals ?? 0,
+                          assists: r?.assists ?? 0,
+                          yellowCards: r?.yellowCards ?? 0,
+                          redCard: Boolean(r?.redCard || sentOff),
+                          dimmed: sentOff,
+                        };
+                      }}
+                    />
 
                     {/* Goal Scorers Summary under Formation */}
                     <div className="border-t border-zinc-200 dark:border-zinc-800 pt-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
@@ -1184,7 +1167,7 @@ export function MatchdayView() {
                         <div className="flex flex-wrap gap-2 font-mono font-bold">
                           {teamGoals.map((g, i) => (
                             <span key={i}>
-                              {g.playerName} {g.minute}&apos;
+                              {g.playerName} {formatMatchMinute(g.minute, g.addedMinute)}
                               {g.isPenalty ? ' (p)' : ''}
                             </span>
                           ))}

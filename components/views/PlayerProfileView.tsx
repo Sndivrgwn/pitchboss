@@ -21,6 +21,7 @@ import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import {
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
+  getLoanFeeEur,
   getScoutRemainingSeasons,
   isForeignPlayer,
   isTransferWindowOpen,
@@ -116,6 +117,9 @@ export function PlayerProfileView() {
     openClubProfile,
     setActiveTab,
     sellUserPlayer,
+    loanOutPlayer,
+    recallLoanedPlayer,
+    exerciseLoanBuyOption,
     toggleTransferList,
     assignScoutToPlayer,
   } = useGameStore();
@@ -139,6 +143,7 @@ export function PlayerProfileView() {
       ? 'buy'
       : null
   );
+  const [negoDealType, setNegoDealType] = useState<'PERMANENT' | 'LOAN'>('PERMANENT');
   const [sellMsg, setSellMsg] = useState<string | null>(null);
   const [scoutMsg, setScoutMsg] = useState<string | null>(null);
 
@@ -230,8 +235,12 @@ export function PlayerProfileView() {
       <NegotiationModal
         open={negoMode !== null}
         mode={negoMode ?? 'buy'}
+        initialDealType={negoDealType}
         playerId={player.id}
-        onClose={() => setNegoMode(null)}
+        onClose={() => {
+          setNegoMode(null);
+          setNegoDealType('PERMANENT');
+        }}
       />
       {/* Top Back Bar */}
       <div className="flex items-center justify-between gap-3">
@@ -297,6 +306,11 @@ export function PlayerProfileView() {
                 {isForeign && (
                   <span className="px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
                     Asing
+                  </span>
+                )}
+                {player.loanInfo && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 font-bold">
+                    Pinjaman dari {player.loanInfo.fromClubName} (s.d. {player.loanInfo.endSeason})
                   </span>
                 )}
               </div>
@@ -468,6 +482,28 @@ export function PlayerProfileView() {
                     Jual Cepat (55% MV)
                   </button>
                 </div>
+                {!player.loanInfo ? (
+                  <button
+                    onClick={() => {
+                      const res = loanOutPlayer(player.id);
+                      setSellMsg(res.message);
+                    }}
+                    disabled={!windowOpen}
+                    className="w-full py-2 border border-sky-400 dark:border-sky-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
+                  >
+                    {windowOpen ? 'Pinjamkan ke Klub Lain (1 Musim)' : 'Pinjamkan (Bursa Transfer Tutup)'}
+                  </button>
+                ) : player.loanInfo.optionToBuyEur ? (
+                  <button
+                    onClick={() => {
+                      const res = exerciseLoanBuyOption(player.id);
+                      setSellMsg(res.message);
+                    }}
+                    className="w-full py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                  >
+                    Tebus Opsi Beli Permanen ({formatMoney(player.loanInfo.optionToBuyEur, currency)})
+                  </button>
+                ) : null}
                 {onSellCooldown && (
                   <p className="text-[11px] text-zinc-500">
                     Pemain baru direkrut (Pekan {signedInfo?.matchday}). Baru bisa masuk Daftar Jual / dijual pada bursa transfer berikutnya.
@@ -475,23 +511,53 @@ export function PlayerProfileView() {
                 )}
               </div>
             ) : (
-              <button
-                onClick={() => setNegoMode('buy')}
-                disabled={Boolean(pendingTransfer)}
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
-              >
-                {pendingTransfer
-                  ? `Pra-Kontrak Disepakati (Gabung ${
-                      pendingTransfer.effectiveSeason === season
-                        ? `Pekan ${pendingTransfer.effectiveMatchday}`
-                        : `Musim ${pendingTransfer.effectiveSeason}`
-                    })`
-                  : player.clubId === null
-                  ? 'Negosiasi Rekrut Free Agent'
-                  : windowOpen
-                  ? 'Mulai Negosiasi Transfer (2 Tahap)'
-                  : 'Ajukan Pra-Kontrak Transfer (Gabung Bursa Berikutnya)'}
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() => {
+                    setNegoDealType('PERMANENT');
+                    setNegoMode('buy');
+                  }}
+                  disabled={Boolean(pendingTransfer)}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                >
+                  {pendingTransfer
+                    ? `Pra-Kontrak Disepakati (Gabung ${
+                        pendingTransfer.effectiveSeason === season
+                          ? `Pekan ${pendingTransfer.effectiveMatchday}`
+                          : `Musim ${pendingTransfer.effectiveSeason}`
+                      })`
+                    : player.clubId === null
+                    ? 'Negosiasi Rekrut Free Agent'
+                    : windowOpen
+                    ? 'Mulai Negosiasi Transfer / Pinjaman'
+                    : 'Ajukan Pra-Kontrak Transfer (Gabung Bursa Berikutnya)'}
+                </button>
+                {player.loanInfo && player.loanInfo.fromClubId === userClubId && (
+                  <button
+                    onClick={() => {
+                      const res = recallLoanedPlayer(player.id);
+                      setSellMsg(res.message);
+                    }}
+                    className="w-full py-2 border border-amber-400 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                  >
+                    Tarik Kembali dari Pinjaman ({player.loanInfo.toClubName})
+                  </button>
+                )}
+                {player.clubId !== null && !player.loanInfo && !pendingTransfer && (
+                  <button
+                    onClick={() => {
+                      setNegoDealType('LOAN');
+                      setNegoMode('buy');
+                    }}
+                    disabled={!windowOpen}
+                    className="w-full py-2 border border-sky-400 dark:border-sky-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
+                  >
+                    {windowOpen
+                      ? `Ajukan Pinjaman 1 Musim (Mulai ${formatMoney(getLoanFeeEur(player), currency)})`
+                      : 'Pinjam Pemain (Bursa Transfer Tutup)'}
+                  </button>
+                )}
+              </div>
             )}
           </section>
 

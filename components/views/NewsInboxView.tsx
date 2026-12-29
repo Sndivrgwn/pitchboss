@@ -340,6 +340,11 @@ export function NewsInboxView() {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-black truncate">{offer.fromClubName}</span>
+                          {offer.offerType === 'LOAN' && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                              PINJAMAN 1 MUSIM • GAJI {offer.wageSharePct ?? 70}%
+                            </span>
+                          )}
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${
                               offer.status === 'PENDING'
@@ -364,7 +369,7 @@ export function NewsInboxView() {
 
                     <div className="text-right">
                       <div className="text-[10px] font-mono uppercase text-zinc-500">
-                        Tawaran Biaya
+                        {offer.offerType === 'LOAN' ? 'Tawaran Biaya Pinjam' : 'Tawaran Biaya'}
                       </div>
                       <div className="text-base sm:text-lg font-mono font-black text-emerald-600 dark:text-emerald-400">
                         {formatMoney(offer.offerFeeEur, currency)}

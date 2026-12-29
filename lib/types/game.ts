@@ -111,6 +111,17 @@ export const GROWTH_RATES = ['FAST', 'STANDARD', 'SLOW'] as const;
 export const GrowthRateSchema = z.enum(GROWTH_RATES);
 export type GrowthRate = z.infer<typeof GrowthRateSchema>;
 
+export const PlayerLoanInfoSchema = z.object({
+  fromClubId: z.string(),
+  fromClubName: z.string(),
+  toClubId: z.string(),
+  toClubName: z.string(),
+  endSeason: z.string(),
+  wageSharePct: z.number().min(0).max(100),
+  optionToBuyEur: z.number().nonnegative().optional(),
+});
+export type PlayerLoanInfo = z.infer<typeof PlayerLoanInfoSchema>;
+
 export const PlayerSchema = z.object({
   id: z.string(),
   clubId: z.string().nullable(),
@@ -135,6 +146,7 @@ export const PlayerSchema = z.object({
   yellowCards: z.number().int().min(0),
   redCards: z.number().int().min(0),
   suspendedMatches: z.number().int().min(0),
+  loanInfo: PlayerLoanInfoSchema.optional(),
   seasonStats: PlayerSeasonStatsSchema,
 });
 export type Player = z.infer<typeof PlayerSchema>;
@@ -164,10 +176,13 @@ export type MatchEventType =
   | 'SUBSTITUTION'
   | 'TACTIC_CHANGE'
   | 'HALFTIME'
+  | 'EXTRA_TIME'
   | 'FULLTIME';
 
 export interface MatchEvent {
   minute: number;
+  /** Optional added/stoppage time minutes (e.g. minute 90, addedMinute 3 => 90+3') */
+  addedMinute?: number;
   type: MatchEventType;
   team: 'HOME' | 'AWAY' | 'NEUTRAL';
   playerId?: string;

@@ -76,7 +76,9 @@ export function TransferView() {
   } = useGameStore();
 
   const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>('market');
-  const [newsFilter, setNewsFilter] = useState<'ALL' | 'LOCAL' | 'OWN' | 'PAID' | 'FREE_AGENT'>('ALL');
+  const [newsFilter, setNewsFilter] = useState<
+    'ALL' | 'LOCAL' | 'OWN' | 'PAID' | 'LOAN' | 'FREE_AGENT'
+  >('ALL');
   const [newsLeagueFilter, setNewsLeagueFilter] = useState<string>('ALL');
   const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>('ALL');
   const [scoutMaxAge, setScoutMaxAge] = useState<number>(23);
@@ -1439,7 +1441,9 @@ export function TransferView() {
             const toLocal = toC && getCountryByLeagueId(toC.leagueId).code === userCountryCode;
             if (!fromLocal && !toLocal) return false;
           } else if (newsFilter === 'PAID') {
-            if (item.feeEur <= 0) return false;
+            if (item.feeEur <= 0 || item.type === 'LOAN') return false;
+          } else if (newsFilter === 'LOAN') {
+            if (item.type !== 'LOAN') return false;
           } else if (newsFilter === 'FREE_AGENT') {
             if (item.feeEur > 0 && item.type !== 'FREE_AGENT') return false;
           }
@@ -1468,7 +1472,8 @@ export function TransferView() {
                     ['ALL', `Semua (${transferNews.length})`],
                     ['LOCAL', 'Liga Lokal'],
                     ['OWN', 'Klub Saya'],
-                    ['PAID', 'Transfer Berbayar'],
+                    ['PAID', 'Transfer Permanen'],
+                    ['LOAN', `Pinjaman (${transferNews.filter((x) => x.type === 'LOAN').length})`],
                     ['FREE_AGENT', 'Free Agent'],
                   ] as const
                 ).map(([fk, label]) => (
@@ -1528,6 +1533,11 @@ export function TransferView() {
                         <span className="font-mono text-[10px] text-zinc-400 mr-2">
                           {item.matchday === 0 ? 'Pra-Musim' : `Pekan ${item.matchday}`}
                         </span>
+                        {item.type === 'LOAN' && (
+                          <span className="px-1.5 py-0.5 mr-1.5 text-[9px] font-mono font-black uppercase bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                            Pinjaman
+                          </span>
+                        )}
                         {matchedPlayer ? (
                           <button
                             type="button"
@@ -1540,7 +1550,7 @@ export function TransferView() {
                           <strong>{item.playerName}</strong>
                         )}{' '}
                         <span className="font-mono text-[10px] text-zinc-500">({item.position})</span>{' '}
-                        pindah dari{' '}
+                        {item.type === 'LOAN' ? 'dipinjam dari' : 'pindah dari'}{' '}
                         {fromC ? (
                           <button
                             type="button"

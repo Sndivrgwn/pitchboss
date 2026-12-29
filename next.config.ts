@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  // Render static metadata directly in <head> instead of streaming <__next_metadata_boundary__>
+  htmlLimitedBots: /.*/,
   turbopack: {
     rules: {
       "*.css": {

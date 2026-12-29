@@ -72,6 +72,8 @@ export interface IncomingTransferOffer {
   season: string;
   matchday: number;
   expiresMatchday: number;
+  offerType?: 'TRANSFER' | 'LOAN';
+  wageSharePct?: number;
   playerId: string;
   playerName: string;
   playerPosition: Position;
@@ -770,14 +772,24 @@ export interface SponsorPackage {
 }
 
 export function getSponsorPackages(club: Club, trophyCount: number): SponsorPackage[] {
-  const isL1 = club.leagueId === 'idn-liga-1';
+  const country = getCountryByLeagueId(club.leagueId);
+  const isL1 = club.leagueId.endsWith('-liga-1');
   const repScale = 0.75 + (club.reputation / 100) * 0.65 + Math.min(0.3, trophyCount * 0.05);
   const baseWeekly = (isL1 ? 14_000 : 6_500) * repScale;
+
+  const brandsByZone: Record<string, [string, string, string]> = {
+    AFF: ['ASEAN Bank', 'Nusantara Telecom', 'IndoEnergy Group'],
+    EAFF: ['Pacific Financial', 'Sakura Mobile', 'Hanwha Energy'],
+    WAFF: ['Gulf Capital', 'Crescent Telecom', 'Desert Energy'],
+    CAFA: ['SilkRoad Bank', 'Steppe Telecom', 'Caspian Energy'],
+    SAFF: ['Indus Bank', 'Subcontinent Tel', 'Solaris Energy'],
+  };
+  const [safeBrand, balBrand, ambBrand] = brandsByZone[country.zone] ?? brandsByZone.AFF;
 
   return [
     {
       id: 'SAFE',
-      name: 'Nusantara Bank (Tetap & Aman)',
+      name: `${safeBrand} (Tetap & Aman)`,
       description: 'Pemasukan mingguan paling stabil tanpa syarat peringkat akhir musim.',
       weeklyIncomeEur: Math.round((baseWeekly * 1.05) / 500) * 500,
       seasonBonusEur: Math.round((baseWeekly * 3) / 5000) * 5000,
@@ -785,19 +797,19 @@ export function getSponsorPackages(club: Club, trophyCount: number): SponsorPack
     },
     {
       id: 'BALANCED',
-      name: 'Garuda Telecom (Seimbang)',
+      name: `${balBrand} (Seimbang)`,
       description: 'Keseimbangan antara dana mingguan dan bonus akhir musim papan atas.',
       weeklyIncomeEur: Math.round((baseWeekly * 0.9) / 500) * 500,
       seasonBonusEur: Math.round((baseWeekly * 10) / 5000) * 5000,
-      targetDescription: isL1 ? 'Finis 5 Besar Liga 1' : 'Lolos Playoff / Promosi Liga 2',
+      targetDescription: isL1 ? 'Finis 5 Besar Liga' : 'Lolos Playoff / Promosi',
     },
     {
       id: 'AMBITIOUS',
-      name: 'IndoEnergy Group (Target Juara)',
+      name: `${ambBrand} (Target Juara)`,
       description: 'Dana mingguan lebih kecil, namun bonus juara / promosi sangat besar.',
       weeklyIncomeEur: Math.round((baseWeekly * 0.72) / 500) * 500,
       seasonBonusEur: Math.round((baseWeekly * 22) / 5000) * 5000,
-      targetDescription: isL1 ? 'Juara Liga 1' : 'Juara Liga 2 / Promosi Langsung',
+      targetDescription: isL1 ? 'Juara Liga' : 'Juara Divisi / Promosi Langsung',
     },
   ];
 }
@@ -1363,7 +1375,7 @@ export interface TransferNewsItem {
   fromClubName: string;
   toClubName: string;
   feeEur: number;
-  type: 'TRANSFER' | 'FREE_AGENT' | 'PROMOTED_YOUTH' | 'FACILITY';
+  type: 'TRANSFER' | 'LOAN' | 'FREE_AGENT' | 'PROMOTED_YOUTH' | 'FACILITY';
 }
 
 export interface YouthProspect {
@@ -1706,7 +1718,7 @@ export function generateIncomingOffersForUserClub(
   const pendingPlayerIds = new Set(pendingOffers.map((o) => o.playerId));
   const listedSet = new Set(transferListedIds);
   const listedCandidates = userSquad.filter(
-    (p) => listedSet.has(p.id) && !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0
+    (p) => listedSet.has(p.id) && !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0 && !p.loanInfo
   );
 
   // Guard squad floor for unsolicited bids, but always allow bids for explicitly transfer-listed players down to 20
@@ -1724,18 +1736,18 @@ export function generateIncomingOffersForUserClub(
   const offers: IncomingTransferOffer[] = [];
   const news: ClubNewsItem[] = [];
 
-  // Build candidate queue: prioritize transfer-listed players (up to 2 offers/matchday), otherwise 1 unsolicited star bid
+  // Build candidate queue: prioritize transfer-listed players (up to 2 offers/matchday), otherwise 1 unsolicited bid (permanent or loan)
   const pool =
     listedCandidates.length > 0
       ? [...listedCandidates].sort(() => Math.random() - 0.5)
       : userSquad
-          .filter((p) => !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0)
+          .filter((p) => !pendingPlayerIds.has(p.id) && p.injuryWeeks === 0 && !p.loanInfo)
           .sort((a, b) => {
-            const scoreA = a.overall * 1.4 + (a.age <= 23 ? 8 : 0) + a.seasonStats.goals * 1.2;
-            const scoreB = b.overall * 1.4 + (b.age <= 23 ? 8 : 0) + b.seasonStats.goals * 1.2;
+            const scoreA = a.overall * 1.4 + (a.age <= 23 ? 10 : 0) + a.seasonStats.goals * 1.2;
+            const scoreB = b.overall * 1.4 + (b.age <= 23 ? 10 : 0) + b.seasonStats.goals * 1.2;
             return scoreB - scoreA;
           })
-          .slice(0, 10)
+          .slice(0, 12)
           .sort(() => Math.random() - 0.5);
 
   const maxOffersThisMd = listedCandidates.length > 0 ? Math.min(2, 6 - pendingOffers.length) : 1;
@@ -1743,6 +1755,80 @@ export function generateIncomingOffersForUserClub(
   for (const target of pool) {
     if (offers.length >= maxOffersThisMd) break;
     const isListed = listedSet.has(target.id);
+
+    // ~26% chance of an incoming 1-season LOAN bid for U24 prospects or non-listed rotation players
+    const top8Ids = [...userSquad]
+      .sort((a, b) => b.overall - a.overall)
+      .slice(0, 8)
+      .map((p) => p.id);
+    const suitableForLoan =
+      !isListed &&
+      userSquad.length > MIN_SQUAD_SIZE &&
+      (target.age <= 24 || !top8Ids.includes(target.id));
+    const isLoanBid = suitableForLoan && Math.random() < 0.28;
+
+    if (isLoanBid) {
+      const baseLoanFee = getLoanFeeEur(target);
+      const loanBorrowers = allClubs.filter(
+        (c) =>
+          c.id !== userClub.id &&
+          c.budget >= baseLoanFee * 1.2 &&
+          c.reputation >= Math.max(45, target.overall - 12) &&
+          c.reputation <= userClub.reputation + 8
+      );
+      if (loanBorrowers.length > 0) {
+        const borrower = loanBorrowers[Math.floor(Math.random() * loanBorrowers.length)];
+        const fromLeagueName = leagueNameMap.get(borrower.leagueId) ?? 'Liga Asia';
+        const wageShares = [60, 70, 80, 100];
+        const wageSharePct = wageShares[Math.floor(Math.random() * wageShares.length)];
+        const offerFeeEur = Math.max(
+          5_000,
+          Math.round((baseLoanFee * (0.85 + Math.random() * 0.3)) / 5_000) * 5_000
+        );
+        const maxWillingFeeEur = Math.max(
+          offerFeeEur,
+          Math.round((offerFeeEur * 1.3) / 5_000) * 5_000
+        );
+        const offerId = `in-loan-${matchday}-${target.id}-${Date.now()}-${offers.length}`;
+        const loanOffer: IncomingTransferOffer = {
+          id: offerId,
+          season,
+          matchday,
+          expiresMatchday: matchday + 2,
+          offerType: 'LOAN',
+          wageSharePct,
+          playerId: target.id,
+          playerName: target.name,
+          playerPosition: target.position,
+          playerOvr: target.overall,
+          playerAge: target.age,
+          fromClubId: borrower.id,
+          fromClubName: borrower.name,
+          fromLeagueName,
+          offerFeeEur,
+          marketValueEur: target.marketValue,
+          maxWillingFeeEur,
+          status: 'PENDING',
+          message: `${borrower.name} (${fromLeagueName}) mengajukan pinjaman 1 musim untuk ${target.name} (menanggung ${wageSharePct}% gaji mingguan).`,
+        };
+        const loanNewsItem: ClubNewsItem = {
+          id: `news-offer-${offerId}`,
+          season,
+          matchday,
+          category: 'OFFER',
+          title: `Tawaran Pinjaman: ${borrower.name} Ingin Meminjam ${target.name}`,
+          body: `${borrower.name} (${fromLeagueName}) mengajukan peminjaman 1 musim untuk ${target.name} dengan tanggungan gaji ${wageSharePct}%. Buka tab Tawaran untuk merespons.`,
+          isBreaking: false,
+          read: false,
+          relatedOfferId: offerId,
+          relatedPlayerId: target.id,
+          relatedClubId: borrower.id,
+        };
+        offers.push(loanOffer);
+        news.push(loanNewsItem);
+        continue;
+      }
+    }
 
     // 1) Look for Asian AI clubs that can afford the player (slightly relaxed when transfer-listed)
     const minBudgetRatio = isListed ? 0.72 : 0.9;
@@ -2143,16 +2229,71 @@ export function applyEndOfSeasonDevelopment(
 // Youth Academy Regen Generator
 // ---------------------------------------------------------------------------
 
-const YOUTH_FIRST = [
-  'Arkhan', 'Bagas', 'Daffa', 'Farel', 'Gibran', 'Hafizh', 'Ihsan', 'Jehan',
-  'Kadek', 'Luthfi', 'Marselino', 'Nabil', 'Oktavian', 'Pratama', 'Rafi',
-  'Rayhan', 'Saddil', 'Sulthan', 'Tegar', 'Witan', 'Yusuf', 'Zaki', 'Zidan',
-];
-const YOUTH_LAST = [
-  'Aditya', 'Alfarizi', 'Ardiansyah', 'Ferdinan', 'Firmansyah', 'Hakim',
-  'Hidayat', 'Kaka', 'Mahendra', 'Nugraha', 'Pamungkas', 'Prasetyo', 'Putra',
-  'Ramadhan', 'Ridho', 'Saputra', 'Setiawan', 'Syahputra', 'Wibowo', 'Wijaya',
-];
+const YOUTH_NAMES_BY_POOL: Record<string, { first: string[]; last: string[] }> = {
+  IDN: {
+    first: [
+      'Arkhan', 'Bagas', 'Daffa', 'Farel', 'Gibran', 'Hafizh', 'Ihsan', 'Jehan',
+      'Kadek', 'Luthfi', 'Marselino', 'Nabil', 'Oktavian', 'Pratama', 'Rafi',
+      'Rayhan', 'Saddil', 'Sulthan', 'Tegar', 'Witan', 'Yusuf', 'Zaki', 'Zidan',
+    ],
+    last: [
+      'Aditya', 'Alfarizi', 'Ardiansyah', 'Ferdinan', 'Firmansyah', 'Hakim',
+      'Hidayat', 'Mahendra', 'Nugraha', 'Pamungkas', 'Prasetyo', 'Putra',
+      'Ramadhan', 'Ridho', 'Saputra', 'Setiawan', 'Syahputra', 'Wibowo', 'Wijaya',
+    ],
+  },
+  JPN: {
+    first: ['Haruto', 'Sota', 'Yuto', 'Riku', 'Ren', 'Kaito', 'Takumi', 'Daichi', 'Shota', 'Kento', 'Ryota', 'Yuki'],
+    last: ['Sato', 'Suzuki', 'Takahashi', 'Tanaka', 'Watanabe', 'Ito', 'Yamamoto', 'Nakamura', 'Kobayashi', 'Kato', 'Yoshida', 'Sasaki'],
+  },
+  KOR: {
+    first: ['Min-jun', 'Seo-jun', 'Ji-hoon', 'Hyun-woo', 'Do-hyun', 'Jae-sung', 'Hwang', 'Seung-ho', 'Jun-ho', 'Tae-yang', 'Kang-in'],
+    last: ['Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Kang', 'Cho', 'Yoon', 'Jang', 'Lim', 'Han', 'Shin'],
+  },
+  CHN: {
+    first: ['Wei', 'Jie', 'Hao', 'Lei', 'Ming', 'Bo', 'Yang', 'Peng', 'Jian', 'Xin', 'Yu', 'Zhen'],
+    last: ['Wang', 'Li', 'Zhang', 'Liu', 'Chen', 'Yang', 'Huang', 'Zhao', 'Wu', 'Zhou', 'Xu', 'Sun'],
+  },
+  AUS: {
+    first: ['Lachlan', 'Jack', 'Noah', 'Liam', 'Oliver', 'Callum', 'Harry', 'Ben', 'Riley', 'Connor', 'Toby', 'Mason'],
+    last: ['Ryan', 'Smith', 'Williams', 'Brown', 'Taylor', 'Wilson', 'Miller', 'Martin', 'O’Connor', 'Kelly', 'Clarke', 'Maclaren'],
+  },
+  THA: {
+    first: ['Supachai', 'Chanathip', 'Teerasil', 'Sarach', 'Peeradon', 'Kritsada', 'Ekanit', 'Suphanat', 'Thanawat', 'Jakkaphan'],
+    last: ['Jaided', 'Songkrasin', 'Dangda', 'Yooyen', 'Chamratsamee', 'Kaman', 'Panya', 'Mueanta', 'Suengchitthawon', 'Praisuwan'],
+  },
+  MAS: {
+    first: ['Arif', 'Safawi', 'Akhyar', 'Faisal', 'Syafiq', 'Haziq', 'Afiq', 'Nazmi', 'Khuzaimi', 'Azam'],
+    last: ['Aiman', 'Rasid', 'Rashid', 'Halim', 'Ahmad', 'Aziz', 'Ibrahim', 'Ismail', 'Hassan', 'Zainal'],
+  },
+  VIE: {
+    first: ['Quang', 'Tien', 'Hoang', 'Van', 'Tuan', 'Dinh', 'Xuan', 'Cong', 'Hung', 'Minh'],
+    last: ['Nguyen', 'Tran', 'Le', 'Pham', 'Hoang', 'Phan', 'Vu', 'Dang', 'Bui', 'Do'],
+  },
+  WAFF: {
+    first: ['Salem', 'Firas', 'Hassan', 'Ali', 'Omar', 'Khalid', 'Tariq', 'Yasser', 'Faisal', 'Nasser', 'Majed', 'Zaid'],
+    last: ['Al-Dawsari', 'Al-Buraikan', 'Al-Harbi', 'Al-Shahrani', 'Al-Muwallad', 'Al-Qahtani', 'Al-Rashid', 'Mansour', 'Al-Hammadi', 'Haddad', 'Al-Mansoori', 'Saleh'],
+  },
+  CAFA: {
+    first: ['Eldor', 'Jaloliddin', 'Oston', 'Sardor', 'Rustam', 'Aziz', 'Timur', 'Farrukh', 'Sherzod', 'Umid'],
+    last: ['Shomurodov', 'Masharipov', 'Urunov', 'Rashidov', 'Ashurmatov', 'Ganiev', 'Karimov', 'Rahimov', 'Yusupov', 'Tursunov'],
+  },
+  SAFF: {
+    first: ['Sunil', 'Arjun', 'Rohan', 'Vikram', 'Anirudh', 'Rahul', 'Ashique', 'Sahal', 'Suresh', 'Nikhil'],
+    last: ['Chhetri', 'Singh', 'Thapa', 'Sharma', 'Patel', 'Kuruniyan', 'Samad', 'Das', 'Kumar', 'Verma'],
+  },
+};
+
+function pickYouthName(countryCode: string, zone: string): string {
+  const code = countryCode.toUpperCase();
+  const pool =
+    YOUTH_NAMES_BY_POOL[code] ??
+    YOUTH_NAMES_BY_POOL[zone] ??
+    YOUTH_NAMES_BY_POOL.IDN;
+  const fn = pool.first[Math.floor(Math.random() * pool.first.length)];
+  const ln = pool.last[Math.floor(Math.random() * pool.last.length)];
+  return `${fn} ${ln}`;
+}
 
 const SECONDARY_MAP: Record<Position, Position[]> = {
   GK: [],
@@ -2175,22 +2316,27 @@ export function generateYouthProspects(
   count: number,
   seedOffset = 0
 ): YouthProspect[] {
-  const acadLvl = club.facilities.academy; // 1..5
-  const isL1 = club.leagueId === 'idn-liga-1';
+  const acadLvl = club.facilities.academy; // 1..20
+  const country = getCountryByLeagueId(club.leagueId);
+  const isL1 = club.leagueId.endsWith('-liga-1');
+  const repBonus = Math.max(0, Math.round((club.reputation - 60) * 0.25));
   const prospects: YouthProspect[] = [];
 
   for (let i = 0; i < count; i++) {
     const pos = POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
-    const fn = YOUTH_FIRST[Math.floor(Math.random() * YOUTH_FIRST.length)];
-    const ln = YOUTH_LAST[Math.floor(Math.random() * YOUTH_LAST.length)];
+    const fullName = pickYouthName(country.fifaCode, country.zone);
     const age = 16 + Math.floor(Math.random() * 3); // 16-18
 
-    const baseOvr = (isL1 ? 52 : 48) + Math.round(acadLvl * 0.75) + Math.floor(Math.random() * 5);
-    const overall = Math.min(72, baseOvr);
+    const baseOvr =
+      (isL1 ? 52 : 48) +
+      Math.round(repBonus * 0.6) +
+      Math.round(acadLvl * 0.75) +
+      Math.floor(Math.random() * 5);
+    const overall = Math.min(76, baseOvr);
 
     // Smooth 20-level Academy potential ceiling + rare generational wonderkid roll (89-94)
-    const minPot = Math.round(58 + (acadLvl - 1) * 1.05); // Lv1=58 .. Lv20=78
-    const maxPot = Math.round(66 + (acadLvl - 1) * 1.1);  // Lv1=66 .. Lv20=87
+    const minPot = Math.round(58 + (acadLvl - 1) * 1.05 + repBonus * 0.35);
+    const maxPot = Math.round(66 + (acadLvl - 1) * 1.1 + repBonus * 0.45);
     const wonderkidChance = 0.005 + (acadLvl - 1) * 0.0045; // Lv1=0.5% .. Lv20=9%
 
     let potential: number;
@@ -2199,7 +2345,7 @@ export function generateYouthProspects(
       potential = 89 + Math.floor(Math.random() * 6); // 89..94
     } else {
       const rolled = minPot + Math.floor(Math.random() * (maxPot - minPot + 1));
-      potential = Math.max(overall + 3, rolled);
+      potential = Math.max(overall + 3, Math.min(95, rolled));
     }
 
     const secPool = SECONDARY_MAP[pos];
@@ -2217,10 +2363,10 @@ export function generateYouthProspects(
         ? { atk: clamp(overall - 6), mid: clamp(overall + 2), def: clamp(overall - 8), gk: 16 }
         : { atk: clamp(overall + 3), mid: clamp(overall - 8), def: clamp(overall - 22), gk: 16 };
 
-    const localFifa = getCountryByLeagueId(club.leagueId).fifaCode;
+    const localFifa = country.fifaCode;
     prospects.push({
       id: `youth-${club.id}-${Date.now()}-${seedOffset + i}`,
-      name: `${fn} ${ln}`,
+      name: fullName,
       age,
       nationality: localFifa,
       position: pos,
@@ -2677,8 +2823,10 @@ export function runAIClubManagement(
 
   let clubToClubTransfersCount = 0;
   let freeAgentSigningsCount = 0;
+  let aiLoansCount = 0;
   const MAX_CLUB_TO_CLUB_PER_MD = 48;
   const MAX_FA_SIGNINGS_PER_MD = 28;
+  const MAX_AI_LOANS_PER_MD = 5;
 
   for (const club of shuffledClubs) {
     if (club.id === userClubId) continue;
@@ -2728,7 +2876,7 @@ export function runAIClubManagement(
     // 1) Financial protection: if budget is low or wages exceed 115% of wageBudget, offload a surplus player (NEVER below MIN_SQUAD_SIZE)
     if (windowOpen && (club.budget < 80_000 || totalWages > club.wageBudget * 1.15) && squad.length > MIN_SQUAD_SIZE) {
       const candidate = [...squad]
-        .filter((p) => p.position !== 'GK' && !isOnCooldown(p.id))
+        .filter((p) => p.position !== 'GK' && !p.loanInfo && !isOnCooldown(p.id))
         .sort((a, b) => b.wage - a.wage)[0];
       if (candidate) {
         const fee = Math.round((candidate.marketValue * 0.85) / 5000) * 5000;
@@ -2805,6 +2953,7 @@ export function runAIClubManagement(
             p.clubId === club.id ||
             p.clubId === userClubId ||
             p.clubId === EXTERNAL_CLUB_ID ||
+            p.loanInfo ||
             isOnCooldown(p.id)
           ) {
             continue;
@@ -2843,7 +2992,7 @@ export function runAIClubManagement(
           // If squad is already full (>= 28), release weakest non-GK surplus player to make room for upgrade!
           if (squad.length >= 28) {
             const weakest = [...squad]
-              .filter((p) => p.position !== 'GK' && !isOnCooldown(p.id))
+              .filter((p) => p.position !== 'GK' && !p.loanInfo && !isOnCooldown(p.id))
               .sort((a, b) => a.overall - b.overall)[0];
             if (weakest) {
               removeFromClubSquad(club.id, weakest.id);
@@ -2930,6 +3079,88 @@ export function runAIClubManagement(
       }
     }
 
+    // 2c) AI-to-AI Loan Market Activity (secondary to permanent transfers so loan market stays alive!)
+    if (
+      windowOpen &&
+      aiLoansCount < MAX_AI_LOANS_PER_MD &&
+      squad.length < 27 &&
+      club.budget >= 35_000 &&
+      Math.random() < (isRichClub ? 0.05 : 0.1)
+    ) {
+      const borrowerCountry = getCountryByLeagueId(club.leagueId).code;
+      const loanCandidates: Player[] = [];
+      for (const p of players) {
+        if (
+          p.clubId === null ||
+          p.clubId === club.id ||
+          p.clubId === userClubId ||
+          p.clubId === EXTERNAL_CLUB_ID ||
+          p.loanInfo ||
+          isOnCooldown(p.id)
+        ) {
+          continue;
+        }
+        // Focus AI loans on promising young players (U24) or squad depth from bigger/deeper clubs
+        if (p.age > 26) continue;
+        const pIsForeign = isForeignPlayer(p.nationality, club.leagueId);
+        if (pIsForeign && !needsForeign) continue;
+
+        const parentClub = clubById.get(p.clubId);
+        const parentSquad = playersByClub.get(p.clubId);
+        if (!parentClub || !parentSquad || parentSquad.length < MIN_SQUAD_SIZE + 2) continue;
+        if (p.overall < Math.max(52, club.reputation - 8) || p.overall > club.reputation + 9) continue;
+
+        // Ensure parent club doesn't loan out its top-8 irreplaceable starters
+        const parentTop8 = [...parentSquad]
+          .sort((a, b) => b.overall - a.overall)
+          .slice(0, 8)
+          .some((s) => s.id === p.id);
+        if (parentTop8 && p.age >= 22) continue;
+
+        const parentCountry = getCountryByLeagueId(parentClub.leagueId).code;
+        if (parentCountry !== borrowerCountry && Math.random() > 0.3) continue;
+        loanCandidates.push(p);
+      }
+
+      if (loanCandidates.length > 0) {
+        const pick = loanCandidates[Math.floor(Math.random() * Math.min(8, loanCandidates.length))];
+        const parentId = pick.clubId!;
+        const parentClub = clubById.get(parentId);
+        const loanFee = getLoanFeeEur(pick);
+        if (parentClub && club.budget >= loanFee * 1.2) {
+          club.budget -= loanFee;
+          parentClub.budget += loanFee;
+          recordSpend(club.id, 'transferSpentEur', loanFee);
+          recordSpend(parentId, 'transferReceivedEur', loanFee);
+          removeFromClubSquad(parentId, pick.id);
+          pick.clubId = club.id;
+          pick.loanInfo = {
+            fromClubId: parentClub.id,
+            fromClubName: parentClub.name,
+            toClubId: club.id,
+            toClubName: club.name,
+            endSeason: season,
+            wageSharePct: 70,
+          };
+          squad.push(pick);
+          playersByClub.set(club.id, squad);
+          markMoved(pick.id);
+          aiLoansCount += 1;
+          news.push({
+            id: `tr-${matchday}-${pick.id}-${club.id}-ai-loan`,
+            season,
+            matchday,
+            playerName: pick.name,
+            position: pick.position,
+            fromClubName: parentClub.name,
+            toClubName: club.name,
+            feeEur: loanFee,
+            type: 'LOAN',
+          });
+        }
+      }
+    }
+
     // 3) Smart Facility Reinvestment (up to Lv 20!) when AI club has comfortable surplus from AFC/league prizes
     if ((matchday % 5 === 0 || isUltraRich) && club.budget > 850_000 && Math.random() < (isUltraRich ? 0.6 : 0.35)) {
       const keys: FacilityKey[] = ['training', 'stadium', 'academy'];
@@ -2955,4 +3186,119 @@ export function runAIClubManagement(
   }
 
   return news;
+}
+
+// ---------------------------------------------------------------------------
+// Player Loan System (Pinjaman Pemain In/Out)
+// ---------------------------------------------------------------------------
+
+/**
+ * Computes a realistic one-season loan fee (~10-16% of market value).
+ */
+export function getLoanFeeEur(player: Player): number {
+  const pct = player.age <= 22 ? 0.08 : player.age <= 27 ? 0.12 : 0.1;
+  return Math.max(10_000, Math.round((player.marketValue * pct) / 5_000) * 5_000);
+}
+
+/**
+ * Evaluates whether an AI parent club agrees to loan out a player to the user's club.
+ */
+export function evaluateLoanInOffer(
+  player: Player,
+  buyer: Club,
+  seller: Club | undefined,
+  sellerSquad: Player[],
+  wageSharePct: number,
+  offeredFeeEur?: number
+): { accepted: boolean; feeEur: number; counterFeeEur?: number; reason: string } {
+  const baseFeeEur = getLoanFeeEur(player);
+  // Higher wage coverage (80-100%) discounts the minimum loan fee demanded by parent club
+  const wageDiscount =
+    wageSharePct >= 100 ? 0.65 : wageSharePct >= 80 ? 0.82 : wageSharePct >= 60 ? 1.0 : 1.25;
+  const minRequiredFee = Math.max(
+    5_000,
+    Math.round((baseFeeEur * wageDiscount) / 5_000) * 5_000
+  );
+  const feeEur = offeredFeeEur !== undefined ? offeredFeeEur : minRequiredFee;
+
+  if (player.loanInfo) {
+    return { accepted: false, feeEur, reason: 'Pemain sedang menjalani masa pinjaman.' };
+  }
+  if (!seller) {
+    return { accepted: false, feeEur, reason: 'Pemain Free Agent tidak bisa dipinjam.' };
+  }
+  if (sellerSquad.length <= MIN_SQUAD_SIZE) {
+    return {
+      accepted: false,
+      feeEur,
+      reason: `${seller.name} menolak karena kedalaman skuad terlalu tipis (${sellerSquad.length}/${MIN_SQUAD_SIZE}).`,
+    };
+  }
+  if (buyer.budget < feeEur) {
+    return {
+      accepted: false,
+      feeEur,
+      reason: 'Dana kas klub tidak cukup untuk membayar biaya pinjaman ini.',
+    };
+  }
+  const top11Cut = [...sellerSquad]
+    .sort((a, b) => b.overall - a.overall)
+    .slice(0, 11)
+    .map((p) => p.id);
+  const isKeyStarter =
+    top11Cut.includes(player.id) && player.age >= 24 && player.overall >= seller.reputation - 2;
+  // Key starters require a premium loan fee (1.6x) unless buyer is much more reputable
+  const finalMinFee =
+    isKeyStarter && buyer.reputation < seller.reputation + 8
+      ? Math.round((minRequiredFee * 1.65) / 5_000) * 5_000
+      : minRequiredFee;
+
+  if (isKeyStarter && buyer.reputation < seller.reputation - 6) {
+    return {
+      accepted: false,
+      feeEur,
+      reason: `${seller.name} menolak meminjamkan bintang utama (${player.name}) ke klub dengan reputasi jauh di bawah mereka.`,
+    };
+  }
+  if (wageSharePct < 40) {
+    return {
+      accepted: false,
+      feeEur,
+      reason: `${seller.name} meminta klub Anda menanggung minimal 40% gaji mingguan.`,
+    };
+  }
+  if (feeEur < finalMinFee) {
+    return {
+      accepted: false,
+      feeEur,
+      counterFeeEur: finalMinFee,
+      reason: `${seller.name} menilai biaya pinjaman untuk ${player.name} terlalu rendah pada skema gaji ${wageSharePct}%.`,
+    };
+  }
+  return {
+    accepted: true,
+    feeEur,
+    reason: `${seller.name} menyetujui peminjaman ${player.name} selama 1 musim (tanggungan gaji ${wageSharePct}%).`,
+  };
+}
+
+/**
+ * Picks a suitable AI destination club to take a user's player on loan
+ * (prefers clubs from the same country or slightly lower reputation needing depth).
+ */
+export function pickLoanDestinationClub(
+  player: Player,
+  userClub: Club,
+  allClubs: Club[]
+): Club | undefined {
+  const userCountry = getCountryByLeagueId(userClub.leagueId).code;
+  const candidates = allClubs
+    .filter((c) => c.id !== userClub.id && c.reputation >= 45 && c.reputation <= userClub.reputation + 6)
+    .map((c) => {
+      const sameCountry = getCountryByLeagueId(c.leagueId).code === userCountry ? 20 : 0;
+      const repFit = -Math.abs(player.overall - (c.reputation - 2));
+      return { club: c, score: sameCountry + repFit + Math.random() * 12 };
+    })
+    .sort((a, b) => b.score - a.score);
+  return candidates[0]?.club;
 }

@@ -1,7 +1,7 @@
 import type { LanguageCode } from '@/lib/types/game';
 
 const id = {
-  appTagline: 'Manajer Sepak Bola Cepat • Indonesia Edition',
+  appTagline: 'Manajer Sepak Bola Cepat • AFC Edition (47 Negara)',
   nav: {
     dashboard: 'Dashboard',
     squad: 'Skuad & Taktik',
@@ -153,7 +153,7 @@ const id = {
 type TranslationDict = typeof id;
 
 const en: TranslationDict = {
-  appTagline: 'Fast Web Football Manager • Indonesia Edition',
+  appTagline: 'Fast Web Football Manager • AFC Edition (47 Nations)',
   nav: {
     dashboard: 'Dashboard',
     squad: 'Squad & Tactics',

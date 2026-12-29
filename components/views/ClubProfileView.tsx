@@ -16,14 +16,16 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
+import { FormationPitchCard } from '@/components/FormationPitchCard';
 import { computeStandings } from '@/lib/competition/competitionEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
 import { getForeignPlayerLimit, isForeignPlayer } from '@/lib/engine/managementEngine';
+import { buildPureBestLineupForClub } from '@/lib/engine/matchEngine';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { POSITIONS } from '@/lib/types/game';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
-import { getEffectiveSlotRating, POSITION_ZONE } from '@/lib/utils/positions';
+import { POSITION_ZONE } from '@/lib/utils/positions';
 
 export function ClubProfileView() {
   const {
@@ -48,6 +50,7 @@ export function ClubProfileView() {
   const [tab, setTab] = useState<'overview' | 'xi' | 'squad' | 'matches' | 'transfers'>('overview');
   const [transferSeasonFilter, setTransferSeasonFilter] = useState<string>(season);
   const [xiMode, setXiMode] = useState<'formation' | 'list'>('formation');
+  const [xiBadgeMode, setXiBadgeMode] = useState<'rating' | 'ovr'>('rating');
   const [squadSortBy, setSquadSortBy] = useState<
     'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
   >('overall');
@@ -313,10 +316,14 @@ export function ClubProfileView() {
 
   const country = getCountryByLeagueId(club.leagueId);
   const formDef = FORMATIONS[club.tactics.formation];
+  // For opponent AI clubs, always compute & display their pure Best Starting XI (ignoring temporary fatigue)
+  const displayLineup = isOwnClub
+    ? club.tactics.lineup
+    : buildPureBestLineupForClub(club.tactics.formation, squad, club.leagueId).lineup;
   const xiOvr = Math.round(
     formDef.slots.reduce((s, slot) => {
-      const p = playersById.get(club.tactics.lineup[slot.slotKey]);
-      return s + (p ? getEffectiveSlotRating(p, slot.position) : 50);
+      const p = playersById.get(displayLineup[slot.slotKey]);
+      return s + (p ? p.overall : 50);
     }, 0) / 11
   );
 
@@ -613,72 +620,106 @@ export function ClubProfileView() {
         </div>
       )}
 
-      {/* TAB 2: STARTING XI (2D Formation Pitch + List Toggle) */}
+      {/* TAB 2: STARTING XI (Compact FotMob-Style Formation Pitch + List Toggle) */}
       {tab === 'xi' && (
         <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-xs font-mono uppercase text-zinc-500 font-bold">
               Formasi {club.tactics.formation} • Mentalitas {club.tactics.mentality} • OVR XI {xiOvr}
             </div>
-            <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
-              <button
-                onClick={() => setXiMode('formation')}
-                className={`px-3 py-1 text-xs font-bold cursor-pointer ${
-                  xiMode === 'formation'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                    : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-              >
-                Formasi
-              </button>
-              <button
-                onClick={() => setXiMode('list')}
-                className={`px-3 py-1 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
-                  xiMode === 'list'
-                    ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
-                    : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                }`}
-              >
-                Daftar
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {xiMode === 'formation' && (
+                <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
+                  <button
+                    onClick={() => setXiBadgeMode('rating')}
+                    className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                      xiBadgeMode === 'rating'
+                        ? 'bg-emerald-600 text-white'
+                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    Statistik Musim
+                  </button>
+                  <button
+                    onClick={() => setXiBadgeMode('ovr')}
+                    className={`px-2.5 py-1 text-[11px] font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+                      xiBadgeMode === 'ovr'
+                        ? 'bg-emerald-600 text-white'
+                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    OVR
+                  </button>
+                </div>
+              )}
+              <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
+                <button
+                  onClick={() => setXiMode('formation')}
+                  className={`px-3 py-1 text-xs font-bold cursor-pointer ${
+                    xiMode === 'formation'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                      : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  Formasi
+                </button>
+                <button
+                  onClick={() => setXiMode('list')}
+                  className={`px-3 py-1 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+                    xiMode === 'list'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                      : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  Daftar
+                </button>
+              </div>
             </div>
           </div>
 
           {xiMode === 'formation' ? (
-            <div className="relative mx-auto w-full max-w-2xl aspect-[4/5] sm:aspect-[10/11] bg-emerald-800 border-2 border-emerald-950 overflow-hidden select-none">
-              {/* Pitch Lines */}
-              <div className="absolute inset-3 border border-white/30 pointer-events-none" />
-              <div className="absolute left-3 right-3 top-1/2 h-px bg-white/30 pointer-events-none" />
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border border-white/30 pointer-events-none" />
-              <div className="absolute left-1/2 top-3 -translate-x-1/2 w-44 h-16 border-b border-x border-white/30 pointer-events-none" />
-              <div className="absolute left-1/2 bottom-3 -translate-x-1/2 w-44 h-16 border-t border-x border-white/30 pointer-events-none" />
-
-              {formDef.slots.map((slot) => {
-                const p = playersById.get(club.tactics.lineup[slot.slotKey]);
-                if (!p) return null;
-                return (
-                  <button
-                    key={slot.slotKey}
-                    onClick={() => openPlayerProfile(p.id)}
-                    style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-                    className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer"
-                  >
-                    <div className="w-11 h-11 rounded-full bg-emerald-600 group-hover:bg-emerald-500 border-2 border-white shadow-md flex flex-col items-center justify-center text-white leading-none transition-transform group-hover:scale-105">
-                      <span className="text-xs font-mono font-black">{p.overall}</span>
-                      <span className="text-[8px] font-mono opacity-90">{slot.position}</span>
-                    </div>
-                    <span className="mt-1 px-1.5 py-0.5 bg-zinc-950/85 text-white text-[10px] font-semibold leading-none max-w-[104px] inline-flex items-center gap-1">
-                      <CountryFlag code={p.nationality} size="xs" />
-                      <span className="truncate">{p.name.split(' ').slice(-1)[0]}</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <FormationPitchCard
+              formation={club.tactics.formation}
+              clubColor={club.primaryColor}
+              headerIcon={<CompetitionLogo logoUrl={league.logoUrl} name={league.name} size="xs" />}
+              headerTitle={xiBadgeMode === 'rating' ? 'Statistik musim' : 'Kekuatan XI Terbaik'}
+              headerRight={isOwnClub ? `XI aktif • ${club.tactics.formation}` : `XI terbaik • ${club.tactics.formation}`}
+              interactive
+              onClickSlot={(_slotKey, _pos, p) => {
+                if (p) openPlayerProfile(p.id);
+              }}
+              getSlotInfo={(slotKey) => {
+                const p = playersById.get(displayLineup[slotKey]);
+                if (!p) {
+                  return { badgeText: '—', badgeTone: 'neutral' };
+                }
+                const hasRating =
+                  xiBadgeMode === 'rating' &&
+                  p.seasonStats.appearances > 0 &&
+                  p.seasonStats.avgRating > 0;
+                if (hasRating) {
+                  const rtg = p.seasonStats.avgRating;
+                  return {
+                    player: p,
+                    badgeText: rtg.toFixed(2).replace('.', ','),
+                    badgeTone: rtg >= 7.0 ? 'green' : rtg >= 6.45 ? 'orange' : 'red',
+                    goals: p.seasonStats.goals,
+                    assists: p.seasonStats.assists,
+                  };
+                }
+                return {
+                  player: p,
+                  badgeText: String(p.overall),
+                  badgeTone: p.overall >= 75 ? 'green' : p.overall >= 67 ? 'sky' : 'orange',
+                  goals: p.seasonStats.goals,
+                  assists: p.seasonStats.assists,
+                };
+              }}
+            />
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {formDef.slots.map((slot) => {
-                const p = playersById.get(club.tactics.lineup[slot.slotKey]);
+                const p = playersById.get(displayLineup[slot.slotKey]);
                 if (!p) return null;
                 return (
                   <button

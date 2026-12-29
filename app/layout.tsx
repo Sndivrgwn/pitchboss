@@ -16,7 +16,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'PitchBoss — Web Football Manager',
   description:
-    'Game manajemen sepak bola berbasis web yang cepat dimainkan dengan data Liga 1 & Liga 2 Indonesia.',
+    'Game manajemen sepak bola berbasis web cepat dengan 47 negara AFC, ACLE/ACL2/ACGL, dan fitur karier lengkap.',
   appleWebApp: {
     capable: true,
     title: 'PitchBoss',

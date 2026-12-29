@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, GripVertical, RefreshCw, Sparkles, X } from 'lucide-react';
 import { CountryFlag } from '@/components/CountryFlag';
+import { FormationPitchCard } from '@/components/FormationPitchCard';
 import { PlayerProfileModal } from '@/components/PlayerProfileModal';
 import { FORMATIONS } from '@/lib/constants/formations';
 import {
@@ -23,7 +24,7 @@ import {
   type Position,
 } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
-import { getEffectiveSlotRating, getPositionFit, type PositionFitResult } from '@/lib/utils/positions';
+import { getEffectiveSlotRating, getPositionFit } from '@/lib/utils/positions';
 
 const POSITION_ORDER: Record<Position, number> = {
   GK: 1,
@@ -53,20 +54,6 @@ type SortKey =
   | 'contractYears'
   | 'wage'
   | 'rating';
-
-function fitBadgeStyle(fit: PositionFitResult['fit']) {
-  switch (fit) {
-    case 'NATURAL':
-      return 'bg-emerald-600 text-white border-emerald-700';
-    case 'SECONDARY':
-      return 'bg-sky-600 text-white border-sky-700';
-    case 'ADEQUATE':
-      return 'bg-amber-500 text-zinc-950 border-amber-600';
-    case 'OUT_OF_POSITION':
-    case 'EMERGENCY_GK':
-      return 'bg-red-600 text-white border-red-700';
-  }
-}
 
 const AUTO_PICK_OPTIONS: { id: AutoPickMode; label: string; short: string }[] = [
   { id: 'OVR', label: 'OVR Terbaik', short: 'OVR' },
@@ -524,11 +511,11 @@ export function SquadTacticsView() {
         </button>
       </div>
 
-      {/* Main Split: Drag & Drop Tactical Pitch + Sortable Squad Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+      {/* Main Split: Compact FotMob-Style Drag & Drop Tactical Pitch + Sortable Squad Table */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* Interactive Drag & Drop Pitch */}
         <section
-          className={`lg:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4 space-y-3 ${
+          className={`lg:col-span-5 xl:col-span-4 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4 space-y-3 ${
             mobilePane === 'squad' ? 'hidden lg:block' : 'block'
           }`}
         >
@@ -538,7 +525,7 @@ export function SquadTacticsView() {
                 {t.squad.pitchTitle} ({userClub.tactics.formation})
               </h2>
               <p className="text-[11px] text-zinc-500 mt-0.5">
-                Drag &amp; drop pemain ke slot lapangan, atau klik slot untuk menukar.
+                Drag &amp; drop pemain ke slot, atau klik slot untuk menukar.
               </p>
             </div>
             {selectedSlotDef && (
@@ -552,88 +539,70 @@ export function SquadTacticsView() {
             )}
           </div>
 
-          {/* Pitch Canvas */}
-          <div className="relative w-full aspect-[3/4] bg-[#166534] dark:bg-[#114826] border-2 border-emerald-900/40 overflow-hidden select-none">
-            <div className="absolute inset-3 border border-white/25 pointer-events-none" />
-            <div className="absolute left-3 right-3 top-1/2 h-px bg-white/25 pointer-events-none" />
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-20 h-20 rounded-full border border-white/25 pointer-events-none" />
-            <div className="absolute left-1/2 top-3 -translate-x-1/2 w-36 h-12 border border-t-0 border-white/25 pointer-events-none" />
-            <div className="absolute left-1/2 bottom-3 -translate-x-1/2 w-36 h-12 border border-b-0 border-white/25 pointer-events-none" />
-
-            {/* 11 Draggable & Droppable Player Nodes */}
-            {formDef.slots.map((slot) => {
-              const pid = lineup[slot.slotKey];
+          <FormationPitchCard
+            formation={userClub.tactics.formation}
+            clubColor={userClub.primaryColor}
+            headerTitle={t.squad.pitchTitle}
+            headerRight={`${userClub.tactics.formation} • Eff ${xiStats.xiEff}`}
+            interactive
+            draggableNodes
+            showPositionSubtag
+            selectedSlotKey={selectedSlotKey}
+            dragOverSlotKey={dragOverSlotKey}
+            onDragStartSlot={(e, _slotKey, p) => handleDragStartPlayer(e, p.id)}
+            onDragOverSlot={(_e, slotKey) => {
+              if (dragOverSlotKey !== slotKey) setDragOverSlotKey(slotKey);
+            }}
+            onDragLeaveSlot={(slotKey) => {
+              if (dragOverSlotKey === slotKey) setDragOverSlotKey(null);
+            }}
+            onDropSlot={(e, slotKey) => handleDropOnSlot(e, slotKey)}
+            onClickSlot={(slotKey) => {
+              if (selectedSlotKey === slotKey) {
+                setSelectedSlotKey(null);
+              } else {
+                setSelectedSlotKey(slotKey);
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setMobilePane('squad');
+                }
+              }
+            }}
+            getSlotInfo={(slotKey, position) => {
+              const pid = lineup[slotKey];
               const p = pid ? playersById.get(pid) : undefined;
-              const isSelected = selectedSlotKey === slot.slotKey;
-              const isDragOver = dragOverSlotKey === slot.slotKey;
-              const fitRes = p ? getPositionFit(p, slot.position) : null;
-              const effRating = p ? Math.round(getEffectiveSlotRating(p, slot.position)) : 0;
-
-              return (
-                <div
-                  key={slot.slotKey}
-                  draggable={Boolean(p)}
-                  onDragStart={(e) => p && handleDragStartPlayer(e, p.id)}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (dragOverSlotKey !== slot.slotKey) setDragOverSlotKey(slot.slotKey);
-                  }}
-                  onDragLeave={() => {
-                    if (dragOverSlotKey === slot.slotKey) setDragOverSlotKey(null);
-                  }}
-                  onDrop={(e) => handleDropOnSlot(e, slot.slotKey)}
-                  onClick={() => {
-                    if (isSelected) {
-                      setSelectedSlotKey(null);
-                    } else {
-                      setSelectedSlotKey(slot.slotKey);
-                      // On mobile, tapping a pitch slot switches right to squad list for easy 1-tap swap
-                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                        setMobilePane('squad');
-                      }
-                    }
-                  }}
-                  style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-grab active:cursor-grabbing transition-transform ${
-                    isSelected || isDragOver ? 'scale-115 z-20' : 'z-10 hover:scale-105'
-                  }`}
-                >
-                  <div
-                    className={`w-10 h-10 rounded-full border-2 flex flex-col items-center justify-center shadow-sm ${
-                      isDragOver
-                        ? 'bg-amber-300 text-zinc-950 border-white ring-4 ring-white/70'
-                        : isSelected
-                        ? 'bg-white text-zinc-950 border-amber-400 ring-4 ring-amber-400/50'
-                        : fitRes
-                        ? fitBadgeStyle(fitRes.fit)
-                        : 'bg-zinc-800 text-white border-zinc-600'
-                    }`}
-                  >
-                    <span className="text-[11px] font-mono font-black leading-none">
-                      {effRating}
-                    </span>
-                    <span className="text-[8px] font-mono uppercase leading-none mt-0.5 opacity-90">
-                      {slot.position}
-                    </span>
-                  </div>
-                  <span className="mt-1 px-1.5 py-0.5 bg-zinc-950/85 text-white text-[10px] font-semibold leading-none max-w-[98px] inline-flex items-center gap-1">
-                    {p && <CountryFlag code={p.nationality} size="xs" />}
-                    <span className="truncate">{p ? p.name.split(' ').slice(-1)[0] : 'Kosong'}</span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+              if (!p) {
+                return { badgeText: '—', badgeTone: 'neutral' };
+              }
+              const fitRes = getPositionFit(p, position);
+              const effRating = Math.round(getEffectiveSlotRating(p, position));
+              const badgeTone =
+                fitRes.fit === 'NATURAL'
+                  ? 'green'
+                  : fitRes.fit === 'SECONDARY'
+                  ? 'sky'
+                  : fitRes.fit === 'ADEQUATE'
+                  ? 'orange'
+                  : 'red';
+              return {
+                player: p,
+                badgeText: String(effRating),
+                badgeTone,
+                fit: fitRes.fit,
+                lowStamina: p.stamina < 65,
+                goals: p.seasonStats.goals,
+                assists: p.seasonStats.assists,
+              };
+            }}
+          />
 
           {/* Position Fit Legend */}
-          <div className="flex flex-wrap gap-3 text-[10px] font-mono text-zinc-500 pt-1">
+          <div className="flex flex-wrap justify-center gap-3 text-[10px] font-mono text-zinc-500 pt-1">
             <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block" />
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
               {t.squad.fitNatural} (100%)
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-sky-600 inline-block" />
+              <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block" />
               {t.squad.fitSecondary} (88-97%)
             </span>
             <span className="flex items-center gap-1">
@@ -641,7 +610,7 @@ export function SquadTacticsView() {
               {t.squad.fitAdequate} (78-86%)
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-600 inline-block" />
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
               {t.squad.fitOut}
             </span>
           </div>
@@ -649,7 +618,7 @@ export function SquadTacticsView() {
 
         {/* Sortable & Draggable Squad Table (Desktop) + Game Cards (Mobile) */}
         <section
-          className={`lg:col-span-7 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden ${
+          className={`lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden ${
             mobilePane === 'pitch' ? 'hidden lg:block' : 'block'
           }`}
         >

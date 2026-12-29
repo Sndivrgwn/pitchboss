@@ -1,6 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
+import { z } from 'zod';
 import {
   buildDynamicSlotsByLeague,
   computeAfcCoefficientRankings,
@@ -53,6 +54,7 @@ import {
   evaluateClubTransferBid,
   evaluateContractRenewal,
   evaluateIncomingOfferCounter,
+  evaluateLoanInOffer,
   evaluatePlayerContractOffer,
   evaluateScoutReportForPlayer,
   evaluateSponsorTarget,
@@ -71,6 +73,7 @@ import {
   getForeignPlayerLimit,
   getForeignQuotaRules,
   getFreeAgentSigningBonusEur,
+  getLoanFeeEur,
   getScoutExpirySeason,
   getWeeklyBroadcastIncome,
   getWeeklyFacilityUpkeep,
@@ -81,6 +84,7 @@ import {
   maintainAnnualYouthPopulation,
   MAX_FACILITY_LEVEL,
   MIN_SQUAD_SIZE,
+  pickLoanDestinationClub,
   promoteProspectToPlayer,
   resolveScoutSearchMission,
   runAIClubManagement,
@@ -115,6 +119,7 @@ import {
   type YouthProspect,
 } from '@/lib/engine/managementEngine';
 import {
+  buildPureBestLineupForClub,
   computeAdaptiveAITactics,
   computeMatchRewards,
   pickClubNaturalFormation,
@@ -123,7 +128,10 @@ import {
   type PlayerMatchDelta,
 } from '@/lib/engine/matchEngine';
 import {
+  ClubSchema,
   DatabaseSchema,
+  LeagueSchema,
+  PlayerSchema,
   type Club,
   type CurrencyCode,
   type Fixture,
@@ -269,6 +277,15 @@ interface GameState extends GameSettings {
     squadRole?: SquadRole
   ) => TransferNegotiationResult;
   sellUserPlayer: (playerId: string) => { ok: boolean; message: string; feeEur?: number };
+  loanInPlayer: (
+    playerId: string,
+    wageSharePct?: number,
+    optionToBuyEur?: number,
+    offeredFeeEur?: number
+  ) => { ok: boolean; message: string; feeEur?: number; counterFeeEur?: number };
+  loanOutPlayer: (playerId: string, targetClubId?: string) => { ok: boolean; message: string };
+  recallLoanedPlayer: (playerId: string) => { ok: boolean; message: string };
+  exerciseLoanBuyOption: (playerId: string) => { ok: boolean; message: string };
   toggleTransferList: (playerId: string) => { ok: boolean; message: string };
   renewPlayerContract: (
     playerId: string,
@@ -565,6 +582,39 @@ function getSimulatedLeagueIds(
   return active;
 }
 
+/**
+ * Keeps every AI club's stored `tactics.lineup` and `bench` synced to their
+ * PURE Best XI (ranked by OVR & position fit, ignoring temporary fatigue) so
+ * Club Profile views always display the opponent's genuine Best Starting XI.
+ */
+function syncAllAIBestLineups(
+  clubs: Club[],
+  players: Player[],
+  userClubId?: string | null
+): void {
+  const byClub = new Map<string, Player[]>();
+  for (const p of players) {
+    if (!p.clubId) continue;
+    let arr = byClub.get(p.clubId);
+    if (!arr) {
+      arr = [];
+      byClub.set(p.clubId, arr);
+    }
+    arr.push(p);
+  }
+  for (const c of clubs) {
+    if (c.id === userClubId) continue;
+    const sq = byClub.get(c.id) ?? [];
+    if (sq.length === 0) continue;
+    const { lineup, bench } = buildPureBestLineupForClub(c.tactics.formation, sq, c.leagueId);
+    c.tactics = {
+      ...c.tactics,
+      lineup,
+      bench,
+    };
+  }
+}
+
 function normalizeBalancedWages(
   clubs: Club[],
   players: Player[],
@@ -584,31 +634,109 @@ function normalizeBalancedWages(
     );
     p.wage = computeRealisticWeeklyWage(p.marketValue, p.overall);
   }
+  const byClub = new Map<string, Player[]>();
+  for (const p of players) {
+    if (!p.clubId) continue;
+    let arr = byClub.get(p.clubId);
+    if (!arr) {
+      arr = [];
+      byClub.set(p.clubId, arr);
+    }
+    arr.push(p);
+  }
   for (const c of clubs) {
-    const clubPlayers = players.filter((p) => p.clubId === c.id);
+    const clubPlayers = byClub.get(c.id) ?? [];
     const totalWages = clubPlayers.reduce((s, p) => s + p.wage, 0);
     c.wageBudget = Math.max(8000, Math.round((totalWages * 1.35) / 500) * 500);
-    // Give AI clubs varied natural formations on fresh career start (never touch user club or existing saves)
-    if (assignAiFormations && c.id !== userClubId && c.tactics.formation === '4-3-3') {
-      const naturalForm = pickClubNaturalFormation(c);
-      if (naturalForm !== '4-3-3') {
-        const { lineup, bench } = buildBestLineupForClub(
-          naturalForm,
-          clubPlayers,
-          c.leagueId,
-          undefined,
-          false,
-          'BALANCED'
-        );
-        c.tactics = {
-          ...c.tactics,
-          formation: naturalForm,
-          lineup,
-          bench,
-        };
-      }
+    if (c.id !== userClubId) {
+      const targetForm =
+        assignAiFormations && c.tactics.formation === '4-3-3'
+          ? pickClubNaturalFormation(c)
+          : c.tactics.formation;
+      const { lineup, bench } = buildPureBestLineupForClub(
+        targetForm,
+        clubPlayers,
+        c.leagueId
+      );
+      c.tactics = {
+        ...c.tactics,
+        formation: targetForm,
+        lineup,
+        bench,
+      };
     }
   }
+}
+
+const SAVE_SCHEMA_VERSION = 2;
+let persistQueue: Promise<void> = Promise.resolve();
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePersist(fn: () => Promise<void>, delayMs = 400): void {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    void fn();
+  }, delayMs);
+}
+
+function buildSaveSlotRecord(s: GameState): SaveSlotRecord | null {
+  if (!s.saveId || !s.userClubId) return null;
+  const club = s.clubs.find((c) => c.id === s.userClubId);
+  const league = s.leagues.find((l) => l.id === club?.leagueId);
+  return {
+    id: s.saveId,
+    schemaVersion: SAVE_SCHEMA_VERSION,
+    name: `${club?.name ?? 'Klub'} (${s.season})`,
+    clubId: s.userClubId,
+    clubName: club?.name ?? 'Klub',
+    leagueName: league?.name ?? 'Liga',
+    season: s.season,
+    matchday: s.currentMatchday,
+    updatedAt: new Date().toISOString(),
+    leagues: s.leagues,
+    clubs: s.clubs,
+    players: s.players,
+    fixtures: s.fixtures,
+    lastSeasonResolution: s.lastSeasonResolution,
+    trainingFocus: s.trainingFocus,
+    autoPickMode: s.autoPickMode,
+    youthProspects: s.youthProspects,
+    transferNews: s.transferNews,
+    newsItems: s.newsItems,
+    incomingOffers: s.incomingOffers,
+    transferListedIds: s.transferListedIds,
+    recentlySignedPlayers: s.recentlySignedPlayers,
+    pendingTransfers: s.pendingTransfers,
+    hiredScouts: s.hiredScouts,
+    scoutAssignments: s.scoutAssignments,
+    scoutReports: s.scoutReports,
+    scoutHistory: s.scoutHistory,
+    ticketPriceEur: s.ticketPriceEur,
+    ticketPrices: s.ticketPrices,
+    wageAllocationPct: s.wageAllocationPct,
+    autoRenewConfig: s.autoRenewConfig,
+    friendlyMatches: s.friendlyMatches,
+    clubSpendBySeason: s.clubSpendBySeason,
+    sponsorTier: s.sponsorTier,
+    sponsorContracts: s.sponsorContracts,
+    bankLoans: s.bankLoans,
+    financeLedger: s.financeLedger,
+    seasonHistory: s.seasonHistory,
+    leagueChampionsHistory: s.leagueChampionsHistory,
+    playerHistory: s.playerHistory,
+    registeredForeignIds: s.registeredForeignIds,
+    weeklySnapshots: s.weeklySnapshots,
+    managerProfile: s.managerProfile,
+    jobOffers: s.jobOffers,
+    cupMatches: s.cupMatches,
+    afcTournaments: s.afcTournaments,
+    afcChampionsHistory: s.afcChampionsHistory,
+    afcCoefficients: s.afcCoefficients,
+    clubRankings: s.clubRankings,
+    consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
+    gameOverReason: s.gameOverReason,
+  };
 }
 
 const DEFAULT_MANAGER: ManagerProfile = {
@@ -1253,146 +1381,54 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   persistCurrentCareer: async () => {
     const s = get();
-    if (!s.saveId || !s.userClubId) return;
-    const club = s.clubs.find((c) => c.id === s.userClubId);
-    const league = s.leagues.find((l) => l.id === club?.leagueId);
-    const now = new Date().toISOString();
+    const record = buildSaveSlotRecord(s);
+    if (!record) return;
 
-    const record: SaveSlotRecord = {
-      id: s.saveId,
-      name: `${club?.name ?? 'Klub'} (${s.season})`,
-      clubId: s.userClubId,
-      clubName: club?.name ?? 'Klub',
-      leagueName: league?.name ?? 'Liga',
-      season: s.season,
-      matchday: s.currentMatchday,
-      updatedAt: now,
-      leagues: s.leagues,
-      clubs: s.clubs,
-      players: s.players,
-      fixtures: s.fixtures,
-      lastSeasonResolution: s.lastSeasonResolution,
-      trainingFocus: s.trainingFocus,
-      autoPickMode: s.autoPickMode,
-      youthProspects: s.youthProspects,
-      transferNews: s.transferNews,
-      newsItems: s.newsItems,
-      incomingOffers: s.incomingOffers,
-      transferListedIds: s.transferListedIds,
-      recentlySignedPlayers: s.recentlySignedPlayers,
-      pendingTransfers: s.pendingTransfers,
-      hiredScouts: s.hiredScouts,
-      scoutAssignments: s.scoutAssignments,
-      scoutReports: s.scoutReports,
-      scoutHistory: s.scoutHistory,
-      ticketPriceEur: s.ticketPriceEur,
-      ticketPrices: s.ticketPrices,
-      wageAllocationPct: s.wageAllocationPct,
-      autoRenewConfig: s.autoRenewConfig,
-      friendlyMatches: s.friendlyMatches,
-      clubSpendBySeason: s.clubSpendBySeason,
-      sponsorTier: s.sponsorTier,
-      sponsorContracts: s.sponsorContracts,
-      bankLoans: s.bankLoans,
-      financeLedger: s.financeLedger,
-      seasonHistory: s.seasonHistory,
-      leagueChampionsHistory: s.leagueChampionsHistory,
-      playerHistory: s.playerHistory,
-      registeredForeignIds: s.registeredForeignIds,
-      weeklySnapshots: s.weeklySnapshots,
-      managerProfile: s.managerProfile,
-      jobOffers: s.jobOffers,
-      cupMatches: s.cupMatches,
-      afcTournaments: s.afcTournaments,
-      afcChampionsHistory: s.afcChampionsHistory,
-      afcCoefficients: s.afcCoefficients,
-      clubRankings: s.clubRankings,
-      consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
-      gameOverReason: s.gameOverReason,
-    };
-
-    await saveCareerToDexie(record);
-    const saves = await listSaveSlots();
-    set({ saveSlots: saves, lastSavedAt: now });
+    // Serialize Dexie writes so rapid mutations never race/overwrite newer state
+    persistQueue = persistQueue.then(async () => {
+      await saveCareerToDexie(record);
+      const saves = await listSaveSlots();
+      set({ saveSlots: saves, lastSavedAt: record.updatedAt });
+    });
+    await persistQueue;
   },
 
   exportActiveSaveJson: () => {
-    const s = get();
-    if (!s.saveId || !s.userClubId) return null;
-    const club = s.clubs.find((c) => c.id === s.userClubId);
-    const league = s.leagues.find((l) => l.id === club?.leagueId);
-    const record: SaveSlotRecord = {
-      id: s.saveId,
-      name: `${club?.name ?? 'Klub'} (${s.season})`,
-      clubId: s.userClubId,
-      clubName: club?.name ?? 'Klub',
-      leagueName: league?.name ?? 'Liga',
-      season: s.season,
-      matchday: s.currentMatchday,
-      updatedAt: new Date().toISOString(),
-      leagues: s.leagues,
-      clubs: s.clubs,
-      players: s.players,
-      fixtures: s.fixtures,
-      lastSeasonResolution: s.lastSeasonResolution,
-      trainingFocus: s.trainingFocus,
-      autoPickMode: s.autoPickMode,
-      youthProspects: s.youthProspects,
-      transferNews: s.transferNews,
-      newsItems: s.newsItems,
-      incomingOffers: s.incomingOffers,
-      transferListedIds: s.transferListedIds,
-      recentlySignedPlayers: s.recentlySignedPlayers,
-      pendingTransfers: s.pendingTransfers,
-      hiredScouts: s.hiredScouts,
-      scoutAssignments: s.scoutAssignments,
-      scoutReports: s.scoutReports,
-      scoutHistory: s.scoutHistory,
-      ticketPriceEur: s.ticketPriceEur,
-      ticketPrices: s.ticketPrices,
-      wageAllocationPct: s.wageAllocationPct,
-      autoRenewConfig: s.autoRenewConfig,
-      friendlyMatches: s.friendlyMatches,
-      clubSpendBySeason: s.clubSpendBySeason,
-      sponsorTier: s.sponsorTier,
-      sponsorContracts: s.sponsorContracts,
-      bankLoans: s.bankLoans,
-      financeLedger: s.financeLedger,
-      seasonHistory: s.seasonHistory,
-      leagueChampionsHistory: s.leagueChampionsHistory,
-      playerHistory: s.playerHistory,
-      registeredForeignIds: s.registeredForeignIds,
-      weeklySnapshots: s.weeklySnapshots,
-      managerProfile: s.managerProfile,
-      jobOffers: s.jobOffers,
-      cupMatches: s.cupMatches,
-      afcTournaments: s.afcTournaments,
-      afcChampionsHistory: s.afcChampionsHistory,
-      afcCoefficients: s.afcCoefficients,
-      clubRankings: s.clubRankings,
-      consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
-      gameOverReason: s.gameOverReason,
-    };
+    const record = buildSaveSlotRecord(get());
+    if (!record) return null;
     return JSON.stringify(record, null, 2);
   },
 
   importSaveJson: async (rawJson) => {
     try {
-      const parsed = JSON.parse(rawJson) as Partial<SaveSlotRecord>;
-      if (
-        !parsed ||
-        typeof parsed.clubId !== 'string' ||
-        !Array.isArray(parsed.clubs) ||
-        !Array.isArray(parsed.players) ||
-        !Array.isArray(parsed.fixtures) ||
-        !Array.isArray(parsed.leagues)
-      ) {
-        return { ok: false, message: 'Format file save JSON tidak valid.' };
+      const raw = JSON.parse(rawJson);
+      const SaveImportSchema = z
+        .object({
+          clubId: z.string().min(1),
+          clubName: z.string().optional(),
+          leagueName: z.string().optional(),
+          season: z.string().min(4),
+          matchday: z.number().int().min(1).optional(),
+          leagues: z.array(LeagueSchema).min(1),
+          clubs: z.array(ClubSchema).min(1),
+          players: z.array(PlayerSchema).min(1),
+          fixtures: z.array(z.any()),
+        })
+        .passthrough();
+
+      const check = SaveImportSchema.safeParse(raw);
+      if (!check.success) {
+        return {
+          ok: false,
+          message: `Format file save JSON tidak valid (${check.error.issues[0]?.path.join('.') || 'schema'}).`,
+        };
       }
+      const parsed = check.data as unknown as Partial<SaveSlotRecord>;
       const importedId = `save-import-${Date.now()}`;
       const record: SaveSlotRecord = {
         ...(parsed as SaveSlotRecord),
         id: importedId,
+        schemaVersion: SAVE_SCHEMA_VERSION,
         updatedAt: new Date().toISOString(),
       };
       await saveCareerToDexie(record);
@@ -1440,7 +1476,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   assignPlayerToSlot: (slotKey, playerId) => {
@@ -1519,7 +1555,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setAutoPickMode: (autoPickMode) => {
     set({ autoPickMode });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   autoPickUserLineup: (modeOverride) => {
@@ -1560,7 +1596,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setTrainingFocus: (trainingFocus) => {
     set({ trainingFocus });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   upgradeFacility: (key) => {
@@ -1971,6 +2007,289 @@ export const useGameStore = create<GameState>((set, get) => ({
     };
   },
 
+  loanInPlayer: (playerId, wageSharePct = 60, optionToBuyEur, offeredFeeEur) => {
+    const s = get();
+    if (!s.userClubId) return { ok: false, message: 'Tidak ada klub aktif.' };
+    if (!isTransferWindowOpen(s.currentMatchday)) {
+      return { ok: false, message: 'Bursa transfer sedang ditutup. Pinjaman hanya bisa dilakukan saat bursa dibuka.' };
+    }
+    const buyer = s.clubs.find((c) => c.id === s.userClubId);
+    const player = s.players.find((p) => p.id === playerId);
+    if (!buyer || !player) return { ok: false, message: 'Pemain tidak ditemukan.' };
+    if (player.clubId === buyer.id) return { ok: false, message: 'Pemain sudah di klub Anda.' };
+
+    const seller = player.clubId ? s.clubs.find((c) => c.id === player.clubId) : undefined;
+    const sellerSquad = seller ? s.players.filter((p) => p.clubId === seller.id) : [];
+
+    // Check foreign quota
+    const rules = getForeignQuotaRules(buyer.leagueId);
+    if (
+      isForeignPlayer(player.nationality, buyer.leagueId) &&
+      countForeignPlayers(s.players, buyer.id, buyer.leagueId) >= rules.maxRegistered
+    ) {
+      return {
+        ok: false,
+        message: `Kuota pemain asing penuh (${rules.maxRegistered}/${rules.maxRegistered}).`,
+      };
+    }
+
+    const evalRes = evaluateLoanInOffer(
+      player,
+      buyer,
+      seller,
+      sellerSquad,
+      wageSharePct,
+      offeredFeeEur
+    );
+    if (!evalRes.accepted || !seller) {
+      return {
+        ok: false,
+        message: evalRes.reason,
+        counterFeeEur: evalRes.counterFeeEur,
+      };
+    }
+
+    const clubs = structuredClone(s.clubs);
+    const players = structuredClone(s.players);
+    const bClub = clubs.find((c) => c.id === buyer.id)!;
+    const sClub = clubs.find((c) => c.id === seller.id)!;
+    const pl = players.find((p) => p.id === player.id)!;
+
+    bClub.budget -= evalRes.feeEur;
+    sClub.budget += evalRes.feeEur;
+    pl.clubId = bClub.id;
+    pl.loanInfo = {
+      fromClubId: sClub.id,
+      fromClubName: sClub.name,
+      toClubId: bClub.id,
+      toClubName: bClub.name,
+      endSeason: s.season,
+      wageSharePct,
+      optionToBuyEur,
+    };
+
+    const nextReg = isForeignPlayer(pl.nationality, bClub.leagueId)
+      ? [...new Set([...s.registeredForeignIds, pl.id])]
+      : s.registeredForeignIds;
+
+    set({
+      clubs,
+      players,
+      registeredForeignIds: nextReg,
+      financeLedger: [
+        {
+          id: `led-loan-in-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          category: 'TRANSFER_OUT',
+          label: `Biaya pinjam ${pl.name} dari ${sClub.name}`,
+          amountEur: -evalRes.feeEur,
+        },
+        ...s.financeLedger,
+      ],
+      transferNews: [
+        {
+          id: `tr-loan-in-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          playerName: pl.name,
+          position: pl.position,
+          fromClubName: sClub.name,
+          toClubName: bClub.name,
+          feeEur: evalRes.feeEur,
+          type: 'LOAN',
+        },
+        ...s.transferNews,
+      ],
+      newsItems: [
+        {
+          id: `news-loan-in-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          category: 'TRANSFER',
+          title: `PINJAMAN: ${pl.name} Bergabung hingga Akhir Musim`,
+          body: `${pl.name} resmi dipinjam dari ${sClub.name} (beban gaji ${wageSharePct}%). Pemain akan otomatis kembali di akhir musim ${s.season}.`,
+          isBreaking: true,
+          read: false,
+          relatedPlayerId: pl.id,
+          relatedClubId: sClub.id,
+        },
+        ...s.newsItems,
+      ],
+    });
+    void get().persistCurrentCareer();
+    return { ok: true, feeEur: evalRes.feeEur, message: evalRes.reason };
+  },
+
+  loanOutPlayer: (playerId, targetClubId) => {
+    const s = get();
+    if (!s.userClubId) return { ok: false, message: 'Tidak ada klub aktif.' };
+    if (!isTransferWindowOpen(s.currentMatchday)) {
+      return { ok: false, message: 'Bursa transfer sedang ditutup.' };
+    }
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    const userSquad = s.players.filter((p) => p.clubId === s.userClubId);
+    const player = userSquad.find((p) => p.id === playerId);
+    if (!userClub || !player) return { ok: false, message: 'Pemain tidak ditemukan.' };
+    if (player.loanInfo) {
+      return { ok: false, message: 'Pemain sedang dipinjam / berasal dari pinjaman klub lain.' };
+    }
+    if (userSquad.length <= MIN_SQUAD_SIZE) {
+      return {
+        ok: false,
+        message: `Skuad minimal ${MIN_SQUAD_SIZE} pemain. Tidak bisa meminjamkan pemain lagi.`,
+      };
+    }
+
+    const destClub = targetClubId
+      ? s.clubs.find((c) => c.id === targetClubId && c.id !== userClub.id)
+      : pickLoanDestinationClub(player, userClub, s.clubs);
+    if (!destClub) {
+      return { ok: false, message: 'Belum ada klub peminat yang cocok untuk peminjaman saat ini.' };
+    }
+
+    const clubs = structuredClone(s.clubs);
+    const players = structuredClone(s.players);
+    const uClub = clubs.find((c) => c.id === userClub.id)!;
+    const dClub = clubs.find((c) => c.id === destClub.id)!;
+    const pl = players.find((p) => p.id === player.id)!;
+
+    const feeEur = Math.round(getLoanFeeEur(pl) * 0.7 / 5_000) * 5_000;
+    uClub.budget += feeEur;
+    dClub.budget -= Math.min(feeEur, Math.max(0, dClub.budget));
+    pl.clubId = dClub.id;
+    pl.loanInfo = {
+      fromClubId: uClub.id,
+      fromClubName: uClub.name,
+      toClubId: dClub.id,
+      toClubName: dClub.name,
+      endSeason: s.season,
+      wageSharePct: 70,
+    };
+
+    // Clean from user lineup/bench
+    uClub.tactics.lineup = Object.fromEntries(
+      Object.entries(uClub.tactics.lineup).filter(([, pid]) => pid !== pl.id)
+    );
+    uClub.tactics.bench = uClub.tactics.bench.filter((pid) => pid !== pl.id);
+
+    set({
+      clubs,
+      players,
+      registeredForeignIds: s.registeredForeignIds.filter((id) => id !== pl.id),
+      financeLedger: [
+        {
+          id: `led-loan-out-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          category: 'TRANSFER_IN',
+          label: `Biaya peminjaman ${pl.name} ke ${dClub.name}`,
+          amountEur: feeEur,
+        },
+        ...s.financeLedger,
+      ],
+      transferNews: [
+        {
+          id: `tr-loan-out-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          playerName: pl.name,
+          position: pl.position,
+          fromClubName: uClub.name,
+          toClubName: dClub.name,
+          feeEur,
+          type: 'LOAN',
+        },
+        ...s.transferNews,
+      ],
+    });
+    get().autoPickUserLineup();
+    void get().persistCurrentCareer();
+    return {
+      ok: true,
+      message: `${pl.name} resmi dipinjamkan ke ${dClub.name} hingga akhir musim ${s.season}!`,
+    };
+  },
+
+  recallLoanedPlayer: (playerId) => {
+    const s = get();
+    const plRef = s.players.find((p) => p.id === playerId);
+    if (!plRef || !plRef.loanInfo) {
+      return { ok: false, message: 'Pemain tidak sedang dalam masa pinjaman.' };
+    }
+    if (plRef.loanInfo.fromClubId !== s.userClubId) {
+      return { ok: false, message: 'Hanya klub pemilik yang dapat menarik kembali pemain pinjaman.' };
+    }
+    const players = structuredClone(s.players);
+    const pl = players.find((p) => p.id === playerId)!;
+    const fromClubName = pl.loanInfo!.toClubName;
+    pl.clubId = s.userClubId;
+    pl.loanInfo = undefined;
+    set({ players });
+    void get().persistCurrentCareer();
+    return { ok: true, message: `${pl.name} ditarik kembali dari masa pinjaman di ${fromClubName}.` };
+  },
+
+  exerciseLoanBuyOption: (playerId) => {
+    const s = get();
+    if (!s.userClubId) return { ok: false, message: 'Tidak ada klub aktif.' };
+    const plRef = s.players.find((p) => p.id === playerId && p.clubId === s.userClubId);
+    const buyFee = plRef?.loanInfo?.optionToBuyEur;
+    if (!plRef || !plRef.loanInfo || !buyFee) {
+      return { ok: false, message: 'Pemain ini tidak memiliki klausul opsi beli permanen.' };
+    }
+    const buyer = s.clubs.find((c) => c.id === s.userClubId);
+    if (!buyer || buyer.budget < buyFee) {
+      return { ok: false, message: 'Anggaran kas klub tidak mencukupi untuk menebus klausul opsi beli.' };
+    }
+    const clubs = structuredClone(s.clubs);
+    const players = structuredClone(s.players);
+    const bClub = clubs.find((c) => c.id === s.userClubId)!;
+    const sClub = clubs.find((c) => c.id === plRef.loanInfo!.fromClubId);
+    const pl = players.find((p) => p.id === playerId)!;
+    const parentName = pl.loanInfo!.fromClubName;
+
+    bClub.budget -= buyFee;
+    if (sClub) sClub.budget += buyFee;
+    pl.loanInfo = undefined;
+    pl.contractYears = 3;
+
+    set({
+      clubs,
+      players,
+      financeLedger: [
+        {
+          id: `led-loan-buyout-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          category: 'TRANSFER_OUT',
+          label: `Tebus opsi beli permanen ${pl.name} dari ${parentName}`,
+          amountEur: -buyFee,
+        },
+        ...s.financeLedger,
+      ],
+      transferNews: [
+        {
+          id: `tr-loan-buyout-${Date.now()}`,
+          season: s.season,
+          matchday: s.currentMatchday,
+          playerName: pl.name,
+          position: pl.position,
+          fromClubName: parentName,
+          toClubName: bClub.name,
+          feeEur: buyFee,
+          type: 'TRANSFER',
+        },
+        ...s.transferNews,
+      ],
+    });
+    void get().persistCurrentCareer();
+    return {
+      ok: true,
+      message: `Klausul opsi beli ditebus! ${pl.name} resmi dipermanenkan dari ${parentName} (kontrak 3 tahun).`,
+    };
+  },
+
   toggleTransferList: (playerId) => {
     const { userClubId, players, transferListedIds, recentlySignedPlayers, season, currentMatchday } =
       get();
@@ -2042,12 +2361,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       newsItems: get().newsItems.map((n) => (n.id === newsId ? { ...n, read: true } : n)),
     });
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   markAllNewsRead: () => {
     set({
       newsItems: get().newsItems.map((n) => ({ ...n, read: true })),
     });
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   acceptIncomingOffer: (offerId) => {
@@ -2078,6 +2399,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { ok: false, message: `Skuad terlalu tipis (minimal 20 pemain untuk melepas; butuh ${MIN_SQUAD_SIZE} pemain untuk bertanding).` };
     }
 
+    const isLoanOffer = offer.offerType === 'LOAN';
+    if (isLoanOffer && clubSquad.length <= MIN_SQUAD_SIZE) {
+      return {
+        ok: false,
+        message: `Skuad harus lebih dari ${MIN_SQUAD_SIZE} pemain untuk meminjamkan pemain ke klub lain.`,
+      };
+    }
+
     const feeEur = offer.offerFeeEur;
     const updatedClubs = clubs.map((c) => {
       if (c.id === userClubId) {
@@ -2103,11 +2432,24 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const updatedPlayers = players.map((p) =>
       p.id === player.id
-        ? {
-            ...p,
-            clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
-            contractYears: 3,
-          }
+        ? isLoanOffer && buyerClub
+          ? {
+              ...p,
+              clubId: buyerClub.id,
+              loanInfo: {
+                fromClubId: userClub.id,
+                fromClubName: userClub.name,
+                toClubId: buyerClub.id,
+                toClubName: buyerClub.name,
+                endSeason: season,
+                wageSharePct: offer.wageSharePct ?? 70,
+              },
+            }
+          : {
+              ...p,
+              clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
+              contractYears: 3,
+            }
         : p
     );
 
@@ -2128,7 +2470,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       fromClubName: userClub.name,
       toClubName: offer.fromClubName,
       feeEur,
-      type: 'TRANSFER',
+      type: isLoanOffer ? 'LOAN' : 'TRANSFER',
     };
 
     const clubNews: ClubNewsItem = {
@@ -2136,9 +2478,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       season,
       matchday: currentMatchday,
       category: 'TRANSFER',
-      title: `RESMI: ${player.name} Dilepas ke ${offer.fromClubName}`,
-      body: `${userClub.name} menerima tawaran dari ${offer.fromClubName} untuk ${player.name} (${player.position}, OVR ${player.overall}). Dana transfer telah masuk ke kas klub.`,
-      isBreaking: feeEur >= 300_000,
+      title: isLoanOffer
+        ? `PINJAMAN: ${player.name} Dipinjamkan ke ${offer.fromClubName}`
+        : `RESMI: ${player.name} Dilepas ke ${offer.fromClubName}`,
+      body: isLoanOffer
+        ? `${userClub.name} menyetujui peminjaman ${player.name} ke ${offer.fromClubName} hingga akhir musim ${season} (tanggungan gaji ${offer.wageSharePct ?? 70}%).`
+        : `${userClub.name} menerima tawaran dari ${offer.fromClubName} untuk ${player.name} (${player.position}, OVR ${player.overall}). Dana transfer telah masuk ke kas klub.`,
+      isBreaking: !isLoanOffer && feeEur >= 300_000,
       read: true,
       relatedPlayerId: player.id,
       relatedClubId: offer.fromClubId,
@@ -2337,6 +2683,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ticketPriceEur: clamped,
       ticketPrices: { ...s.ticketPrices, league: clamped },
     }));
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   setTicketPriceForComp: (comp, price) => {
@@ -2346,6 +2693,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       ticketPriceEur: comp === 'league' ? clamped : s.ticketPriceEur,
       ticketPrices: { ...s.ticketPrices, [comp]: clamped },
     }));
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   setWageAllocationPct: (pct) => {
@@ -2368,14 +2716,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       userClub.wageBudget = computeDynamicWageBudget(userClub.budget, clamped, estIncome);
     }
     set({ wageAllocationPct: clamped, clubs });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   setAutoRenewConfig: (patch) => {
     set((s) => ({
       autoRenewConfig: { ...s.autoRenewConfig, ...patch },
     }));
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   runAutoRenewExpiringContracts: () => {
@@ -2613,6 +2961,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       userResult ??
       simulateMatchInstant(hClub, aClub, hSquad, aSquad, {
         unlimitedForeign: true,
+        userClubId: s.userClubId,
       });
 
     targetFm.played = true;
@@ -2717,7 +3066,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         aClub,
         players.filter((p) => p.clubId === hClub.id),
         players.filter((p) => p.clubId === aClub.id),
-        { unlimitedForeign: true }
+        { unlimitedForeign: true, userClubId: s.userClubId }
       );
       return {
         ...m,
@@ -2887,40 +3236,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
 
-    // Adapt AI club formations & mentalities to their exact opponent on this matchday!
+    // Due fixtures for this matchday (AI matchday rotation is handled ephemerally inside simulateMatchInstant
+    // so stored club.tactics.lineup always remains each AI club's pure Best Starting XI!)
     const dueFixtures = fixtures.filter((f) => f.matchday === md && !f.played);
-    for (const f of dueFixtures) {
-      const hClub = clubsById.get(f.homeClubId);
-      const aClub = clubsById.get(f.awayClubId);
-      if (!hClub || !aClub) continue;
-      const hSquad = getSquad(hClub.id);
-      const aSquad = getSquad(aClub.id);
-
-      if (hClub.id !== state.userClubId) {
-        const tac = computeAdaptiveAITactics(hClub, hSquad, aSquad, true);
-        const { lineup, bench } = buildBestLineupForClub(
-          tac.formation,
-          hSquad,
-          hClub.leagueId,
-          undefined,
-          false,
-          'BALANCED'
-        );
-        hClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
-      }
-      if (aClub.id !== state.userClubId) {
-        const tac = computeAdaptiveAITactics(aClub, aSquad, hSquad, false);
-        const { lineup, bench } = buildBestLineupForClub(
-          tac.formation,
-          aSquad,
-          aClub.leagueId,
-          undefined,
-          false,
-          'BALANCED'
-        );
-        aClub.tactics = { formation: tac.formation, mentality: tac.mentality, lineup, bench };
-      }
-    }
 
     const allDeltas: Record<string, PlayerMatchDelta> = {};
 
@@ -3163,8 +3481,10 @@ export const useGameStore = create<GameState>((set, get) => ({
         updatedLoans = remainingLoans;
       } else {
         // AI clubs receive proportional broadcast + commercial support so leagues stay financially balanced with realistic wages
+        const isTier1Ai = club.leagueId.endsWith('-liga-1');
+        const repBoost = Math.max(0, (club.reputation - 60) * 450);
         const aiCommercial = Math.max(
-          getWeeklyBroadcastIncome(club) + (club.leagueId === 'idn-liga-1' ? 12_000 : 5_500),
+          getWeeklyBroadcastIncome(club) + (isTier1Ai ? 12_000 + repBoost : 5_500),
           Math.round(totalWages * 1.03)
         );
         club.budget += aiCommercial;
@@ -3302,6 +3622,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           nextClubSpend
         )
       : [];
+    syncAllAIBestLineups(aiClubsList, allPlayersList, state.userClubId);
     // Dynamically sync user club's wageBudget with cash & wageAllocationPct
     if (userClubRef) {
       const userSq = getSquad(userClubRef.id);
@@ -4659,6 +4980,14 @@ export const useGameStore = create<GameState>((set, get) => ({
         retiredCount += 1;
         continue; // Permanently retired — never reused
       }
+      // Return players loaned out for this season back to their parent club
+      if (p.loanInfo && p.loanInfo.endSeason === state.season) {
+        const parentExists = clubs.some((c) => c.id === p.loanInfo!.fromClubId);
+        if (parentExists) {
+          p.clubId = p.loanInfo.fromClubId;
+        }
+        p.loanInfo = undefined;
+      }
       if (p.clubId && p.clubId !== EXTERNAL_CLUB_ID) {
         p.contractYears = Math.max(0, p.contractYears - 1);
         if (p.contractYears === 0) {
@@ -4704,6 +5033,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const targetClubId = switchToClubId ?? state.userClubId;
+    syncAllAIBestLineups(clubs, remainingPlayers, targetClubId);
     const userClubNext = clubs.find((c) => c.id === targetClubId);
     const nextSeasonProspects = userClubNext ? generateYouthProspects(userClubNext, 4, 100) : [];
     const nextCountry = userClubNext

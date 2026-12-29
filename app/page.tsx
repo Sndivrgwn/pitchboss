@@ -37,9 +37,15 @@ export default function HomePage() {
 
   if (loadingBaseDb || (!baseDb && !baseDbError)) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="text-center space-y-2">
-          <div className="w-10 h-10 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black">
+      <div
+        className="min-h-screen flex items-center justify-center p-6"
+        suppressHydrationWarning
+      >
+        <div className="text-center space-y-2" suppressHydrationWarning>
+          <div
+            className="w-10 h-10 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black"
+            suppressHydrationWarning
+          >
             PB
           </div>
           <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
