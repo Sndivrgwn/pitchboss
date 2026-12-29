@@ -18,6 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
@@ -47,7 +48,9 @@ import {
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
 } from '@/lib/engine/managementEngine';
+import { modalBackdropVariants, modalPanelVariants } from '@/lib/motion';
 import { useGameStore } from '@/lib/store/useGameStore';
+import { showBroadcastToast } from '@/lib/store/useToastStore';
 import {
   GROWTH_RATES,
   POSITIONS,
@@ -81,7 +84,15 @@ const CUP_ELIGIBILITY_LABELS: Record<DomesticCupEligibility, string> = {
   TIER_2_ONLY: 'Khusus Divisi 2 (Tier 2)',
 };
 
-export function DbEditorModal({ open, onClose }: DbEditorModalProps) {
+export function DbEditorModal(props: DbEditorModalProps) {
+  return (
+    <AnimatePresence>
+      {props.open && <DbEditorModalContent key="db-editor-modal" {...props} />}
+    </AnimatePresence>
+  );
+}
+
+function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
   const { rawBaseDb, customDbPatch, currency, saveGlobalDbPatch, resetGlobalDbPatch } =
     useGameStore();
 
@@ -136,6 +147,11 @@ export function DbEditorModal({ open, onClose }: DbEditorModalProps) {
 
   const flash = (msg: string) => {
     setToast(msg);
+    showBroadcastToast({
+      title: 'Database Editor',
+      message: msg,
+      tone: 'success',
+    });
     setTimeout(() => setToast(null), 2600);
   };
 
@@ -555,8 +571,17 @@ export function DbEditorModal({ open, onClose }: DbEditorModalProps) {
   const nonLeagueClubsCount = countryClubs.filter((c) => c.leagueId === nonLeagueId).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4">
-      <div className="w-full max-w-6xl h-[92vh] bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl">
+    <motion.div
+      variants={modalBackdropVariants}
+      initial="hidden"
+      animate="visible"
+      exit="exit"
+      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+    >
+      <motion.div
+        variants={modalPanelVariants}
+        className="w-full max-w-6xl h-[92vh] bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
+      >
         {/* Top Header */}
         <header className="px-4 py-3 bg-white dark:bg-[#13161B] border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -2157,7 +2182,7 @@ export function DbEditorModal({ open, onClose }: DbEditorModalProps) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

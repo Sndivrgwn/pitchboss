@@ -16,6 +16,7 @@ import {
 } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
+import { showBroadcastToast } from '@/lib/store/useToastStore';
 import {
   FORMATION_IDS,
   type FormationId,
@@ -463,6 +464,13 @@ export function SquadTacticsView() {
                 setAutoPickMode(next);
                 autoPickUserLineup(next);
                 setSelectedSlotKey(null);
+                const opt = AUTO_PICK_OPTIONS.find((o) => o.id === next);
+                showBroadcastToast({
+                  title: 'Starting XI Diperbarui',
+                  message: `Auto XI diterapkan (${opt?.label ?? next}).`,
+                  tone: 'info',
+                  accentColor: userClub.primaryColor,
+                });
               }}
               aria-label="Kriteria XI Terbaik Otomatis"
               className="flex-1 lg:flex-none px-2.5 py-2 rounded-xl sm:rounded-none text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 cursor-pointer"
@@ -477,6 +485,13 @@ export function SquadTacticsView() {
               onClick={() => {
                 autoPickUserLineup(autoPickMode);
                 setSelectedSlotKey(null);
+                const opt = AUTO_PICK_OPTIONS.find((o) => o.id === autoPickMode);
+                showBroadcastToast({
+                  title: 'Starting XI Diperbarui',
+                  message: `Auto XI diterapkan (${opt?.label ?? autoPickMode}).`,
+                  tone: 'info',
+                  accentColor: userClub.primaryColor,
+                });
               }}
               className="px-3.5 py-2 rounded-xl sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
             >

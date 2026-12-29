@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { AppShell } from '@/components/AppShell';
 import { ClubPicker } from '@/components/ClubPicker';
 import { CalendarView } from '@/components/views/CalendarView';
@@ -15,6 +16,7 @@ import { SettingsView } from '@/components/views/SettingsView';
 import { SquadTacticsView } from '@/components/views/SquadTacticsView';
 import { TransferView } from '@/components/views/TransferView';
 import { getT } from '@/lib/i18n/translations';
+import { VIEW_TRANSITION } from '@/lib/motion';
 import { useGameStore } from '@/lib/store/useGameStore';
 
 export default function HomePage() {
@@ -41,14 +43,17 @@ export default function HomePage() {
         className="min-h-screen flex items-center justify-center p-6"
         suppressHydrationWarning
       >
-        <div className="text-center space-y-2" suppressHydrationWarning>
+        <div className="text-center space-y-2.5" suppressHydrationWarning>
           <div
-            className="w-10 h-10 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black"
+            className="w-11 h-11 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black tracking-tight"
             suppressHydrationWarning
           >
             PB
           </div>
-          <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+          <div className="w-24 h-0.5 mx-auto bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+            <div className="h-full w-10 bg-emerald-600 dark:bg-emerald-400 animate-broadcast-scan" />
+          </div>
+          <p className="text-[11px] font-mono uppercase tracking-widest text-zinc-500">
             {t.common.loading}
           </p>
         </div>
@@ -93,17 +98,27 @@ export default function HomePage() {
 
   return (
     <AppShell>
-      {activeTab === 'dashboard' && <DashboardView />}
-      {activeTab === 'squad' && <SquadTacticsView />}
-      {activeTab === 'calendar' && <CalendarView />}
-      {activeTab === 'transfers' && <TransferView />}
-      {activeTab === 'inbox' && <NewsInboxView />}
-      {activeTab === 'club' && <ClubManagementView />}
-      {activeTab === 'competitions' && <CompetitionsView />}
-      {activeTab === 'matchday' && <MatchdayView />}
-      {activeTab === 'settings' && <SettingsView />}
-      {activeTab === 'player_profile' && <PlayerProfileView />}
-      {activeTab === 'club_profile' && <ClubProfileView />}
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={activeTab}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -4 }}
+          transition={VIEW_TRANSITION}
+        >
+          {activeTab === 'dashboard' && <DashboardView />}
+          {activeTab === 'squad' && <SquadTacticsView />}
+          {activeTab === 'calendar' && <CalendarView />}
+          {activeTab === 'transfers' && <TransferView />}
+          {activeTab === 'inbox' && <NewsInboxView />}
+          {activeTab === 'club' && <ClubManagementView />}
+          {activeTab === 'competitions' && <CompetitionsView />}
+          {activeTab === 'matchday' && <MatchdayView />}
+          {activeTab === 'settings' && <SettingsView />}
+          {activeTab === 'player_profile' && <PlayerProfileView />}
+          {activeTab === 'club_profile' && <ClubProfileView />}
+        </motion.div>
+      </AnimatePresence>
     </AppShell>
   );
 }

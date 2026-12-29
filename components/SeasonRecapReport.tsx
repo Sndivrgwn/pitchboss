@@ -2,7 +2,10 @@
 
 import { useMemo } from 'react';
 import { ArrowLeftRight, Award, BarChart3, Trophy, Wallet } from 'lucide-react';
+import { motion } from 'motion/react';
+import { BroadcastConfetti } from '@/components/BroadcastConfetti';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
+import { BROADCAST_EASE } from '@/lib/motion';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
@@ -124,16 +127,60 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
 
   if (!userClub || !squadAwards) return null;
 
+  const wonLeague = userRank === 1;
+  const wonCup = cupSummary.userStage === 'Juara Piala Domestik';
+  const hasTrophy = wonLeague || wonCup;
+  const trophyHeadline =
+    wonLeague && wonCup
+      ? `DOUBLE WINNER! JUARA LIGA & ${domesticCupName.toUpperCase()}`
+      : wonLeague
+      ? `JUARA LIGA MUSIM ${season}!`
+      : `JUARA ${domesticCupName.toUpperCase()} ${season}!`;
+
   return (
-    <div className="pt-4 border-t border-white/15 space-y-4 text-xs">
-      <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1.5">
+    <div className="relative pt-4 border-t border-white/15 space-y-4 text-xs overflow-hidden">
+      {hasTrophy && (
+        <BroadcastConfetti
+          colors={[userClub.primaryColor, '#F59E0B', '#10B981', '#FFFFFF']}
+        />
+      )}
+
+      {hasTrophy && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: BROADCAST_EASE }}
+          className="relative z-20 bg-white/10 border border-amber-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 overflow-hidden"
+        >
+          <span
+            className="absolute left-0 top-0 bottom-0 w-1.5"
+            style={{ backgroundColor: userClub.primaryColor }}
+          />
+          <div className="flex items-center gap-2.5 pl-1.5">
+            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="font-mono font-black uppercase tracking-wider text-amber-300 text-xs">
+              {trophyHeadline}
+            </span>
+          </div>
+          <span className="px-2 py-0.5 bg-amber-400 text-zinc-950 font-mono font-black text-[10px] uppercase tracking-widest">
+            CHAMPIONS
+          </span>
+        </motion.div>
+      )}
+
+      <div className="relative z-20 text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1.5">
         <BarChart3 className="w-3.5 h-3.5" />
         Laporan Lengkap Musim {season} — {userClub.name}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="relative z-20 grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* 1. Finance & Cashflow Report */}
-        <div className="bg-white/5 border border-white/10 p-4 space-y-2.5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.02, ease: BROADCAST_EASE }}
+          className="bg-white/5 border border-white/10 p-4 space-y-2.5"
+        >
           <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
             <span className="flex items-center gap-1.5">
               <Wallet className="w-3.5 h-3.5 text-emerald-400" /> Keuangan &amp; Arus Kas
@@ -200,10 +247,15 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               </span>
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 2. Transfer Activity Report */}
-        <div className="bg-white/5 border border-white/10 p-4 space-y-2.5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.08, ease: BROADCAST_EASE }}
+          className="bg-white/5 border border-white/10 p-4 space-y-2.5"
+        >
           <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
             <span className="flex items-center gap-1.5">
               <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" /> Aktivitas Transfer
@@ -269,10 +321,15 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               )}
             </div>
           </div>
-        </div>
+        </motion.div>
 
         {/* 3. Club & League Stats / Awards */}
-        <div className="bg-white/5 border border-white/10 p-4 space-y-2.5">
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.24, delay: 0.14, ease: BROADCAST_EASE }}
+          className="bg-white/5 border border-white/10 p-4 space-y-2.5"
+        >
           <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
             <span className="flex items-center gap-1.5">
               <Award className="w-3.5 h-3.5 text-amber-400" /> Statistik &amp; Penghargaan
@@ -343,7 +400,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               </span>
             </div>
           </div>
-        </div>
+        </motion.div>
       </div>
     </div>
   );

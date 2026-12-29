@@ -12,6 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
@@ -24,7 +25,9 @@ import {
   type IncomingTransferOffer,
   type SquadRole,
 } from '@/lib/engine/managementEngine';
+import { BROADCAST_EASE, modalBackdropVariants, modalPanelVariants } from '@/lib/motion';
 import { useGameStore } from '@/lib/store/useGameStore';
+import { showBroadcastToast } from '@/lib/store/useToastStore';
 import { formatMoney } from '@/lib/utils/currency';
 import { POSITION_ZONE } from '@/lib/utils/positions';
 
@@ -47,7 +50,15 @@ function posBadgeCls(pos: string) {
   return 'bg-rose-100 text-rose-900 dark:bg-rose-950 dark:text-rose-200';
 }
 
-export function NegotiationModal({
+export function NegotiationModal(props: NegotiationModalProps) {
+  return (
+    <AnimatePresence>
+      {props.open && <NegotiationModalContent key="negotiation-modal" {...props} />}
+    </AnimatePresence>
+  );
+}
+
+function NegotiationModalContent({
   open,
   mode,
   initialDealType = 'PERMANENT',
@@ -246,6 +257,12 @@ export function NegotiationModal({
         setStatusBody(loanRes.message);
         setStatusTone('success');
         setStage('DONE');
+        showBroadcastToast({
+          title: 'Pinjaman Disepakati',
+          message: `${player.name} bergabung dengan status pinjaman 1 musim.`,
+          tone: 'success',
+          accentColor: userClub.primaryColor,
+        });
         return;
       }
 
@@ -296,6 +313,12 @@ export function NegotiationModal({
       setStatusBody(res.reason);
       setStatusTone('success');
       setStage('DONE');
+      showBroadcastToast({
+        title: 'Transfer Resmi',
+        message: `${player.name} resmi bergabung ke ${userClub.name}.`,
+        tone: 'success',
+        accentColor: userClub.primaryColor,
+      });
       return;
     }
 
@@ -317,6 +340,12 @@ export function NegotiationModal({
       setStatusBody(res.reason);
       setStatusTone('success');
       setStage('DONE');
+      showBroadcastToast({
+        title: 'Kontrak Diperpanjang',
+        message: `${player.name} menandatangani kontrak ${years} tahun.`,
+        tone: 'success',
+        accentColor: userClub.primaryColor,
+      });
     }
   };
 
@@ -358,11 +387,16 @@ export function NegotiationModal({
       : 'Kesepakatan Selesai';
 
   return (
-    <div
+    <motion.div
+      variants={modalBackdropVariants}
+      initial="hidden"
+      animate="visible"
+      exit="exit"
       className="fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
-      <div
+      <motion.div
+        variants={modalPanelVariants}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden max-h-[94vh] flex flex-col"
       >
@@ -412,6 +446,50 @@ export function NegotiationModal({
 
         {/* Scrollable Content */}
         <div className="p-3.5 sm:p-5 space-y-3.5 overflow-y-auto">
+          {/* Broadcast "OFFICIAL • DEAL SEALED" Banner when negotiation completes */}
+          <AnimatePresence>
+            {stage === 'DONE' && (
+              <motion.div
+                key="deal-sealed-banner"
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.24, ease: BROADCAST_EASE }}
+                className="relative overflow-hidden bg-zinc-950 text-white border border-zinc-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <span
+                  className="absolute left-0 top-0 bottom-0 w-1.5"
+                  style={{ backgroundColor: userClub.primaryColor }}
+                />
+                <div className="flex items-center gap-3 pl-1.5 min-w-0">
+                  <ClubBadge club={userClub} size="sm" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono uppercase tracking-widest text-emerald-400 font-bold">
+                      {mode === 'renew'
+                        ? 'KONTRAK DIPERPANJANG'
+                        : mode === 'incoming_offer'
+                        ? 'KESEPAKATAN TRANSFER'
+                        : dealType === 'LOAN'
+                        ? 'PINJAMAN 1 MUSIM'
+                        : 'TRANSFER RESMI'}
+                    </div>
+                    <div className="text-sm sm:text-base font-black tracking-tight truncate">
+                      {player.name} — {userClub.name}
+                    </div>
+                  </div>
+                </div>
+                <motion.div
+                  initial={{ scale: 1.55, opacity: 0, rotate: -7 }}
+                  animate={{ scale: 1, opacity: 1, rotate: -2 }}
+                  transition={{ duration: 0.28, delay: 0.06, ease: BROADCAST_EASE }}
+                  className="px-2.5 py-1 border-2 border-emerald-400 text-emerald-400 font-mono font-black text-[11px] uppercase tracking-widest shrink-0"
+                >
+                  RESMI • DEAL SEALED
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Progress Bar for Club -> Player Transfer (2-stage) or Loan (1-stage) */}
           {mode === 'buy' && !isFreeAgent && (
             dealType === 'LOAN' ? (
@@ -527,7 +605,22 @@ export function NegotiationModal({
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
                   Status Negosiasi
                 </div>
-                <div
+                <motion.div
+                  key={`${statusTone}-${statusTitle}-${statusBody.slice(0, 20)}`}
+                  initial={
+                    statusTone === 'error'
+                      ? { x: -5 }
+                      : { opacity: 0.6, y: 3 }
+                  }
+                  animate={
+                    statusTone === 'error'
+                      ? { x: [0, -5, 5, -3, 0] }
+                      : { opacity: 1, y: 0 }
+                  }
+                  transition={{
+                    duration: statusTone === 'error' ? 0.3 : 0.18,
+                    ease: BROADCAST_EASE,
+                  }}
                   className={`p-3 rounded-lg sm:rounded-none border space-y-1.5 text-xs ${
                     statusTone === 'success'
                       ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200'
@@ -573,7 +666,7 @@ export function NegotiationModal({
                       Samakan Permintaan ({formatMoney(counterWageHint, currency)}/mgg)
                     </button>
                   )}
-                </div>
+                </motion.div>
               </div>
             </section>
 
@@ -1043,7 +1136,7 @@ export function NegotiationModal({
             </section>
           </div>
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

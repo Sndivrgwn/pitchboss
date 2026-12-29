@@ -1,5 +1,7 @@
 'use client';
 
+import { motion } from 'motion/react';
+import { BROADCAST_EASE } from '@/lib/motion';
 import type { Club, MatchEvent } from '@/lib/types/game';
 
 interface MiniPitchHighlightProps {
@@ -10,7 +12,7 @@ interface MiniPitchHighlightProps {
 
 /**
  * Editorial 2D SVG Mini-Pitch visualizing Key Highlights (GOAL, SAVE, RED_CARD)
- * with ball trajectory, attacking/defending markers, and broadcast status badge.
+ * with animated ball flight, trajectory draw, keeper dive, and broadcast status bar.
  */
 export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighlightProps) {
   const isHome = event.team === 'HOME';
@@ -30,9 +32,12 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
 
   // Keeper & defender positions
   const gkX = isHome ? 300 : 20;
-  const gkY = event.type === 'SAVE' ? ey : 80 + (ey > 80 ? 8 : -8);
+  const gkStartY = 80;
+  const gkY = event.type === 'SAVE' ? ey : 80 + (ey > 80 ? 10 : -10);
   const defX = (sx + ex) * 0.5;
   const defY = (sy + ey) * 0.5 + (sy > 80 ? -16 : 16);
+
+  const eventKey = `${event.minute}-${event.addedMinute ?? 0}-${event.type}-${event.team}-${event.playerName ?? ''}-${event.commentary.slice(0, 16)}`;
 
   const badgeBg =
     event.type === 'GOAL'
@@ -50,9 +55,28 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
       ? 'KARTU MERAH!'
       : 'PENYELAMATAN!';
 
+  const accentStroke = event.type === 'GOAL' ? '#34d399' : '#fbbf24';
+
   return (
-    <div className="bg-zinc-950 text-white border border-zinc-800 p-3.5 space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+    <motion.div
+      key={eventKey}
+      initial={{ opacity: 0.65, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: BROADCAST_EASE }}
+      className="relative bg-zinc-950 text-white border border-zinc-800 p-3.5 space-y-2.5 overflow-hidden"
+    >
+      {/* Left Club Color Broadcast Accent */}
+      <span
+        className="absolute left-0 top-0 bottom-0 w-1"
+        style={{ backgroundColor: event.type === 'RED_CARD' ? '#EF4444' : attClub.primaryColor }}
+      />
+
+      <motion.div
+        initial={{ opacity: 0, x: -8 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ duration: 0.22, ease: BROADCAST_EASE }}
+        className="flex flex-wrap items-center justify-between gap-2 text-xs pl-1"
+      >
         <div className="flex items-center gap-2">
           <span className={`px-2 py-0.5 text-[10px] font-mono font-black uppercase ${badgeBg}`}>
             {event.minute}&apos; {badgeLabel}
@@ -62,7 +86,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
         <span className="text-[11px] text-zinc-300 truncate max-w-full sm:max-w-[70%]">
           {event.commentary}
         </span>
-      </div>
+      </motion.div>
 
       {/* 2D Horizontal Pitch SVG */}
       <div className="w-full overflow-hidden border border-emerald-900/60">
@@ -91,52 +115,109 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
 
           {event.type !== 'RED_CARD' ? (
             <>
-              {/* Shot Trajectory */}
-              <line
+              {/* Animated Shot Trajectory */}
+              <motion.line
                 x1={sx}
                 y1={sy}
                 x2={ex}
                 y2={ey}
-                stroke={event.type === 'GOAL' ? '#34d399' : '#fbbf24'}
+                stroke={accentStroke}
                 strokeWidth="2.5"
                 strokeDasharray="5 4"
+                initial={{ pathLength: 0, opacity: 0.4 }}
+                animate={{ pathLength: 1, opacity: 1 }}
+                transition={{ duration: 0.42, ease: BROADCAST_EASE }}
               />
 
               {/* Defender Dot */}
-              <circle cx={defX} cy={defY} r="6.5" fill={defClub.primaryColor} stroke="#ffffff" strokeWidth="1.5" />
+              <motion.circle
+                cx={defX}
+                cy={defY}
+                r="6.5"
+                fill={defClub.primaryColor}
+                stroke="#ffffff"
+                strokeWidth="1.5"
+                initial={{ opacity: 0.5, scale: 0.85 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.25, ease: BROADCAST_EASE }}
+              />
 
-              {/* Goalkeeper Dot */}
-              <circle cx={gkX} cy={gkY} r="7" fill="#facc15" stroke="#111827" strokeWidth="1.5" />
+              {/* Diving Goalkeeper Dot */}
+              <motion.circle
+                cx={gkX}
+                r="7"
+                fill="#facc15"
+                stroke="#111827"
+                strokeWidth="1.5"
+                initial={{ cy: gkStartY }}
+                animate={{ cy: gkY }}
+                transition={{ duration: 0.4, delay: 0.08, ease: BROADCAST_EASE }}
+              />
 
               {/* Shooter Dot */}
-              <circle cx={sx} cy={sy} r="7.5" fill={attClub.primaryColor} stroke="#ffffff" strokeWidth="2" />
+              <motion.circle
+                cx={sx}
+                cy={sy}
+                r="7.5"
+                fill={attClub.primaryColor}
+                stroke="#ffffff"
+                strokeWidth="2"
+                initial={{ scale: 0.8 }}
+                animate={{ scale: [0.8, 1.15, 1] }}
+                transition={{ duration: 0.3, ease: BROADCAST_EASE }}
+              />
 
-              {/* Ball at Impact Point */}
-              <circle
+              {/* Impact Ripple at Target */}
+              <motion.circle
                 cx={ex}
                 cy={ey}
+                fill="none"
+                stroke={accentStroke}
+                strokeWidth="2"
+                initial={{ r: 4, opacity: 0 }}
+                animate={{ r: [4, 16], opacity: [0, 0.9, 0] }}
+                transition={{ duration: 0.55, delay: 0.36, ease: 'easeOut' }}
+              />
+
+              {/* Ball Flying from Shooter to Target */}
+              <motion.circle
                 r="4.5"
                 fill="#ffffff"
                 stroke="#111827"
                 strokeWidth="1.2"
-              >
-                <animate
-                  attributeName="r"
-                  values="4;6.5;4"
-                  dur="0.9s"
-                  repeatCount="indefinite"
-                />
-              </circle>
+                initial={{ cx: sx, cy: sy }}
+                animate={{ cx: ex, cy: ey }}
+                transition={{ duration: 0.42, ease: BROADCAST_EASE }}
+              />
             </>
           ) : (
-            /* Red Card Spot */
+            /* Animated Red Card Spot */
             <g transform={`translate(${sx}, ${sy})`}>
+              <motion.circle
+                fill="none"
+                stroke="#ef4444"
+                strokeWidth="2"
+                initial={{ r: 6, opacity: 0.9 }}
+                animate={{ r: 20, opacity: 0 }}
+                transition={{ duration: 0.65, ease: 'easeOut' }}
+              />
               <circle r="11" fill="rgba(220,38,38,0.35)" />
-              <rect x="-4" y="-6" width="8" height="12" fill="#ef4444" stroke="#ffffff" strokeWidth="1" />
+              <motion.rect
+                x="-4"
+                y="-6"
+                width="8"
+                height="12"
+                fill="#ef4444"
+                stroke="#ffffff"
+                strokeWidth="1"
+                initial={{ scale: 0.4, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ duration: 0.24, ease: BROADCAST_EASE }}
+              />
             </g>
           )}
         </svg>
       </div>
-    </div>
+    </motion.div>
   );
 }

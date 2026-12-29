@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
@@ -40,7 +41,9 @@ import {
   type MatchSide,
 } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
+import { BROADCAST_EASE, BROADCAST_EXIT_EASE } from '@/lib/motion';
 import { useGameStore } from '@/lib/store/useGameStore';
+import { showBroadcastToast } from '@/lib/store/useToastStore';
 import { FORMATION_IDS, type FormationId, type Mentality } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -171,10 +174,27 @@ export function MatchdayView() {
   const [subInId, setSubInId] = useState<string>('');
   const [subError, setSubError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [broadcastAlert, setBroadcastAlert] = useState<{
+    id: string;
+    type: 'GOAL' | 'RED_CARD';
+    clubName: string;
+    shortCode: string;
+    color: string;
+    playerName?: string;
+    minuteText: string;
+    isPenalty?: boolean;
+  } | null>(null);
 
   const fixtureIdRef = useRef<string | null>(null);
   const matchStateRef = useRef<LiveMatchState | null>(null);
+  const alertTimerRef = useRef<number | null>(null);
   matchStateRef.current = matchState;
+
+  useEffect(() => {
+    return () => {
+      if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+    };
+  }, []);
 
   // Initialize fresh live match when fixture changes
   useEffect(() => {
@@ -213,6 +233,8 @@ export function MatchdayView() {
     setRunning(false);
     setPausedAtHalftime(false);
     setShowTactics(false);
+    setBroadcastAlert(null);
+    if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
     setRatingsSide(activeMatch.homeClubId === userClubId ? 'HOME' : 'AWAY');
     setSubOutId('');
     setSubInId('');
@@ -228,6 +250,7 @@ export function MatchdayView() {
         setRunning(false);
         return;
       }
+      const prevEventCount = prev.events.length;
       const clone = cloneLiveMatchShallow(prev);
       stepMatchMinute(clone, {
         neutralVenue: isNeutral,
@@ -237,6 +260,32 @@ export function MatchdayView() {
       });
       matchStateRef.current = clone;
       setMatchState(clone);
+
+      // Trigger Broadcast Flash Banner for live GOAL or RED_CARD
+      if (clone.events.length > prevEventCount) {
+        const freshEvents = clone.events.slice(prevEventCount);
+        const dramatic = [...freshEvents]
+          .reverse()
+          .find((e) => e.type === 'GOAL' || e.type === 'RED_CARD');
+        if (dramatic && (dramatic.type === 'GOAL' || dramatic.type === 'RED_CARD')) {
+          const evClub = dramatic.team === 'HOME' ? clone.home.club : clone.away.club;
+          setBroadcastAlert({
+            id: `${clone.events.length}-${dramatic.minute}-${dramatic.type}`,
+            type: dramatic.type,
+            clubName: evClub.name,
+            shortCode: evClub.shortCode,
+            color: dramatic.type === 'RED_CARD' ? '#DC2626' : evClub.primaryColor,
+            playerName: dramatic.playerName,
+            minuteText: formatMatchMinute(dramatic.minute, dramatic.addedMinute),
+            isPenalty: dramatic.isPenalty,
+          });
+          if (alertTimerRef.current) window.clearTimeout(alertTimerRef.current);
+          alertTimerRef.current = window.setTimeout(() => {
+            setBroadcastAlert(null);
+          }, 2200);
+        }
+      }
+
       if (clone.finished) {
         setRunning(false);
         setPausedAtHalftime(false);
@@ -294,6 +343,8 @@ export function MatchdayView() {
 
   const handleMakeSub = () => {
     if (!matchState || matchState.finished || !subOutId || !subInId) return;
+    const outName = userTeam.playersById[subOutId]?.name ?? 'Pemain';
+    const inName = userTeam.playersById[subInId]?.name ?? 'Pemain';
     const clone: LiveMatchState = structuredClone(matchState);
     const ok = applySubstitution(clone, userSide, subOutId, subInId);
     if (ok) {
@@ -301,6 +352,12 @@ export function MatchdayView() {
       setSubOutId('');
       setSubInId('');
       setSubError(null);
+      showBroadcastToast({
+        title: 'Substitusi',
+        message: `Masuk: ${inName} • Keluar: ${outName}`,
+        tone: 'info',
+        accentColor: userTeam.club.primaryColor,
+      });
     } else {
       const rules = getForeignQuotaRules(
         userSide === 'HOME' ? matchState.home.club.leagueId : matchState.away.club.leagueId
@@ -475,7 +532,22 @@ export function MatchdayView() {
   return (
     <div className="space-y-5">
       {/* Broadcast TV Scoreboard */}
-      <section className="bg-zinc-950 text-white border border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+      <section className="relative bg-zinc-950 text-white border border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+        {/* Subtle Broadcast Top Flash Strip on Goal / Red Card */}
+        <AnimatePresence>
+          {broadcastAlert && (
+            <motion.div
+              key={broadcastAlert.id}
+              initial={{ opacity: 0, scaleX: 0.4 }}
+              animate={{ opacity: 1, scaleX: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.25, ease: BROADCAST_EASE }}
+              className="h-1 w-full origin-center"
+              style={{ backgroundColor: broadcastAlert.color }}
+            />
+          )}
+        </AnimatePresence>
+
         <div className="px-3.5 sm:px-4 py-2 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             {(() => {
@@ -515,6 +587,19 @@ export function MatchdayView() {
           </span>
         </div>
 
+        {/* Razor-thin Match Clock Progress Bar */}
+        <div className="h-[2px] w-full bg-zinc-900 overflow-hidden">
+          <div
+            className="h-full bg-emerald-500 transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+            style={{
+              width: `${Math.min(
+                100,
+                (matchState.minute / (matchState.inExtraTime ? 120 : 90)) * 100
+              )}%`,
+            }}
+          />
+        </div>
+
         <div className="px-3 py-4 sm:p-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-4">
           {/* Home */}
           <div className="flex flex-col-reverse sm:flex-row items-center sm:justify-end gap-1.5 sm:gap-3 min-w-0">
@@ -538,10 +623,38 @@ export function MatchdayView() {
             </div>
           </div>
 
-          {/* Score (never wraps to 2 lines!) */}
+          {/* Score (broadcast vertical tick flip, never wraps to 2 lines!) */}
           <div className="text-center px-1 sm:px-3 shrink-0">
-            <div className="text-2xl sm:text-5xl font-mono font-black tracking-tight tabular-nums whitespace-nowrap">
-              {matchState.home.goals}–{matchState.away.goals}
+            <div className="text-2xl sm:text-5xl font-mono font-black tracking-tight tabular-nums whitespace-nowrap inline-flex items-center justify-center">
+              <span className="inline-block overflow-hidden align-bottom">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={`hg-${matchState.home.goals}`}
+                    initial={{ y: -16, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: 16, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: BROADCAST_EASE }}
+                    className="inline-block"
+                  >
+                    {matchState.home.goals}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
+              <span className="mx-1 text-zinc-500">–</span>
+              <span className="inline-block overflow-hidden align-bottom">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={`ag-${matchState.away.goals}`}
+                    initial={{ y: -16, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: 16, opacity: 0 }}
+                    transition={{ duration: 0.22, ease: BROADCAST_EASE }}
+                    className="inline-block"
+                  >
+                    {matchState.away.goals}
+                  </motion.span>
+                </AnimatePresence>
+              </span>
             </div>
             {matchState.penalties && (
               <div className="text-[10px] sm:text-[11px] font-mono text-amber-400 mt-0.5 whitespace-nowrap">
@@ -597,6 +710,46 @@ export function MatchdayView() {
             </div>
           </div>
         )}
+
+        {/* Broadcast Lower-Third Event Ribbon (Goal / Red Card) */}
+        <AnimatePresence>
+          {broadcastAlert && (
+            <motion.div
+              key={broadcastAlert.id}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6, transition: { duration: 0.16, ease: BROADCAST_EXIT_EASE } }}
+              transition={{ duration: 0.22, ease: BROADCAST_EASE }}
+              className="border-t border-zinc-800 bg-zinc-900 px-4 py-2 flex items-center justify-between gap-3 relative overflow-hidden"
+            >
+              <span
+                className="absolute left-0 top-0 bottom-0 w-1.5"
+                style={{ backgroundColor: broadcastAlert.color }}
+              />
+              <div className="flex items-center gap-2.5 pl-1.5 min-w-0">
+                <span
+                  className="px-2 py-0.5 text-[10px] font-mono font-black uppercase tracking-wider text-white shrink-0"
+                  style={{ backgroundColor: broadcastAlert.color }}
+                >
+                  {broadcastAlert.type === 'GOAL'
+                    ? broadcastAlert.isPenalty
+                      ? 'GOL PENALTI!'
+                      : 'GOL!'
+                    : 'KARTU MERAH!'}
+                </span>
+                <span className="text-xs sm:text-sm font-black tracking-tight truncate">
+                  {broadcastAlert.playerName ?? broadcastAlert.clubName}
+                </span>
+                <span className="hidden sm:inline text-[11px] font-mono text-zinc-400 shrink-0">
+                  ({broadcastAlert.shortCode})
+                </span>
+              </div>
+              <span className="text-xs font-mono font-black text-zinc-300 tabular-nums shrink-0">
+                {broadcastAlert.minuteText}
+              </span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Control Bar (Clean 2-row game controls on mobile, single row on desktop) */}
         <div className="px-3 sm:px-4 py-3 border-t border-zinc-800 bg-zinc-900/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -677,24 +830,33 @@ export function MatchdayView() {
       </section>
 
       {/* Auto Half-Time Pause Banner */}
-      {pausedAtHalftime && !matchState.finished && (
-        <div className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div>
-            <span className="font-mono font-black uppercase text-amber-900 dark:text-amber-300 mr-2">
-              TURUN MINUM (45&apos;)
-            </span>
-            <span className="text-amber-950 dark:text-amber-100">
-              Laga dijeda otomatis. Cek stamina pemain, lakukan substitusi/ubah taktik, lalu mulai Babak 2.
-            </span>
-          </div>
-          <button
-            onClick={() => setShowTactics(true)}
-            className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+      <AnimatePresence>
+        {pausedAtHalftime && !matchState.finished && (
+          <motion.div
+            key="halftime-banner"
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6, transition: { duration: 0.14, ease: BROADCAST_EXIT_EASE } }}
+            transition={{ duration: 0.2, ease: BROADCAST_EASE }}
+            className="bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
           >
-            Buka Taktik &amp; Sub
-          </button>
-        </div>
-      )}
+            <div>
+              <span className="font-mono font-black uppercase text-amber-900 dark:text-amber-300 mr-2">
+                TURUN MINUM (45&apos;)
+              </span>
+              <span className="text-amber-950 dark:text-amber-100">
+                Laga dijeda otomatis. Cek stamina pemain, lakukan substitusi/ubah taktik, lalu mulai Babak 2.
+              </span>
+            </div>
+            <button
+              onClick={() => setShowTactics(true)}
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+            >
+              Buka Taktik &amp; Sub
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Active Penalties Transparency Strip */}
       {(homePenalties.totalPenaltyPct > 0 || awayPenalties.totalPenaltyPct > 0) && (
@@ -743,8 +905,16 @@ export function MatchdayView() {
       )}
 
       {/* Post-Match Reward & Consequence Summary Card */}
-      {rewardPreview && (
-        <section className="bg-white dark:bg-[#13161B] border-2 border-zinc-950 dark:border-emerald-500 p-4 space-y-3">
+      <AnimatePresence>
+        {rewardPreview && (
+          <motion.section
+            key="reward-preview"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: BROADCAST_EASE }}
+            className="bg-white dark:bg-[#13161B] border-2 border-zinc-950 dark:border-emerald-500 p-4 space-y-3"
+          >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
             <div className="flex items-center gap-2">
               <span
@@ -821,12 +991,21 @@ export function MatchdayView() {
               </div>
             </div>
           </div>
-        </section>
-      )}
+          </motion.section>
+        )}
+      </AnimatePresence>
 
       {/* Live Pause Tactics & Substitution Drawer */}
-      {showTactics && !matchState.finished && (
-        <section className="bg-white dark:bg-[#13161B] border-2 border-zinc-950 dark:border-emerald-500 p-4 space-y-4">
+      <AnimatePresence>
+        {showTactics && !matchState.finished && (
+          <motion.section
+            key="live-tactics-drawer"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6, transition: { duration: 0.14, ease: BROADCAST_EXIT_EASE } }}
+            transition={{ duration: 0.2, ease: BROADCAST_EASE }}
+            className="bg-white dark:bg-[#13161B] border-2 border-zinc-950 dark:border-emerald-500 p-4 space-y-4"
+          >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
             <h3 className="text-xs font-mono font-bold uppercase tracking-wider">
               {t.matchday.liveTactics} — {userTeam.club.name}
@@ -952,8 +1131,9 @@ export function MatchdayView() {
               )}
             </div>
           </div>
-        </section>
-      )}
+          </motion.section>
+        )}
+      </AnimatePresence>
 
       {/* 2D Mini-Pitch Key Highlight Visualizer */}
       {latestHighlight && (
@@ -973,23 +1153,31 @@ export function MatchdayView() {
               {t.matchday.commentary}
             </div>
             <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70 max-h-[320px] overflow-y-auto">
-              {[...matchState.events].reverse().map((ev, idx) => (
-                <div
-                  key={`${ev.minute}-${ev.type}-${idx}`}
-                  className={`px-4 py-2.5 flex items-start gap-3 text-xs ${
-                    ev.type === 'GOAL'
-                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
-                      : ev.type === 'RED_CARD'
-                      ? 'bg-red-50/70 dark:bg-red-950/30 font-semibold'
-                      : ''
-                  }`}
-                >
-                  <span className="font-mono font-bold text-zinc-400 w-10 shrink-0 tabular-nums">
-                    {formatMatchMinute(ev.minute, ev.addedMinute)}
-                  </span>
-                  <span className="flex-1 leading-relaxed">{ev.commentary}</span>
-                </div>
-              ))}
+              {[...matchState.events].reverse().map((ev, revIdx) => {
+                const chronologicalIndex = matchState.events.length - 1 - revIdx;
+                const borderAccent =
+                  ev.type === 'GOAL'
+                    ? 'border-l-2 border-l-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
+                    : ev.type === 'RED_CARD'
+                    ? 'border-l-2 border-l-red-500 bg-red-50/70 dark:bg-red-950/30 font-semibold'
+                    : ev.type === 'SAVE'
+                    ? 'border-l-2 border-l-amber-500'
+                    : '';
+                return (
+                  <motion.div
+                    key={`ev-${chronologicalIndex}`}
+                    initial={revIdx === 0 ? { opacity: 0, x: -8 } : false}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.18, ease: BROADCAST_EASE }}
+                    className={`px-4 py-2.5 flex items-start gap-3 text-xs ${borderAccent}`}
+                  >
+                    <span className="font-mono font-bold text-zinc-400 w-10 shrink-0 tabular-nums">
+                      {formatMatchMinute(ev.minute, ev.addedMinute)}
+                    </span>
+                    <span className="flex-1 leading-relaxed">{ev.commentary}</span>
+                  </motion.div>
+                );
+              })}
             </div>
           </section>
 
@@ -1279,7 +1467,10 @@ export function MatchdayView() {
                   <span className="font-mono font-bold tabular-nums">{row.a}</span>
                 </div>
                 <div className="h-1.5 bg-zinc-200 dark:bg-zinc-800 flex overflow-hidden">
-                  <div style={{ width: `${row.pct}%`, backgroundColor: homeClub.primaryColor }} />
+                  <div
+                    className="transition-[width] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
+                    style={{ width: `${row.pct}%`, backgroundColor: homeClub.primaryColor }}
+                  />
                   <div className="flex-1" style={{ backgroundColor: awayClub.primaryColor }} />
                 </div>
               </div>

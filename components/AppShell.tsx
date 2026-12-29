@@ -13,10 +13,12 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { AnimatedMoney } from '@/components/AnimatedMoney';
 import { ClubBadge } from '@/components/ClubBadge';
 import { getT } from '@/lib/i18n/translations';
+import { BROADCAST_EASE, TAB_INDICATOR_TRANSITION } from '@/lib/motion';
 import { useGameStore, type NavTab } from '@/lib/store/useGameStore';
-import { formatMoney } from '@/lib/utils/currency';
 
 export function AppShell({ children }: { children: ReactNode }) {
   const {
@@ -86,29 +88,52 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <button
                   key={item.id}
                   onClick={() => setActiveTab(item.id)}
-                  className={`h-full px-3.5 text-xs font-semibold flex items-center border-b-2 transition-colors cursor-pointer ${
+                  className={`relative h-full px-3.5 text-xs font-semibold flex items-center transition-colors cursor-pointer ${
                     active
-                      ? 'border-zinc-950 dark:border-emerald-400 text-zinc-950 dark:text-white'
-                      : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                      ? 'text-zinc-950 dark:text-white'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-indicator"
+                      transition={TAB_INDICATOR_TRANSITION}
+                      className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
+                    />
+                  )}
                 </button>
               );
             })}
             <button
               onClick={() => setActiveTab('inbox')}
-              className={`h-full px-3.5 text-xs font-semibold flex items-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+              className={`relative h-full px-3.5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'inbox'
-                  ? 'border-zinc-950 dark:border-emerald-400 text-zinc-950 dark:text-white'
-                  : 'border-transparent text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
+                  ? 'text-zinc-950 dark:text-white'
+                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
-              Berita &amp; Info
-              {inboxBadgeCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-mono font-black leading-none">
-                  {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
-                </span>
+              <span>Berita &amp; Info</span>
+              <AnimatePresence mode="popLayout" initial={false}>
+                {inboxBadgeCount > 0 && (
+                  <motion.span
+                    key={inboxBadgeCount}
+                    initial={{ scale: 0.65, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.65, opacity: 0 }}
+                    transition={{ duration: 0.16, ease: BROADCAST_EASE }}
+                    className="px-1.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-mono font-black leading-none"
+                  >
+                    {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
+                  </motion.span>
+                )}
+              </AnimatePresence>
+              {activeTab === 'inbox' && (
+                <motion.span
+                  layoutId="desktop-nav-indicator"
+                  transition={TAB_INDICATOR_TRANSITION}
+                  className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
+                />
               )}
             </button>
           </nav>
@@ -120,13 +145,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span className="hidden sm:inline text-[10px] font-mono uppercase text-zinc-400 leading-none">
                   {t.common.budget}
                 </span>
-                <span
+                <AnimatedMoney
+                  amountEur={userClub.budget}
+                  currency={currency}
                   className={`text-[11px] sm:text-xs font-mono font-black tabular-nums leading-tight ${
-                    userClub.budget < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-700 dark:text-emerald-400 sm:text-zinc-950 sm:dark:text-white'
+                    userClub.budget < 0
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-emerald-700 dark:text-emerald-400 sm:text-zinc-950 sm:dark:text-white'
                   }`}
-                >
-                  {formatMoney(userClub.budget, currency)}
-                </span>
+                />
               </div>
             )}
 
@@ -144,11 +171,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               }`}
             >
               <Bell className="w-3.5 h-3.5" />
-              {inboxBadgeCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-black flex items-center justify-center">
-                  {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
-                </span>
-              )}
+              <AnimatePresence mode="popLayout" initial={false}>
+                {inboxBadgeCount > 0 && (
+                  <motion.span
+                    key={inboxBadgeCount}
+                    initial={{ scale: 0.6, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.6, opacity: 0 }}
+                    transition={{ duration: 0.16, ease: BROADCAST_EASE }}
+                    className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-black flex items-center justify-center"
+                  >
+                    {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </button>
 
             <button
@@ -202,14 +238,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               key={item.id}
               onClick={() => setActiveTab(item.id)}
-              className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
                 active
-                  ? 'bg-zinc-950 text-white dark:bg-emerald-600 dark:text-white shadow-xs'
+                  ? 'text-white'
                   : 'text-zinc-500 dark:text-zinc-400 active:bg-zinc-100 dark:active:bg-zinc-800'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span className="truncate max-w-full px-1 leading-none">{item.shortLabel}</span>
+              {active && (
+                <motion.span
+                  layoutId="mobile-dock-pill"
+                  transition={TAB_INDICATOR_TRANSITION}
+                  className="absolute inset-0 rounded-xl bg-zinc-950 dark:bg-emerald-600 shadow-xs"
+                />
+              )}
+              <Icon className="relative z-10 w-4 h-4" />
+              <span className="relative z-10 truncate max-w-full px-1 leading-none">
+                {item.shortLabel}
+              </span>
             </button>
           );
         })}

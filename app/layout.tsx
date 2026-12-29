@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
+import { BroadcastToaster } from '@/components/BroadcastToaster';
+import { MotionProvider } from '@/components/MotionProvider';
 import { PwaRegistrar } from '@/components/PwaRegistrar';
 import './globals.css';
 
@@ -32,8 +34,11 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col font-sans" suppressHydrationWarning>
-        <PwaRegistrar />
-        {children}
+        <MotionProvider>
+          <PwaRegistrar />
+          {children}
+          <BroadcastToaster />
+        </MotionProvider>
       </body>
     </html>
   );

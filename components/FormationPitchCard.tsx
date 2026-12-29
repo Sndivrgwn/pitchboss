@@ -320,58 +320,65 @@ export function FormationPitchCard({
         </svg>
 
         {/* 11 Player Nodes */}
-        {formDef.slots.map((slot) => {
-          const info = slotInfos[slot.slotKey];
-          const p = info.player;
-          const isSelected = selectedSlotKey === slot.slotKey;
-          const isDragOver = dragOverSlotKey === slot.slotKey;
-          const isCaptain = captainSlotKey === slot.slotKey;
-          const shirtNum = squadNumbers[slot.slotKey];
+        {(() => {
+          const seenKeys = new Set<string>();
+          return formDef.slots.map((slot) => {
+            const info = slotInfos[slot.slotKey];
+            const p = info.player;
+            const isSelected = selectedSlotKey === slot.slotKey;
+            const isDragOver = dragOverSlotKey === slot.slotKey;
+            const isCaptain = captainSlotKey === slot.slotKey;
+            const shirtNum = squadNumbers[slot.slotKey];
 
-          // Remap coordinates subtly so side fullbacks/wingers & GK have clean margins inside 380px card
-          const mappedX = 50 + (slot.x - 50) * 0.94;
-          const mappedY = 12 + ((slot.y - 16) / (92 - 16)) * 75;
+            // Remap coordinates subtly so side fullbacks/wingers & GK have clean margins inside 380px card
+            const mappedX = 50 + (slot.x - 50) * 0.94;
+            const mappedY = 12 + ((slot.y - 16) / (92 - 16)) * 75;
 
-          const initials = p
-            ? p.name
-                .trim()
-                .split(/\s+/)
-                .slice(0, 2)
-                .map((w) => w[0]?.toUpperCase() ?? '')
-                .join('')
-            : slot.position;
+            const initials = p
+              ? p.name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase() ?? '')
+                  .join('')
+              : slot.position;
 
-          return (
-            <div
-              key={slot.slotKey}
-              draggable={Boolean(draggableNodes && p)}
-              onDragStart={(e) => p && onDragStartSlot?.(e, slot.slotKey, p)}
-              onDragOver={(e) => {
-                if (!onDragOverSlot) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = 'move';
-                onDragOverSlot(e, slot.slotKey);
-              }}
-              onDragLeave={() => onDragLeaveSlot?.(slot.slotKey)}
-              onDrop={(e) => onDropSlot?.(e, slot.slotKey)}
-              onClick={() => onClickSlot?.(slot.slotKey, slot.position, p)}
-              style={{ left: `${mappedX}%`, top: `${mappedY}%` }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center transition-transform ${
-                info.dimmed ? 'opacity-45' : ''
-              } ${
-                draggableNodes
-                  ? 'cursor-grab active:cursor-grabbing'
-                  : interactive || onClickSlot
-                  ? 'cursor-pointer'
-                  : ''
-              } ${
-                isSelected || isDragOver
-                  ? 'scale-110 z-20'
-                  : interactive || onClickSlot
-                  ? 'z-10 hover:scale-105'
-                  : 'z-10'
-              }`}
-            >
+            // Key by player ID when present so switching formations or swapping players glides smoothly
+            const rawKey = p ? `p-${p.id}` : `empty-${slot.slotKey}`;
+            const nodeKey = seenKeys.has(rawKey) ? `${rawKey}-${slot.slotKey}` : rawKey;
+            seenKeys.add(nodeKey);
+
+            return (
+              <div
+                key={nodeKey}
+                draggable={Boolean(draggableNodes && p)}
+                onDragStart={(e) => p && onDragStartSlot?.(e, slot.slotKey, p)}
+                onDragOver={(e) => {
+                  if (!onDragOverSlot) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  onDragOverSlot(e, slot.slotKey);
+                }}
+                onDragLeave={() => onDragLeaveSlot?.(slot.slotKey)}
+                onDrop={(e) => onDropSlot?.(e, slot.slotKey)}
+                onClick={() => onClickSlot?.(slot.slotKey, slot.position, p)}
+                style={{ left: `${mappedX}%`, top: `${mappedY}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center transition-[left,top,transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+                  info.dimmed ? 'opacity-45' : ''
+                } ${
+                  draggableNodes
+                    ? 'cursor-grab active:cursor-grabbing'
+                    : interactive || onClickSlot
+                    ? 'cursor-pointer'
+                    : ''
+                } ${
+                  isSelected || isDragOver
+                    ? 'scale-110 z-20'
+                    : interactive || onClickSlot
+                    ? 'z-10 hover:scale-105'
+                    : 'z-10'
+                }`}
+              >
               {/* Avatar Circle + Overlapping Pills */}
               <div className="relative">
                 <div
@@ -475,9 +482,10 @@ export function FormationPitchCard({
                   {p ? getCompactPitchName(p.name) : 'Kosong'}
                 </span>
               </div>
-            </div>
-          );
-        })}
+              </div>
+            );
+          });
+        })()}
       </div>
     </div>
   );
