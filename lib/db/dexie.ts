@@ -34,7 +34,8 @@ import type {
   TransferNewsItem,
   YouthProspect,
 } from '@/lib/engine/managementEngine';
-import type { Club, Fixture, League, Player } from '@/lib/types/game';
+import type { Club, DomesticCupConfig, Fixture, League, Player } from '@/lib/types/game';
+import type { CustomDbPatch } from '@/lib/db/customDbPatch';
 
 export interface WeeklySnapshot {
   season: string;
@@ -95,20 +96,50 @@ export interface SaveSlotRecord {
   clubRankings?: ClubRankingRow[];
   consecutiveDeficitSeasons?: number;
   gameOverReason?: string | null;
+  isCustomDb?: boolean;
+  domesticCupConfigs?: Record<string, DomesticCupConfig[]>;
+}
+
+export interface CustomDbPatchRecord {
+  id: 'global';
+  updatedAt: string;
+  patch: CustomDbPatch;
 }
 
 class PitchBossDexie extends Dexie {
   saves!: EntityTable<SaveSlotRecord, 'id'>;
+  customPatches!: EntityTable<CustomDbPatchRecord, 'id'>;
 
   constructor() {
     super('PitchBossDB');
     this.version(1).stores({
       saves: 'id, updatedAt, clubId',
     });
+    this.version(2).stores({
+      saves: 'id, updatedAt, clubId',
+      customPatches: 'id',
+    });
   }
 }
 
 export const db = new PitchBossDexie();
+
+export async function loadCustomDbPatch(): Promise<CustomDbPatch | null> {
+  const rec = await db.customPatches.get('global');
+  return rec?.patch ?? null;
+}
+
+export async function saveCustomDbPatch(patch: CustomDbPatch): Promise<void> {
+  await db.customPatches.put({
+    id: 'global',
+    updatedAt: new Date().toISOString(),
+    patch,
+  });
+}
+
+export async function clearCustomDbPatch(): Promise<void> {
+  await db.customPatches.delete('global');
+}
 
 export async function listSaveSlots(): Promise<SaveSlotRecord[]> {
   return db.saves.orderBy('updatedAt').reverse().toArray();

@@ -16,7 +16,7 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
-import { FormationPitchCard } from '@/components/FormationPitchCard';
+import { FormationPitchCard, type PitchBadgeMode } from '@/components/FormationPitchCard';
 import { computeStandings } from '@/lib/competition/competitionEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
@@ -50,7 +50,7 @@ export function ClubProfileView() {
   const [tab, setTab] = useState<'overview' | 'xi' | 'squad' | 'matches' | 'transfers'>('overview');
   const [transferSeasonFilter, setTransferSeasonFilter] = useState<string>(season);
   const [xiMode, setXiMode] = useState<'formation' | 'list'>('formation');
-  const [xiBadgeMode, setXiBadgeMode] = useState<'rating' | 'ovr'>('rating');
+  const [xiBadgeMode, setXiBadgeMode] = useState<PitchBadgeMode>('rating');
   const [squadSortBy, setSquadSortBy] = useState<
     'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
   >('overall');
@@ -630,26 +630,28 @@ export function ClubProfileView() {
             <div className="flex flex-wrap items-center gap-2">
               {xiMode === 'formation' && (
                 <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
-                  <button
-                    onClick={() => setXiBadgeMode('rating')}
-                    className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                      xiBadgeMode === 'rating'
-                        ? 'bg-emerald-600 text-white'
-                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    Statistik Musim
-                  </button>
-                  <button
-                    onClick={() => setXiBadgeMode('ovr')}
-                    className={`px-2.5 py-1 text-[11px] font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
-                      xiBadgeMode === 'ovr'
-                        ? 'bg-emerald-600 text-white'
-                        : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    OVR
-                  </button>
+                  {(
+                    [
+                      { id: 'rating', label: 'Statistik Musim' },
+                      { id: 'ovr', label: 'OVR' },
+                      { id: 'country', label: 'Negara' },
+                      { id: 'age', label: 'Umur' },
+                    ] as { id: PitchBadgeMode; label: string }[]
+                  ).map((opt, idx) => (
+                    <button
+                      key={opt.id}
+                      onClick={() => setXiBadgeMode(opt.id)}
+                      className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                        idx > 0 ? 'border-l border-zinc-200 dark:border-zinc-700' : ''
+                      } ${
+                        xiBadgeMode === opt.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
               )}
               <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
@@ -682,7 +684,15 @@ export function ClubProfileView() {
               formation={club.tactics.formation}
               clubColor={club.primaryColor}
               headerIcon={<CompetitionLogo logoUrl={league.logoUrl} name={league.name} size="xs" />}
-              headerTitle={xiBadgeMode === 'rating' ? 'Statistik musim' : 'Kekuatan XI Terbaik'}
+              headerTitle={
+                xiBadgeMode === 'rating'
+                  ? 'Statistik musim'
+                  : xiBadgeMode === 'ovr'
+                  ? 'Kekuatan XI Terbaik'
+                  : xiBadgeMode === 'country'
+                  ? 'Asal Negara XI'
+                  : 'Usia Skuad XI'
+              }
               headerRight={isOwnClub ? `XI aktif • ${club.tactics.formation}` : `XI terbaik • ${club.tactics.formation}`}
               interactive
               onClickSlot={(_slotKey, _pos, p) => {
@@ -692,6 +702,27 @@ export function ClubProfileView() {
                 const p = playersById.get(displayLineup[slotKey]);
                 if (!p) {
                   return { badgeText: '—', badgeTone: 'neutral' };
+                }
+                if (xiBadgeMode === 'country') {
+                  return {
+                    player: p,
+                    badgeText: p.nationality,
+                    badgeContent: (
+                      <>
+                        <CountryFlag code={p.nationality} size="xs" />
+                        <span className="text-[9px] font-mono">{p.nationality}</span>
+                      </>
+                    ),
+                    badgeTone: 'dark',
+                  };
+                }
+                if (xiBadgeMode === 'age') {
+                  return {
+                    player: p,
+                    badgeText: `${p.age}th`,
+                    badgeTone:
+                      p.age <= 22 ? 'green' : p.age <= 28 ? 'sky' : p.age <= 32 ? 'orange' : 'red',
+                  };
                 }
                 const hasRating =
                   xiBadgeMode === 'rating' &&

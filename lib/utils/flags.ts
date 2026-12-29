@@ -249,3 +249,25 @@ export function getCountryName(code: string): string {
   const up = code.trim().toUpperCase();
   return COUNTRY_MAP[up]?.name ?? COUNTRY_MAP[normalizeNationalityCode(up)]?.name ?? up;
 }
+
+export interface WorldCountryOption {
+  code: string;
+  name: string;
+}
+
+let cachedWorldCountries: WorldCountryOption[] | null = null;
+
+export function getAllWorldCountries(): WorldCountryOption[] {
+  if (cachedWorldCountries) return cachedWorldCountries;
+  const seen = new Set<string>();
+  const list: WorldCountryOption[] = [];
+  for (const [code, meta] of Object.entries(COUNTRY_MAP)) {
+    const canonical = normalizeNationalityCode(code);
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    list.push({ code: canonical, name: COUNTRY_MAP[canonical]?.name ?? meta.name });
+  }
+  list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+  cachedWorldCountries = list;
+  return list;
+}

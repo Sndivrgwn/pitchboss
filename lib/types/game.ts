@@ -50,8 +50,38 @@ export const LeagueSchema = z.object({
   promotionSpots: z.number().int().min(0),
   relegationSpots: z.number().int().min(0),
   logoUrl: z.string().optional(),
+  championPrizeEur: z.number().nonnegative().optional(),
+  promotionBonusEur: z.number().nonnegative().optional(),
+  meritPoolMultiplier: z.number().min(0.2).max(5).optional(),
 });
 export type League = z.infer<typeof LeagueSchema>;
+
+export const DOMESTIC_CUP_FORMATS = [
+  'KNOCKOUT_SINGLE',
+  'KNOCKOUT_TWO_LEGS',
+  'GROUP_KNOCKOUT',
+] as const;
+export const DomesticCupFormatSchema = z.enum(DOMESTIC_CUP_FORMATS);
+export type DomesticCupFormat = z.infer<typeof DomesticCupFormatSchema>;
+
+export const DOMESTIC_CUP_ELIGIBILITIES = [
+  'ALL_TIERS',
+  'TIER_1_ONLY',
+  'TIER_2_ONLY',
+] as const;
+export const DomesticCupEligibilitySchema = z.enum(DOMESTIC_CUP_ELIGIBILITIES);
+export type DomesticCupEligibility = z.infer<typeof DomesticCupEligibilitySchema>;
+
+export const DomesticCupConfigSchema = z.object({
+  id: z.string(),
+  countryCode: z.string(),
+  name: z.string(),
+  format: DomesticCupFormatSchema,
+  eligibility: DomesticCupEligibilitySchema,
+  prizeEur: z.number().nonnegative(),
+  logoUrl: z.string().optional(),
+});
+export type DomesticCupConfig = z.infer<typeof DomesticCupConfigSchema>;
 
 export const ClubFacilitiesSchema = z.object({
   stadium: z.number().int().min(1).max(20),
@@ -84,6 +114,14 @@ export const ClubSchema = z.object({
   budget: z.number(),
   wageBudget: z.number().nonnegative(),
   facilities: ClubFacilitiesSchema,
+  /** Tracks the last season each facility was upgraded (enforces max 1 upgrade per facility per year/season) */
+  facilityUpgradedSeason: z
+    .object({
+      stadium: z.string().optional(),
+      training: z.string().optional(),
+      academy: z.string().optional(),
+    })
+    .optional(),
   tactics: ClubTacticsSchema,
 });
 export type Club = z.infer<typeof ClubSchema>;

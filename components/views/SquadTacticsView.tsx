@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, GripVertical, RefreshCw, Sparkles, X } from 'lucide-react';
 import { CountryFlag } from '@/components/CountryFlag';
-import { FormationPitchCard } from '@/components/FormationPitchCard';
+import { FormationPitchCard, type PitchBadgeMode } from '@/components/FormationPitchCard';
 import { PlayerProfileModal } from '@/components/PlayerProfileModal';
 import { FORMATIONS } from '@/lib/constants/formations';
 import {
@@ -85,6 +85,7 @@ export function SquadTacticsView() {
   const t = getT(language);
 
   const [mobilePane, setMobilePane] = useState<'pitch' | 'squad'>('pitch');
+  const [pitchBadgeMode, setPitchBadgeMode] = useState<PitchBadgeMode>('ovr');
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null);
   const [dragOverSlotKey, setDragOverSlotKey] = useState<string | null>(null);
   const [inspectPlayerId, setInspectPlayerId] = useState<string | null>(null);
@@ -519,7 +520,7 @@ export function SquadTacticsView() {
             mobilePane === 'squad' ? 'hidden lg:block' : 'block'
           }`}
         >
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                 {t.squad.pitchTitle} ({userClub.tactics.formation})
@@ -539,10 +540,45 @@ export function SquadTacticsView() {
             )}
           </div>
 
+          <div className="flex justify-center">
+            <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
+              {(
+                [
+                  { id: 'rating', label: 'Statistik Musim' },
+                  { id: 'ovr', label: 'OVR' },
+                  { id: 'country', label: 'Negara' },
+                  { id: 'age', label: 'Umur' },
+                ] as { id: PitchBadgeMode; label: string }[]
+              ).map((opt, idx) => (
+                <button
+                  key={opt.id}
+                  onClick={() => setPitchBadgeMode(opt.id)}
+                  className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
+                    idx > 0 ? 'border-l border-zinc-200 dark:border-zinc-700' : ''
+                  } ${
+                    pitchBadgeMode === opt.id
+                      ? 'bg-emerald-600 text-white'
+                      : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <FormationPitchCard
             formation={userClub.tactics.formation}
             clubColor={userClub.primaryColor}
-            headerTitle={t.squad.pitchTitle}
+            headerTitle={
+              pitchBadgeMode === 'rating'
+                ? 'Statistik musim'
+                : pitchBadgeMode === 'ovr'
+                ? t.squad.pitchTitle
+                : pitchBadgeMode === 'country'
+                ? 'Asal Negara XI'
+                : 'Usia Skuad XI'
+            }
             headerRight={`${userClub.tactics.formation} • Eff ${xiStats.xiEff}`}
             interactive
             draggableNodes
@@ -574,6 +610,47 @@ export function SquadTacticsView() {
                 return { badgeText: '—', badgeTone: 'neutral' };
               }
               const fitRes = getPositionFit(p, position);
+              if (pitchBadgeMode === 'country') {
+                return {
+                  player: p,
+                  badgeText: p.nationality,
+                  badgeContent: (
+                    <>
+                      <CountryFlag code={p.nationality} size="xs" />
+                      <span className="text-[9px] font-mono">{p.nationality}</span>
+                    </>
+                  ),
+                  badgeTone: 'dark',
+                  fit: fitRes.fit,
+                  lowStamina: p.stamina < 65,
+                };
+              }
+              if (pitchBadgeMode === 'age') {
+                return {
+                  player: p,
+                  badgeText: `${p.age}th`,
+                  badgeTone:
+                    p.age <= 22 ? 'green' : p.age <= 28 ? 'sky' : p.age <= 32 ? 'orange' : 'red',
+                  fit: fitRes.fit,
+                  lowStamina: p.stamina < 65,
+                };
+              }
+              if (
+                pitchBadgeMode === 'rating' &&
+                p.seasonStats.appearances > 0 &&
+                p.seasonStats.avgRating > 0
+              ) {
+                const rtg = p.seasonStats.avgRating;
+                return {
+                  player: p,
+                  badgeText: rtg.toFixed(2).replace('.', ','),
+                  badgeTone: rtg >= 7.0 ? 'green' : rtg >= 6.45 ? 'orange' : 'red',
+                  fit: fitRes.fit,
+                  lowStamina: p.stamina < 65,
+                  goals: p.seasonStats.goals,
+                  assists: p.seasonStats.assists,
+                };
+              }
               const effRating = Math.round(getEffectiveSlotRating(p, position));
               const badgeTone =
                 fitRes.fit === 'NATURAL'

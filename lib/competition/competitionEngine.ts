@@ -301,12 +301,27 @@ function getFixtureWinnerAndLoser(f: Fixture): { winner: string; loser: string }
   return { winner: f.homeClubId, loser: f.awayClubId };
 }
 
+export interface CountrySeasonResolution {
+  countryCode: string;
+  tier1LeagueId: string;
+  tier1LeagueName: string;
+  tier2LeagueId?: string;
+  tier2LeagueName?: string;
+  tier1Champion: string;
+  tier2Champion?: string;
+  promotedToTier1: string[];
+  relegatedFromTier1: string[];
+  relegatedFromTier2: string[];
+}
+
 export interface SeasonResolution {
   liga1Champion: string;
   relegatedFromLiga1: string[];
   liga2Champion: string;
   promotedToLiga1: string[];
   relegatedFromLiga2: string[];
+  /** Resolution for the user's active country (works for ALL 47 AFC nations, not just Indonesia) */
+  userCountryResolution?: CountrySeasonResolution;
 }
 
 export function resolveIndonesiaSeason(

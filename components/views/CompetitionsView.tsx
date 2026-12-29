@@ -23,10 +23,12 @@ import { getForeignQuotaRules } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
+import { formatMoney } from '@/lib/utils/currency';
 
 export function CompetitionsView() {
   const {
     language,
+    currency,
     userClubId,
     currentMatchday,
     leagues,
@@ -56,6 +58,7 @@ export function CompetitionsView() {
   );
   const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
   const [showCup, setShowCup] = useState(false);
+  const [activeCupIdx, setActiveCupIdx] = useState(0);
   const [showAfc, setShowAfc] = useState(false);
   const [showRankings, setShowRankings] = useState(false);
   const [subView, setSubView] = useState<'standings' | 'fixtures' | 'stats' | 'info'>('standings');
@@ -475,77 +478,135 @@ export function CompetitionsView() {
       ) : showAfc ? (
         <AfcContinentalPanel onInspectClub={(cid) => setInspectClubId(cid)} />
       ) : showCup ? (
-        /* Piala Indonesia Knockout Bracket */
+        /* Domestic Cup(s) Bracket & Group Stage */
         <div className="space-y-4">
-          <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div>
-              <div className="font-bold text-sm">Piala Indonesia (Sistem Gugur • 32 Klub)</div>
-              <div className="text-zinc-500">
-                Dimainkan otomatis di sela jadwal liga (Pekan 6, 12, 18, 24, 30) • Hadiah Juara: Rp 3,5 M (€200K).
-              </div>
-            </div>
-          </div>
+          {(() => {
+            const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
+            const cupGroups = Array.from(
+              new Map(
+                cupMatches.map((m) => [
+                  m.cupId ?? 'default',
+                  {
+                    id: m.cupId ?? 'default',
+                    name: m.cupName ?? userCountry?.domesticCupName ?? 'Piala Domestik',
+                    format: m.cupFormat ?? 'KNOCKOUT_SINGLE',
+                    prizeEur: m.cupPrizeEur ?? userCountry?.cupPrizeEur ?? 200_000,
+                  },
+                ])
+              ).values()
+            );
+            const selectedCup = cupGroups[activeCupIdx] ?? cupGroups[0];
+            const visibleCupMatches = selectedCup
+              ? cupMatches.filter((m) => (m.cupId ?? 'default') === selectedCup.id)
+              : cupMatches;
+            const uniqueCupClubCount = new Set(
+              visibleCupMatches.flatMap((m) => [m.homeClubId, m.awayClubId])
+            ).size;
+            const formatLabel =
+              selectedCup?.format === 'KNOCKOUT_TWO_LEGS'
+                ? 'Sistem Gugur 2 Leg'
+                : selectedCup?.format === 'GROUP_KNOCKOUT'
+                ? 'Fase Grup + Gugur'
+                : 'Sistem Gugur 1 Leg';
 
-          {[5, 4, 3, 2, 1].map((rIdx) => {
-            const roundMatches = cupMatches.filter((m) => m.roundIndex === rIdx);
-            if (roundMatches.length === 0) return null;
             return (
-              <section
-                key={rIdx}
-                className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
-              >
-                <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
-                  <span>{roundMatches[0].roundName}</span>
-                  <span>Pekan {roundMatches[0].matchdayTrigger}</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
-                  {roundMatches.map((m) => {
-                    const h = clubMap.get(m.homeClubId);
-                    const a = clubMap.get(m.awayClubId);
-                    if (!h || !a) return null;
-                    const isUser = h.id === userClubId || a.id === userClubId;
-                    return (
-                      <div
-                        key={m.id}
-                        className={`px-4 py-2.5 bg-white dark:bg-[#13161B] flex items-center justify-between gap-2 text-xs ${
-                          isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
+              <>
+                {cupGroups.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {cupGroups.map((cg, idx) => (
+                      <button
+                        key={cg.id}
+                        onClick={() => setActiveCupIdx(idx)}
+                        className={`px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+                          activeCupIdx === idx
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800'
                         }`}
                       >
-                        <button
-                          onClick={() => setInspectClubId(h.id)}
-                          className={`flex items-center gap-1.5 min-w-0 flex-1 justify-end cursor-pointer ${
-                            m.winnerId === h.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
-                          }`}
-                        >
-                          <span className="truncate">{h.name}</span>
-                          <ClubBadge club={h} size="xs" />
-                        </button>
-                        <div className="font-mono font-black px-2 text-center shrink-0">
-                          {m.played ? (
-                            <span>
-                              {m.homeGoals}–{m.awayGoals}
-                              {m.penalties ? ` (${m.penalties.home}-${m.penalties.away}p)` : ''}
-                            </span>
-                          ) : (
-                            <span className="text-zinc-400">vs</span>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => setInspectClubId(a.id)}
-                          className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer ${
-                            m.winnerId === a.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
-                          }`}
-                        >
-                          <ClubBadge club={a} size="xs" />
-                          <span className="truncate">{a.name}</span>
-                        </button>
-                      </div>
-                    );
-                  })}
+                        {cg.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div>
+                    <div className="font-bold text-sm">
+                      {selectedCup?.name ?? userCountry?.domesticCupName ?? 'Piala Domestik'} (
+                      {formatLabel} • {uniqueCupClubCount || 32} Klub)
+                    </div>
+                    <div className="text-zinc-500">
+                      Dimainkan otomatis di sela jadwal liga • Hadiah Juara:{' '}
+                      {formatMoney(selectedCup?.prizeEur ?? userCountry?.cupPrizeEur ?? 200_000, currency)}.
+                    </div>
+                  </div>
                 </div>
-              </section>
+
+                {[5, 4, 3, 2, 1, 0].map((rIdx) => {
+                  const roundMatches = visibleCupMatches.filter((m) => m.roundIndex === rIdx);
+                  if (roundMatches.length === 0) return null;
+                  return (
+                    <section
+                      key={rIdx}
+                      className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
+                    >
+                      <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
+                        <span>{rIdx === 0 ? 'Fase Grup' : roundMatches[0].roundName}</span>
+                        <span>Pekan {roundMatches[0].matchdayTrigger}</span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
+                        {roundMatches.map((m) => {
+                          const h = clubMap.get(m.homeClubId);
+                          const a = clubMap.get(m.awayClubId);
+                          if (!h || !a) return null;
+                          const isUser = h.id === userClubId || a.id === userClubId;
+                          return (
+                            <div
+                              key={m.id}
+                              className={`px-4 py-2.5 bg-white dark:bg-[#13161B] flex items-center justify-between gap-2 text-xs ${
+                                isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
+                              }`}
+                            >
+                              <button
+                                onClick={() => setInspectClubId(h.id)}
+                                className={`flex items-center gap-1.5 min-w-0 flex-1 justify-end cursor-pointer ${
+                                  m.winnerId === h.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
+                                }`}
+                              >
+                                <span className="truncate">{h.name}</span>
+                                <ClubBadge club={h} size="xs" />
+                              </button>
+                              <div className="font-mono font-black px-2 text-center shrink-0">
+                                {m.played ? (
+                                  <span>
+                                    {m.homeGoals}–{m.awayGoals}
+                                    {m.penalties ? ` (${m.penalties.home}-${m.penalties.away}p)` : ''}
+                                  </span>
+                                ) : (
+                                  <span className="text-zinc-400">
+                                    {m.groupName ? m.groupName.replace('Grup ', 'G') : m.leg ? `L${m.leg}` : 'vs'}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                onClick={() => setInspectClubId(a.id)}
+                                className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer ${
+                                  m.winnerId === a.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
+                                }`}
+                              >
+                                <ClubBadge club={a} size="xs" />
+                                <span className="truncate">{a.name}</span>
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  );
+                })}
+              </>
             );
-          })}
+          })()}
         </div>
       ) : subView === 'standings' ? (
         <div className="space-y-5">

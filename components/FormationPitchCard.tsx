@@ -128,12 +128,16 @@ function BallGoalIcon() {
   );
 }
 
+export type PitchBadgeMode = 'rating' | 'ovr' | 'country' | 'age';
+
 export interface PitchNodeRenderInfo {
   player?: Player;
   /** Value displayed in top-right badge (e.g. "7,39" or "78") */
   badgeText: string;
+  /** Optional rich content for top-right badge (e.g. country flag + FIFA code) */
+  badgeContent?: ReactNode;
   /** Visual tone of top-right badge */
-  badgeTone: 'green' | 'orange' | 'red' | 'sky' | 'neutral';
+  badgeTone: 'green' | 'orange' | 'red' | 'sky' | 'neutral' | 'dark';
   goals?: number;
   penaltyGoals?: number;
   assists?: number;
@@ -174,6 +178,8 @@ function getBadgeToneClasses(tone: PitchNodeRenderInfo['badgeTone']): string {
       return 'bg-[#F59E0B] text-zinc-950';
     case 'red':
       return 'bg-[#EF4444] text-white';
+    case 'dark':
+      return 'bg-[#15171B] text-white border border-white/20';
     case 'neutral':
     default:
       return 'bg-zinc-600 text-white';
@@ -395,13 +401,13 @@ export function FormationPitchCard({
                   </span>
                 </div>
 
-                {/* Top-Right Rating / OVR Pill */}
+                {/* Top-Right Rating / OVR / Country / Age Pill */}
                 <span
-                  className={`absolute -top-1.5 -right-2.5 px-1.5 py-[1px] rounded-full text-[10px] font-extrabold leading-tight shadow tabular-nums z-10 ${getBadgeToneClasses(
+                  className={`absolute -top-1.5 -right-2.5 px-1.5 py-[1px] rounded-full text-[10px] font-extrabold leading-tight shadow tabular-nums inline-flex items-center gap-1 z-10 ${getBadgeToneClasses(
                     info.badgeTone
                   )}`}
                 >
-                  {info.badgeText}
+                  {info.badgeContent ?? info.badgeText}
                 </span>
 
                 {/* Top-Left Discipline / Stamina Warning Indicator */}

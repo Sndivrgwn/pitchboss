@@ -3,6 +3,8 @@ import { normalizeNationalityCode } from '@/lib/utils/flags';
 import {
   POSITIONS,
   type Club,
+  type DomesticCupConfig,
+  type DomesticCupFormat,
   type GrowthRate,
   type Player,
   type Position,
@@ -979,8 +981,17 @@ export interface JobOffer {
 
 export interface CupMatch {
   id: string;
+  /** Cup configuration ID (supports up to 2 domestic cups per country) */
+  cupId?: string;
+  /** Display name of the domestic cup (e.g. "Piala Indonesia", "Piala Presiden", "Emperor's Cup") */
+  cupName?: string;
+  cupFormat?: DomesticCupFormat;
+  cupPrizeEur?: number;
   roundName: string;
-  roundIndex: number; // 1=R32, 2=R16, 3=QF, 4=SF, 5=Final
+  roundIndex: number; // 0=Group Stage, 1=R32, 2=R16, 3=QF, 4=SF, 5=Final
+  groupName?: string;
+  leg?: 1 | 2;
+  tieId?: string;
   matchdayTrigger: number;
   homeClubId: string;
   awayClubId: string;
@@ -1034,9 +1045,13 @@ export function generateSponsorOffersForSlot(
   trophyCount: number,
   season: string,
   seasonNumber = 1,
-  clubRankMultiplier = 1.0
+  clubRankMultiplier = 1.0,
+  leagueName?: string,
+  tier1LeagueName?: string
 ): SponsorContract[] {
   const isL1 = club.leagueId.endsWith('-liga-1');
+  const displayLeague = leagueName || (isL1 ? 'Divisi Utama' : 'Divisi 2');
+  const displayTier1 = tier1LeagueName || (isL1 ? displayLeague : 'Divisi Utama');
   // Progressive economy: +6% commercial growth per season + Club Power Ranking tier multiplier + trophy cabinet
   const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
   const repScale =
@@ -1056,31 +1071,31 @@ export function generateSponsorOffersForSlot(
 
   if (isL1) {
     if (club.reputation >= 78) {
-      // Top contender (Persib, Persija, Borneo, Persebaya, Bali United, PSM, Arema)
-      t1 = { type: 'TOP_6', label: 'Finis 6 Besar Liga 1' };
+      // Top contender
+      t1 = { type: 'TOP_6', label: `Finis 6 Besar ${displayLeague}` };
       t2 = { type: 'TOP_3', label: 'Finis 3 Besar (Zona Asia)' };
-      t3 = { type: 'CHAMPION', label: 'Juara Super League (Liga 1)' };
+      t3 = { type: 'CHAMPION', label: `Juara ${displayLeague}` };
     } else if (club.reputation >= 70) {
       // Mid-table club
-      t1 = { type: 'TOP_10', label: 'Finis 10 Besar Liga 1' };
-      t2 = { type: 'TOP_6', label: 'Finis 6 Besar Liga 1' };
-      t3 = { type: 'TOP_3', label: 'Finis 3 Besar Liga 1' };
+      t1 = { type: 'TOP_10', label: `Finis 10 Besar ${displayLeague}` };
+      t2 = { type: 'TOP_6', label: `Finis 6 Besar ${displayLeague}` };
+      t3 = { type: 'TOP_3', label: `Finis 3 Besar ${displayLeague}` };
     } else {
       // Newly promoted / relegation battler
       t1 = { type: 'AVOID_RELEGATION', label: 'Hindari Degradasi' };
-      t2 = { type: 'TOP_12', label: 'Finis 12 Besar Liga 1' };
+      t2 = { type: 'TOP_12', label: `Finis 12 Besar ${displayLeague}` };
       t3 = { type: 'TOP_8', label: 'Finis Papan Atas (Top 8)' };
     }
   } else {
     if (club.reputation >= 63) {
-      // Liga 2 promotion favorite (PSS, Persipura, Barito, PSIS, Garudayaksa, etc.)
-      t1 = { type: 'TOP_3', label: 'Finis 3 Besar Grup' };
-      t2 = { type: 'PROMOTE', label: 'Promosi ke Liga 1' };
-      t3 = { type: 'CHAMPION', label: 'Juara Championship (Liga 2)' };
+      // Tier 2 promotion favorite
+      t1 = { type: 'TOP_3', label: `Finis 3 Besar ${displayLeague}` };
+      t2 = { type: 'PROMOTE', label: `Promosi ke ${displayTier1}` };
+      t3 = { type: 'CHAMPION', label: `Juara ${displayLeague}` };
     } else {
       t1 = { type: 'AVOID_RELEGATION', label: 'Hindari Degradasi' };
-      t2 = { type: 'TOP_4', label: 'Finis 4 Besar Grup' };
-      t3 = { type: 'PROMOTE', label: 'Promosi ke Liga 1' };
+      t2 = { type: 'TOP_4', label: `Finis 4 Besar ${displayLeague}` };
+      t3 = { type: 'PROMOTE', label: `Promosi ke ${displayTier1}` };
     }
   }
 
@@ -1255,6 +1270,337 @@ export function computeDomesticMeritPaymentEur(
 }
 
 /**
+ * Generates initial bracket / group stage for 1 or 2 Domestic Cups based on custom or default DomesticCupConfig[].
+ * Supports KNOCKOUT_SINGLE, KNOCKOUT_TWO_LEGS (2-leg home/away + 1-leg final), and GROUP_KNOCKOUT (4 groups of 4 -> QF/SF/Final).
+ */
+export function generateDomesticCupsMatches(
+  countryClubs: Club[],
+  cupConfigs: DomesticCupConfig[],
+  userClubId?: string | null
+): CupMatch[] {
+  const allMatches: CupMatch[] = [];
+
+  cupConfigs.slice(0, 2).forEach((cfg, cupIdx) => {
+    const mdOffset = cupIdx === 0 ? 0 : 1;
+    // Filter eligible clubs (exclude non-league clubs)
+    const eligible = countryClubs.filter((c) => {
+      if (c.leagueId.endsWith('-non-league')) return false;
+      if (cfg.eligibility === 'TIER_1_ONLY') return c.leagueId.endsWith('-liga-1');
+      if (cfg.eligibility === 'TIER_2_ONLY') return c.leagueId.endsWith('-liga-2');
+      return true;
+    });
+    if (eligible.length < 4) return;
+
+    const userClub = userClubId ? eligible.find((c) => c.id === userClubId) : undefined;
+    const others = eligible.filter((c) => c.id !== userClubId).sort(() => Math.random() - 0.5);
+
+    if (cfg.format === 'GROUP_KNOCKOUT') {
+      const targetCount = eligible.length >= 16 ? 16 : eligible.length >= 8 ? 8 : 4;
+      const picked = userClub
+        ? [userClub, ...others.slice(0, targetCount - 1)]
+        : others.slice(0, targetCount);
+      const shuffled = [...picked].sort(() => Math.random() - 0.5);
+      const groupLetters = ['Grup A', 'Grup B', 'Grup C', 'Grup D'];
+      const numGroups = Math.floor(shuffled.length / 4);
+      const groupMds = [4 + mdOffset, 8 + mdOffset, 12 + mdOffset];
+
+      for (let g = 0; g < numGroups; g++) {
+        const gClubs = shuffled.slice(g * 4, g * 4 + 4);
+        const gName = groupLetters[g] ?? `Grup ${g + 1}`;
+        const rounds: [number, number][][] = [
+          [
+            [0, 1],
+            [2, 3],
+          ],
+          [
+            [0, 2],
+            [1, 3],
+          ],
+          [
+            [0, 3],
+            [1, 2],
+          ],
+        ];
+        rounds.forEach((pairs, rIdx) => {
+          pairs.forEach(([hi, ai], pIdx) => {
+            allMatches.push({
+              id: `${cfg.id}-g${g}-m${rIdx + 1}-${pIdx + 1}`,
+              cupId: cfg.id,
+              cupName: cfg.name,
+              cupFormat: cfg.format,
+              cupPrizeEur: cfg.prizeEur,
+              roundName: `Fase Grup (${gName})`,
+              roundIndex: 0,
+              groupName: gName,
+              matchdayTrigger: groupMds[rIdx],
+              homeClubId: gClubs[hi].id,
+              awayClubId: gClubs[ai].id,
+              played: false,
+            });
+          });
+        });
+      }
+      return;
+    }
+
+    const maxSlots = eligible.length >= 32 ? 32 : eligible.length >= 16 ? 16 : eligible.length >= 8 ? 8 : 4;
+    const selected = userClub
+      ? [userClub, ...others.slice(0, maxSlots - 1)]
+      : others.slice(0, maxSlots);
+    const shuffled = [...selected].sort(() => Math.random() - 0.5);
+    const pairCount = Math.floor(shuffled.length / 2);
+    const roundIndex = pairCount >= 16 ? 1 : pairCount >= 8 ? 2 : pairCount >= 4 ? 3 : 4;
+    const roundLabel =
+      roundIndex === 1
+        ? 'Babak 32 Besar'
+        : roundIndex === 2
+        ? 'Babak 16 Besar'
+        : roundIndex === 3
+        ? 'Perempat Final'
+        : 'Semifinal';
+
+    if (cfg.format === 'KNOCKOUT_TWO_LEGS') {
+      const leg1Md = (roundIndex === 1 ? 5 : roundIndex === 2 ? 11 : roundIndex === 3 ? 17 : 23) + mdOffset;
+      const leg2Md = leg1Md + 3;
+      for (let i = 0; i < pairCount; i++) {
+        const h = shuffled[i * 2];
+        const a = shuffled[i * 2 + 1];
+        if (!h || !a) continue;
+        const tieId = `${cfg.id}-r${roundIndex}-t${i + 1}`;
+        allMatches.push({
+          id: `${tieId}-l1`,
+          cupId: cfg.id,
+          cupName: cfg.name,
+          cupFormat: cfg.format,
+          cupPrizeEur: cfg.prizeEur,
+          roundName: `${roundLabel} (Leg 1)`,
+          roundIndex,
+          leg: 1,
+          tieId,
+          matchdayTrigger: leg1Md,
+          homeClubId: h.id,
+          awayClubId: a.id,
+          played: false,
+        });
+        allMatches.push({
+          id: `${tieId}-l2`,
+          cupId: cfg.id,
+          cupName: cfg.name,
+          cupFormat: cfg.format,
+          cupPrizeEur: cfg.prizeEur,
+          roundName: `${roundLabel} (Leg 2)`,
+          roundIndex,
+          leg: 2,
+          tieId,
+          matchdayTrigger: leg2Md,
+          homeClubId: a.id,
+          awayClubId: h.id,
+          played: false,
+        });
+      }
+    } else {
+      const md = (roundIndex === 1 ? 6 : roundIndex === 2 ? 12 : roundIndex === 3 ? 18 : 24) + mdOffset;
+      for (let i = 0; i < pairCount; i++) {
+        const h = shuffled[i * 2];
+        const a = shuffled[i * 2 + 1];
+        if (!h || !a) continue;
+        allMatches.push({
+          id: `${cfg.id}-r${roundIndex}-${i + 1}`,
+          cupId: cfg.id,
+          cupName: cfg.name,
+          cupFormat: cfg.format,
+          cupPrizeEur: cfg.prizeEur,
+          roundName: roundLabel,
+          roundIndex,
+          matchdayTrigger: md,
+          homeClubId: h.id,
+          awayClubId: a.id,
+          played: false,
+        });
+      }
+    }
+  });
+
+  return allMatches;
+}
+
+/**
+ * Generates the next round for a domestic cup once all matches of its current round are played.
+ * Handles GROUP_KNOCKOUT (advances top 2 per group), KNOCKOUT_TWO_LEGS (2-leg ties + 1-leg final), and KNOCKOUT_SINGLE.
+ */
+export function generateNextCupRoundForCup(
+  allMatchesForCup: CupMatch[],
+  completedRoundIndex: number,
+  cupName = 'Piala Domestik',
+  cupId?: string,
+  cupFormat: DomesticCupFormat = 'KNOCKOUT_SINGLE',
+  cupPrizeEur?: number,
+  cupIdx = 0
+): CupMatch[] {
+  const roundMatches = allMatchesForCup.filter((m) => m.roundIndex === completedRoundIndex);
+  if (roundMatches.length === 0 || !roundMatches.every((m) => m.played)) return [];
+
+  const mdOffset = cupIdx === 0 ? 0 : 1;
+  const idPrefix = cupId ?? 'cup';
+
+  if (completedRoundIndex === 0) {
+    const groups = new Map<string, CupMatch[]>();
+    for (const m of roundMatches) {
+      const g = m.groupName ?? 'Grup A';
+      const list = groups.get(g) ?? [];
+      list.push(m);
+      groups.set(g, list);
+    }
+    const groupNames = Array.from(groups.keys()).sort();
+    const qualifiers: { first: string; second: string }[] = [];
+    for (const gName of groupNames) {
+      const gms = groups.get(gName) ?? [];
+      const table = new Map<string, { id: string; pts: number; gd: number; gf: number }>();
+      for (const m of gms) {
+        const h = table.get(m.homeClubId) ?? { id: m.homeClubId, pts: 0, gd: 0, gf: 0 };
+        const a = table.get(m.awayClubId) ?? { id: m.awayClubId, pts: 0, gd: 0, gf: 0 };
+        const hg = m.homeGoals ?? 0;
+        const ag = m.awayGoals ?? 0;
+        h.gf += hg;
+        h.gd += hg - ag;
+        a.gf += ag;
+        a.gd += ag - hg;
+        if (hg > ag) h.pts += 3;
+        else if (ag > hg) a.pts += 3;
+        else {
+          h.pts += 1;
+          a.pts += 1;
+        }
+        table.set(h.id, h);
+        table.set(a.id, a);
+      }
+      const ranked = Array.from(table.values()).sort(
+        (x, y) => y.pts - x.pts || y.gd - x.gd || y.gf - x.gf
+      );
+      if (ranked.length >= 2) {
+        qualifiers.push({ first: ranked[0].id, second: ranked[1].id });
+      }
+    }
+    if (qualifiers.length === 0) return [];
+    const pairs: [string, string][] = [];
+    for (let i = 0; i < qualifiers.length; i += 2) {
+      if (qualifiers[i + 1]) {
+        pairs.push([qualifiers[i].first, qualifiers[i + 1].second]);
+        pairs.push([qualifiers[i + 1].first, qualifiers[i].second]);
+      } else {
+        pairs.push([qualifiers[i].first, qualifiers[i].second]);
+      }
+    }
+    const nextIdx = pairs.length >= 4 ? 3 : pairs.length >= 2 ? 4 : 5;
+    if (allMatchesForCup.some((m) => m.roundIndex === nextIdx)) return [];
+    const nextName =
+      nextIdx === 3 ? 'Perempat Final' : nextIdx === 4 ? 'Semifinal' : `Final ${cupName}`;
+    const nextMd = (nextIdx === 3 ? 18 : nextIdx === 4 ? 24 : 30) + mdOffset;
+    return pairs.map(([hId, aId], idx) => ({
+      id: `${idPrefix}-r${nextIdx}-${idx + 1}`,
+      cupId,
+      cupName,
+      cupFormat,
+      cupPrizeEur,
+      roundName: nextName,
+      roundIndex: nextIdx,
+      matchdayTrigger: nextMd,
+      homeClubId: hId,
+      awayClubId: aId,
+      played: false,
+    }));
+  }
+
+  const nextRoundIdx = completedRoundIndex + 1;
+  if (nextRoundIdx > 5) return [];
+  if (allMatchesForCup.some((m) => m.roundIndex === nextRoundIdx)) return [];
+
+  const winners: string[] = [];
+  if (cupFormat === 'KNOCKOUT_TWO_LEGS' && completedRoundIndex < 5) {
+    const leg2Matches = roundMatches.filter((m) => m.leg === 2);
+    for (const l2 of leg2Matches) {
+      if (l2.winnerId) winners.push(l2.winnerId);
+    }
+  } else {
+    for (const m of roundMatches) {
+      if (m.winnerId) winners.push(m.winnerId);
+    }
+  }
+  if (winners.length < 2) return [];
+
+  const roundLabel =
+    nextRoundIdx === 2
+      ? 'Babak 16 Besar'
+      : nextRoundIdx === 3
+      ? 'Perempat Final'
+      : nextRoundIdx === 4
+      ? 'Semifinal'
+      : `Final ${cupName}`;
+
+  const next: CupMatch[] = [];
+  const pairCount = Math.floor(winners.length / 2);
+
+  if (cupFormat === 'KNOCKOUT_TWO_LEGS' && nextRoundIdx < 5) {
+    const leg1Md = (nextRoundIdx === 2 ? 11 : nextRoundIdx === 3 ? 17 : 23) + mdOffset;
+    const leg2Md = leg1Md + 3;
+    for (let i = 0; i < pairCount; i++) {
+      const tieId = `${idPrefix}-r${nextRoundIdx}-t${i + 1}`;
+      next.push({
+        id: `${tieId}-l1`,
+        cupId,
+        cupName,
+        cupFormat,
+        cupPrizeEur,
+        roundName: `${roundLabel} (Leg 1)`,
+        roundIndex: nextRoundIdx,
+        leg: 1,
+        tieId,
+        matchdayTrigger: leg1Md,
+        homeClubId: winners[i * 2],
+        awayClubId: winners[i * 2 + 1],
+        played: false,
+      });
+      next.push({
+        id: `${tieId}-l2`,
+        cupId,
+        cupName,
+        cupFormat,
+        cupPrizeEur,
+        roundName: `${roundLabel} (Leg 2)`,
+        roundIndex: nextRoundIdx,
+        leg: 2,
+        tieId,
+        matchdayTrigger: leg2Md,
+        homeClubId: winners[i * 2 + 1],
+        awayClubId: winners[i * 2],
+        played: false,
+      });
+    }
+  } else {
+    const md =
+      (nextRoundIdx === 2 ? 12 : nextRoundIdx === 3 ? 18 : nextRoundIdx === 4 ? 24 : 30) +
+      mdOffset;
+    for (let i = 0; i < pairCount; i++) {
+      next.push({
+        id: `${idPrefix}-r${nextRoundIdx}-${i + 1}`,
+        cupId,
+        cupName,
+        cupFormat,
+        cupPrizeEur,
+        roundName: roundLabel,
+        roundIndex: nextRoundIdx,
+        matchdayTrigger: md,
+        homeClubId: winners[i * 2],
+        awayClubId: winners[i * 2 + 1],
+        played: false,
+      });
+    }
+  }
+
+  return next;
+}
+
+/**
  * Generates initial Round of 32 bracket for Domestic Cup (ONLY clubs from the passed domestic country list).
  * Always guarantees userClubId is included in the bracket!
  */
@@ -1283,7 +1629,66 @@ export function generatePialaIndonesiaBracket(clubs: Club[], userClubId?: string
   return matches;
 }
 
-export function generateNextCupRound(prevMatches: CupMatch[]): CupMatch[] {
+const TOTAL_SPONSOR_SLOT_WEIGHT = SPONSOR_SLOTS_META.reduce((s, m) => s + m.weight, 0);
+
+/**
+ * Computes AI club weekly sponsorship income using the EXACT same 12-slot commercial formula
+ * as the player (BALANCED tier = 0.92x baseWeekly across all 12 slots), ensuring fair economic parity
+ * so AI transfer budgets grow competitively season over season.
+ */
+export function getAiWeeklySponsorIncome(
+  club: Club,
+  seasonNumber = 1,
+  clubRankMultiplier = 1.0,
+  trophyCount = 0
+): number {
+  const isL1 = club.leagueId.endsWith('-liga-1');
+  const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
+  const repScale =
+    (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.4, trophyCount * 0.05)) *
+    clubRankMultiplier *
+    progScale;
+  const totalBaseWeekly = (isL1 ? 24_000 : 11_000) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT;
+  return Math.max(18_000, Math.round((totalBaseWeekly * 0.92) / 500) * 500);
+}
+
+/**
+ * Computes end-of-season sponsor target bonus for an AI club when it meets its league target
+ * (matching the player's BALANCED sponsor season bonus: 10x weekly base across all 12 slots).
+ */
+export function getAiSeasonSponsorBonus(
+  club: Club,
+  finalRank: number,
+  promoted: boolean,
+  seasonNumber = 1,
+  clubRankMultiplier = 1.0,
+  trophyCount = 0
+): number {
+  const isL1 = club.leagueId.endsWith('-liga-1');
+  const metTarget = isL1
+    ? club.reputation >= 78
+      ? finalRank <= 3
+      : club.reputation >= 70
+      ? finalRank <= 6
+      : finalRank <= 12
+    : club.reputation >= 63
+    ? promoted || finalRank <= 2
+    : finalRank <= 4;
+  if (!metTarget) return 0;
+
+  const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
+  const repScale =
+    (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.4, trophyCount * 0.05)) *
+    clubRankMultiplier *
+    progScale;
+  const totalBaseWeekly = (isL1 ? 24_000 : 11_000) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT;
+  return Math.max(50_000, Math.round((totalBaseWeekly * 10) / 5_000) * 5_000);
+}
+
+export function generateNextCupRound(
+  prevMatches: CupMatch[],
+  cupName = 'Piala Domestik'
+): CupMatch[] {
   const winners = prevMatches.map((m) => m.winnerId).filter((id): id is string => Boolean(id));
   if (winners.length < 2) return [];
   const nextRoundIdx = (prevMatches[0]?.roundIndex ?? 1) + 1;
@@ -1291,7 +1696,7 @@ export function generateNextCupRound(prevMatches: CupMatch[]): CupMatch[] {
     2: { name: 'Babak 16 Besar', md: 12 },
     3: { name: 'Perempat Final', md: 18 },
     4: { name: 'Semifinal', md: 24 },
-    5: { name: 'Final Piala Indonesia', md: 30 },
+    5: { name: `Final ${cupName}`, md: 30 },
   };
   const meta = roundNames[nextRoundIdx];
   if (!meta) return [];
@@ -2191,15 +2596,49 @@ export function applyEndOfSeasonDevelopment(
     }
   }
 
-  // 2) End-of-season OVR evolution (modest & realistic; main growth happens gradually across seasons)
+  // 2) End-of-season OVR evolution (includes explosive wonderkid breakout leaps: e.g. 60 -> 85 in 2 seasons!)
   const maxGrowAge = growthRate === 'SLOW' ? 29 : 26;
   if (p.age <= maxGrowAge && p.overall < p.potential) {
-    const rateChance = growthRate === 'FAST' ? 0.75 : growthRate === 'SLOW' ? 0.38 : 0.55;
-    const perfBonus = prevApps >= 10 && prevAvgRtg >= 7.15 ? 0.28 : prevApps < 4 ? -0.25 : 0;
-    if (Math.random() < Math.max(0.1, rateChance + perfBonus)) {
-      const step =
-        growthRate === 'FAST' && p.age <= 21 && prevAvgRtg >= 7.4 && p.overall < 80 ? 2 : 1;
+    const gap = p.potential - p.overall;
+    const rateChance = growthRate === 'FAST' ? 0.85 : growthRate === 'SLOW' ? 0.45 : 0.65;
+    const perfBonus = prevApps >= 10 && prevAvgRtg >= 7.0 ? 0.25 : prevApps < 4 ? -0.1 : 0;
+
+    if (Math.random() < Math.max(0.2, rateChance + perfBonus)) {
+      let step = 1;
+      if (p.age <= 22 && gap >= 12 && growthRate === 'FAST') {
+        // Explosive Breakout Season! Allows a 60 OVR hidden gem to surge to ~73 in year 1 and ~85 in year 2
+        const breakoutChance = prevApps >= 6 ? 0.58 : 0.42;
+        if (Math.random() < breakoutChance) {
+          step = Math.min(gap, 7 + Math.floor(Math.random() * 6)); // +7 to +12 OVR
+        } else {
+          step = Math.min(gap, 3 + Math.floor(Math.random() * 4)); // +3 to +6 OVR
+        }
+      } else if (p.age <= 23 && gap >= 6) {
+        step =
+          growthRate === 'FAST'
+            ? Math.min(gap, 3 + Math.floor(Math.random() * 3))
+            : Math.min(gap, 2 + Math.floor(Math.random() * 2));
+      } else if (growthRate === 'FAST' && p.age <= 22 && prevAvgRtg >= 7.2) {
+        step = Math.min(gap, 2);
+      }
+
+      const prevOvr = p.overall;
       p.overall = Math.min(p.potential, p.overall + step);
+      const gained = p.overall - prevOvr;
+      if (gained > 0) {
+        const isGk = p.position === 'GK';
+        if (isGk) {
+          p.stats.gk = Math.min(99, p.stats.gk + gained);
+          p.stats.def = Math.min(99, p.stats.def + Math.ceil(gained * 0.4));
+        } else {
+          const isAtk = ['LW', 'RW', 'CF', 'ST'].includes(p.position);
+          const isMid = ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(p.position);
+          const isDef = ['CB', 'LB', 'RB'].includes(p.position);
+          p.stats.atk = Math.min(99, p.stats.atk + (isAtk ? gained : Math.ceil(gained * 0.65)));
+          p.stats.mid = Math.min(99, p.stats.mid + (isMid ? gained : Math.ceil(gained * 0.75)));
+          p.stats.def = Math.min(99, p.stats.def + (isDef ? gained : Math.ceil(gained * 0.55)));
+        }
+      }
     }
   } else if (p.age > 32 && p.overall > 46) {
     // Gradual age-related performance decline for players over 32 (both OVR & core stats)
@@ -2494,7 +2933,8 @@ export function createRegenPlayer(
   academyLevel: number,
   season: string,
   preferredPos?: Position,
-  ageOverride?: number
+  ageOverride?: number,
+  tierOverride?: 'ELITE_WONDERKID' | 'SLEEPER_WONDERKID'
 ): Player {
   const country = getCountryByLeagueId(leagueId);
   const namePool = REGIONAL_NAMES[country.zone] ?? REGIONAL_NAMES.AFF;
@@ -2503,21 +2943,36 @@ export function createRegenPlayer(
   const pos = preferredPos ?? POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
   const age = ageOverride ?? 16 + Math.floor(Math.random() * 4); // 16-19
 
-  const repBase = Math.max(46, Math.min(73, Math.round(clubReputation * 0.8 + academyLevel * 0.35)));
-  const overall = Math.max(46, Math.min(74, repBase - 3 + Math.floor(Math.random() * 7)));
-
-  const wonderkidRoll = Math.random();
-  const wonderkidThreshold = 0.015 + academyLevel * 0.003;
+  let overall: number;
   let potential: number;
-  if (wonderkidRoll < wonderkidThreshold) {
-    potential = Math.min(95, Math.max(overall + 10, 84 + Math.floor(Math.random() * 10)));
-  } else {
-    const potBonus = 4 + Math.floor(Math.random() * (10 + Math.round(academyLevel * 0.45)));
-    potential = Math.min(92, Math.max(overall + 2, overall + potBonus));
-  }
+  let growthRate: GrowthRate;
 
-  const r = Math.random();
-  const growthRate: GrowthRate = r < 0.22 ? 'FAST' : r < 0.78 ? 'STANDARD' : 'SLOW';
+  if (tierOverride === 'ELITE_WONDERKID') {
+    // Expensive ready-made prodigy (80-89 OVR, 87-95 POT)
+    overall = 80 + Math.floor(Math.random() * 9); // 80-88
+    potential = Math.min(96, Math.max(overall + 4, 87 + Math.floor(Math.random() * 9))); // 87-95
+    growthRate = Math.random() < 0.7 ? 'FAST' : 'STANDARD';
+  } else if (tierOverride === 'SLEEPER_WONDERKID') {
+    // Hidden gem / breakout sleeper: starts 58-68 OVR, 84-93 POT, FAST growth -> explodes to ~85 in ~2 years!
+    overall = 58 + Math.floor(Math.random() * 11); // 58-68
+    potential = 84 + Math.floor(Math.random() * 10); // 84-93
+    growthRate = 'FAST';
+  } else {
+    const repBase = Math.max(46, Math.min(76, Math.round(clubReputation * 0.82 + academyLevel * 0.4)));
+    overall = Math.max(46, Math.min(78, repBase - 3 + Math.floor(Math.random() * 8)));
+
+    const wonderkidRoll = Math.random();
+    const wonderkidThreshold = 0.04 + academyLevel * 0.004;
+    if (wonderkidRoll < wonderkidThreshold) {
+      potential = Math.min(95, Math.max(overall + 12, 85 + Math.floor(Math.random() * 10)));
+      growthRate = 'FAST';
+    } else {
+      const potBonus = 4 + Math.floor(Math.random() * (11 + Math.round(academyLevel * 0.5)));
+      potential = Math.min(92, Math.max(overall + 2, overall + potBonus));
+      const r = Math.random();
+      growthRate = r < 0.28 ? 'FAST' : r < 0.8 ? 'STANDARD' : 'SLOW';
+    }
+  }
 
   const secPool = SECONDARY_MAP[pos];
   const secCount = secPool.length === 0 ? 0 : Math.floor(Math.random() * Math.min(2, secPool.length + 1));
@@ -2705,11 +3160,60 @@ export function maintainAnnualYouthPopulation(
   // 2) Ensure every AI club meets MIN_SQUAD_SIZE (23)
   created += ensureMinimumSquadSizes(clubs, players, season, userClubId, true);
 
-  // 3) Maintain a lively U22 Free Agent market (proportional to retirements, min 45 young free agents globally)
+  // 3) Guaranteed Annual Wonderkid Class across ALL 13 positions!
+  //    a) 13 Elite Expensive Wonderkids (80-88 OVR, 87-95 POT, age 17-21) — 1 per position so EVERY position has top targets!
+  //    b) 18 Sleeper / Breakout Wonderkids (58-68 OVR, 84-93 POT, FAST growth, age 16-19) — explode to ~85 OVR in ~2 seasons!
+  const aiClubsAll = clubs.filter(
+    (c) => c.id !== userClubId && !c.leagueId.endsWith('-non-league')
+  );
+  const eliteClubsPool = aiClubsAll
+    .filter((c) => c.reputation >= 70)
+    .sort(() => Math.random() - 0.5);
+  const midClubsPool = aiClubsAll
+    .filter((c) => c.reputation >= 55 && c.reputation < 78)
+    .sort(() => Math.random() - 0.5);
+  const eliteSource = eliteClubsPool.length > 0 ? eliteClubsPool : aiClubsAll;
+  const midSource = midClubsPool.length > 0 ? midClubsPool : aiClubsAll;
+
+  POSITIONS.forEach((pos, idx) => {
+    const hostClub = eliteSource[idx % eliteSource.length];
+    if (!hostClub) return;
+    const eliteWk = createRegenPlayer(
+      hostClub.id,
+      hostClub.leagueId,
+      hostClub.reputation,
+      Math.max(8, hostClub.facilities.academy),
+      season,
+      pos,
+      17 + Math.floor(Math.random() * 5), // 17-21
+      'ELITE_WONDERKID'
+    );
+    players.push(eliteWk);
+    created += 1;
+  });
+
+  for (let i = 0; i < 18 && midSource.length > 0; i++) {
+    const pos = POSITIONS[i % POSITIONS.length];
+    const hostClub = midSource[i % midSource.length];
+    const sleeperWk = createRegenPlayer(
+      hostClub.id,
+      hostClub.leagueId,
+      hostClub.reputation,
+      hostClub.facilities.academy,
+      season,
+      pos,
+      16 + Math.floor(Math.random() * 4), // 16-19
+      'SLEEPER_WONDERKID'
+    );
+    players.push(sleeperWk);
+    created += 1;
+  }
+
+  // 4) Maintain a lively U22 Free Agent market (proportional to retirements, min 65 young free agents globally)
   const existingYoungFAs = players.filter(
     (p) => p.clubId === null && p.age <= 22
   ).length;
-  const targetYoungFAs = Math.max(45, Math.min(90, Math.round(retiredCount * 0.25)));
+  const targetYoungFAs = Math.max(65, Math.min(120, Math.round(retiredCount * 0.3)));
   const neededYoungFAs = Math.max(0, targetYoungFAs - existingYoungFAs);
   const sampleClubs = activeLeagueIds
     ? clubs.filter((c) => activeLeagueIds.has(c.leagueId))
@@ -2725,10 +3229,34 @@ export function maintainAnnualYouthPopulation(
       Math.max(4, refClub.facilities.academy),
       season,
       undefined,
-      17 + Math.floor(Math.random() * 5) // 17-21
+      17 + Math.floor(Math.random() * 5), // 17-21
+      i < 4 ? 'SLEEPER_WONDERKID' : undefined
     );
     players.push(regen);
     created += 1;
+  }
+
+  // 5) Cap surplus older Free Agents (keep max 340 Free Agents globally so market stays rich without bloating)
+  const MAX_FREE_AGENTS = 340;
+  const allFAs = players.filter((p) => p.clubId === null);
+  if (allFAs.length > MAX_FREE_AGENTS) {
+    const excess = allFAs.length - MAX_FREE_AGENTS;
+    const toDrop = new Set(
+      allFAs
+        .filter((p) => p.age >= 24)
+        .sort((a, b) => a.overall - b.overall || b.age - a.age)
+        .slice(0, excess)
+        .map((p) => p.id)
+    );
+    if (toDrop.size > 0) {
+      let writeIdx = 0;
+      for (let i = 0; i < players.length; i++) {
+        if (!toDrop.has(players[i].id)) {
+          players[writeIdx++] = players[i];
+        }
+      }
+      players.length = writeIdx;
+    }
   }
 
   return created;
@@ -2824,9 +3352,53 @@ export function runAIClubManagement(
   let clubToClubTransfersCount = 0;
   let freeAgentSigningsCount = 0;
   let aiLoansCount = 0;
-  const MAX_CLUB_TO_CLUB_PER_MD = 48;
-  const MAX_FA_SIGNINGS_PER_MD = 28;
-  const MAX_AI_LOANS_PER_MD = 5;
+  const MAX_CLUB_TO_CLUB_PER_MD = 95;
+  const MAX_FA_SIGNINGS_PER_MD = 45;
+  const MAX_AI_LOANS_PER_MD = 18;
+
+  // Pre-index transfer & loan pools ONCE per matchday (when window is open)
+  // Cuts AI scouting from O(Clubs * 15,000) down to O(Clubs * ~25) via sorted OVR early-exit!
+  const clubCountryById = new Map<string, string>();
+  for (const c of clubs) {
+    clubCountryById.set(c.id, getCountryByLeagueId(c.leagueId).code);
+  }
+  const transferPool: Player[] = [];
+  const loanPool: Player[] = [];
+  if (windowOpen) {
+    const top8ByClub = new Map<string, Set<string>>();
+    for (const [cid, sq] of playersByClub.entries()) {
+      if (sq.length >= MIN_SQUAD_SIZE + 2) {
+        const top8 = [...sq]
+          .sort((a, b) => b.overall - a.overall)
+          .slice(0, 8)
+          .map((x) => x.id);
+        top8ByClub.set(cid, new Set(top8));
+      }
+    }
+    for (const p of players) {
+      if (
+        p.clubId === null ||
+        p.clubId === userClubId ||
+        p.clubId === EXTERNAL_CLUB_ID ||
+        p.loanInfo ||
+        isOnCooldown(p.id)
+      ) {
+        continue;
+      }
+      const sellerSquad = playersByClub.get(p.clubId);
+      if (!sellerSquad || sellerSquad.length <= MIN_SQUAD_SIZE) continue;
+      transferPool.push(p);
+      if (p.age <= 26 && sellerSquad.length >= MIN_SQUAD_SIZE + 2) {
+        const top8 = top8ByClub.get(p.clubId);
+        if (!(p.age >= 22 && top8?.has(p.id))) {
+          loanPool.push(p);
+        }
+      }
+    }
+    transferPool.sort((a, b) => b.overall - a.overall);
+    loanPool.sort((a, b) => b.overall - a.overall);
+    freeAgents.sort((a, b) => b.overall - a.overall);
+  }
 
   for (const club of shuffledClubs) {
     if (club.id === userClubId) continue;
@@ -2911,12 +3483,12 @@ export function runAIClubManagement(
     ).length;
     const needsForeign = currentForeignCount < foreignLimit;
     const activityChance = isUltraRich
-      ? 0.95
+      ? 0.98
       : isRichClub
-      ? 0.8
+      ? 0.9
       : needsForeign
-      ? 0.72
-      : 0.48;
+      ? 0.85
+      : 0.68;
 
     if (windowOpen && club.budget > 120_000 && Math.random() < activityChance) {
       const avgTop11 =
@@ -2930,11 +3502,11 @@ export function runAIClubManagement(
       // Prefer a foreign signing when the club still has open foreign quota slots!
       const seekForeignNow = needsForeign && Math.random() < 0.72;
 
-      // 2a) Active Club-to-Club Transfers (for ALL tiers with >= €120K budget, not just rich clubs!)
+      // 2a) Active Club-to-Club Transfers (for ALL tiers with >= €120K budget!)
       if (
         clubToClubTransfersCount < MAX_CLUB_TO_CLUB_PER_MD &&
         club.budget > 120_000 &&
-        Math.random() < (isRichClub ? 0.85 : 0.68)
+        Math.random() < (isRichClub ? 0.9 : 0.78)
       ) {
         const buyerCountry = getCountryByLeagueId(club.leagueId).code;
         const maxRepReach = isUltraRich
@@ -2947,45 +3519,41 @@ export function runAIClubManagement(
         const minTargetOvr = Math.max(54, Math.round(avgTop11) - (seekForeignNow ? 1 : 0));
 
         const candidates: Player[] = [];
-        for (const p of players) {
+        const maxBudget = club.budget * maxBudgetShare;
+        const maxWage = club.wageBudget * maxWageShare;
+        const crossLeagueChance = seekForeignNow
+          ? 0.9
+          : isUltraRich
+          ? 0.7
+          : isRichClub
+          ? 0.45
+          : 0.25;
+
+        for (let idx = 0; idx < transferPool.length; idx++) {
+          const p = transferPool[idx];
+          if (p.overall > maxRepReach) continue;
+          if (p.overall < minTargetOvr) break; // Sorted descending by OVR -> early exit!
           if (
             p.clubId === null ||
             p.clubId === club.id ||
-            p.clubId === userClubId ||
-            p.clubId === EXTERNAL_CLUB_ID ||
             p.loanInfo ||
-            isOnCooldown(p.id)
+            isOnCooldown(p.id) ||
+            p.marketValue > maxBudget ||
+            p.wage > maxWage
           ) {
             continue;
           }
           const playerIsForeign = isForeignPlayer(p.nationality, club.leagueId);
-          // Respect league foreign quota cap; prioritize foreign players when actively filling quota
           if (playerIsForeign && !needsForeign) continue;
           if (seekForeignNow && !playerIsForeign) continue;
 
-          if (
-            p.overall < minTargetOvr ||
-            p.overall > maxRepReach ||
-            p.marketValue > club.budget * maxBudgetShare ||
-            p.wage > club.wageBudget * maxWageShare
-          ) {
-            continue;
-          }
-          const sellerClub = clubById.get(p.clubId);
           const sellerSquad = playersByClub.get(p.clubId);
-          if (!sellerClub || !sellerSquad || sellerSquad.length <= MIN_SQUAD_SIZE) continue;
+          if (!sellerSquad || sellerSquad.length <= MIN_SQUAD_SIZE) continue;
 
-          // Cross-league scouting: high probability when hunting foreign quota players or rich clubs
-          const sellerCountry = getCountryByLeagueId(sellerClub.leagueId).code;
-          const crossLeagueChance = seekForeignNow
-            ? 0.9
-            : isUltraRich
-            ? 0.7
-            : isRichClub
-            ? 0.45
-            : 0.25;
+          const sellerCountry = clubCountryById.get(p.clubId);
           if (sellerCountry !== buyerCountry && Math.random() > crossLeagueChance) continue;
           candidates.push(p);
+          if (candidates.length >= 16) break;
         }
 
         if (candidates.length > 0) {
@@ -3002,7 +3570,6 @@ export function runAIClubManagement(
             }
           }
 
-          candidates.sort((a, b) => b.overall - a.overall);
           const pool = candidates.slice(0, Math.min(10, candidates.length));
           const target = pool[Math.floor(Math.random() * pool.length)];
           const sellerClubId = target.clubId;
@@ -3085,41 +3652,29 @@ export function runAIClubManagement(
       aiLoansCount < MAX_AI_LOANS_PER_MD &&
       squad.length < 27 &&
       club.budget >= 35_000 &&
-      Math.random() < (isRichClub ? 0.05 : 0.1)
+      Math.random() < (isRichClub ? 0.14 : 0.24)
     ) {
-      const borrowerCountry = getCountryByLeagueId(club.leagueId).code;
+      const borrowerCountry = clubCountryById.get(club.id) ?? getCountryByLeagueId(club.leagueId).code;
+      const minLoanOvr = Math.max(52, club.reputation - 8);
+      const maxLoanOvr = club.reputation + 9;
       const loanCandidates: Player[] = [];
-      for (const p of players) {
-        if (
-          p.clubId === null ||
-          p.clubId === club.id ||
-          p.clubId === userClubId ||
-          p.clubId === EXTERNAL_CLUB_ID ||
-          p.loanInfo ||
-          isOnCooldown(p.id)
-        ) {
+      for (let idx = 0; idx < loanPool.length; idx++) {
+        const p = loanPool[idx];
+        if (p.overall > maxLoanOvr) continue;
+        if (p.overall < minLoanOvr) break; // Sorted descending by OVR -> early exit!
+        if (p.clubId === null || p.clubId === club.id || p.loanInfo || isOnCooldown(p.id)) {
           continue;
         }
-        // Focus AI loans on promising young players (U24) or squad depth from bigger/deeper clubs
-        if (p.age > 26) continue;
         const pIsForeign = isForeignPlayer(p.nationality, club.leagueId);
         if (pIsForeign && !needsForeign) continue;
 
-        const parentClub = clubById.get(p.clubId);
         const parentSquad = playersByClub.get(p.clubId);
-        if (!parentClub || !parentSquad || parentSquad.length < MIN_SQUAD_SIZE + 2) continue;
-        if (p.overall < Math.max(52, club.reputation - 8) || p.overall > club.reputation + 9) continue;
+        if (!parentSquad || parentSquad.length < MIN_SQUAD_SIZE + 2) continue;
 
-        // Ensure parent club doesn't loan out its top-8 irreplaceable starters
-        const parentTop8 = [...parentSquad]
-          .sort((a, b) => b.overall - a.overall)
-          .slice(0, 8)
-          .some((s) => s.id === p.id);
-        if (parentTop8 && p.age >= 22) continue;
-
-        const parentCountry = getCountryByLeagueId(parentClub.leagueId).code;
+        const parentCountry = clubCountryById.get(p.clubId);
         if (parentCountry !== borrowerCountry && Math.random() > 0.3) continue;
         loanCandidates.push(p);
+        if (loanCandidates.length >= 10) break;
       }
 
       if (loanCandidates.length > 0) {
@@ -3161,10 +3716,12 @@ export function runAIClubManagement(
       }
     }
 
-    // 3) Smart Facility Reinvestment (up to Lv 20!) when AI club has comfortable surplus from AFC/league prizes
+    // 3) Smart Facility Reinvestment (up to Lv 20!) with 1-year (1x/season) cooldown per facility
+    // Max 3 facility upgrades per season/year (1 stadium + 1 training + 1 academy), matching player rules!
     if ((matchday % 5 === 0 || isUltraRich) && club.budget > 850_000 && Math.random() < (isUltraRich ? 0.6 : 0.35)) {
       const keys: FacilityKey[] = ['training', 'stadium', 'academy'];
       for (const fk of keys) {
+        if (club.facilityUpgradedSeason?.[fk] === season) continue;
         const cost = getFacilityUpgradeCost(fk, club.facilities[fk]);
         if (cost && club.budget - cost > 400_000) {
           club.budget -= cost;
@@ -3176,6 +3733,10 @@ export function runAIClubManagement(
             );
           }
           club.facilities[fk] += 1;
+          club.facilityUpgradedSeason = {
+            ...(club.facilityUpgradedSeason ?? {}),
+            [fk]: season,
+          };
           break;
         }
       }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Check, Download, LogOut, Moon, Play, Save, Sun, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Download, LogOut, Moon, Play, Save, Sun, Trash2, Upload } from 'lucide-react';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { CURRENCY_CODES, type CurrencyCode, type LanguageCode } from '@/lib/types/game';
@@ -31,7 +31,9 @@ export function SettingsView() {
   const t = getT(language);
   const [justSaved, setJustSaved] = useState(false);
   const [ioMsg, setIoMsg] = useState<string | null>(null);
+  const [pendingDeleteSlotId, setPendingDeleteSlotId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingDeleteSlot = saveSlots.find((s) => s.id === pendingDeleteSlotId) ?? null;
 
   const handleSave = async () => {
     await persistCurrentCareer();
@@ -217,6 +219,11 @@ export function SettingsView() {
                       AKTIF
                     </span>
                   )}
+                  {slot.isCustomDb && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                      Custom DB
+                    </span>
+                  )}
                 </div>
                 <div className="text-[11px] font-mono text-zinc-500">
                   {slot.season} • {t.common.matchday} {slot.matchday} •{' '}
@@ -234,7 +241,7 @@ export function SettingsView() {
                   </button>
                 )}
                 <button
-                  onClick={() => deleteCareer(slot.id)}
+                  onClick={() => setPendingDeleteSlotId(slot.id)}
                   className="p-1.5 text-zinc-400 hover:text-red-600 cursor-pointer"
                   title={t.common.delete}
                 >
@@ -245,6 +252,49 @@ export function SettingsView() {
           ))}
         </div>
       </section>
+
+      {/* Delete Saved Career Confirmation Modal */}
+      {pendingDeleteSlot && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
+          onClick={() => setPendingDeleteSlotId(null)}
+        >
+          <div
+            className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-sm p-5 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm">Hapus Karier Tersimpan?</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Karier <strong className="text-zinc-900 dark:text-white">{pendingDeleteSlot.clubName}</strong> ({pendingDeleteSlot.season} • {t.common.matchday} {pendingDeleteSlot.matchday}) akan dihapus permanen dan tidak bisa dikembalikan.
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+              <button
+                onClick={() => setPendingDeleteSlotId(null)}
+                className="px-3.5 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={async () => {
+                  const id = pendingDeleteSlot.id;
+                  setPendingDeleteSlotId(null);
+                  await deleteCareer(id);
+                }}
+                className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

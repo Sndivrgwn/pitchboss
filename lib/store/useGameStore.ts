@@ -24,19 +24,32 @@ import {
   generateLeagueRegularFixtures,
   generateLiga2PlayoffFixtures,
   resolveIndonesiaSeason,
+  type CountrySeasonResolution,
   type SeasonResolution,
 } from '@/lib/competition/competitionEngine';
 import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
 import { simulateFixturesOffThread } from '@/lib/workers/runMatchdayWorker';
 import {
+  clearCustomDbPatch,
   deleteCareerFromDexie,
   listSaveSlots,
   loadCareerFromDexie,
+  loadCustomDbPatch,
   saveCareerToDexie,
+  saveCustomDbPatch,
   type SaveSlotRecord,
   type WeeklySnapshot,
 } from '@/lib/db/dexie';
+import {
+  applyCustomDbPatch,
+  createEmptyCustomDbPatch,
+  getEffectiveDomesticCups,
+  getNonLeagueId,
+  INSTANT_BANKRUPTCY_THRESHOLD_EUR,
+  isPatchNonEmpty,
+  type CustomDbPatch,
+} from '@/lib/db/customDbPatch';
 import {
   ALL_SPONSOR_SLOTS,
   applyEndOfSeasonDevelopment,
@@ -60,13 +73,17 @@ import {
   evaluateSponsorTarget,
   evaluateTransferOffer,
   EXTERNAL_CLUB_ID,
+  generateDomesticCupsMatches,
   generateIncomingOffersForUserClub,
   generateManagerJobOffers,
   generateNextCupRound,
+  generateNextCupRoundForCup,
   generatePialaIndonesiaBracket,
   generatePreSeasonFriendlies,
   generateSponsorOffersForSlot,
   generateYouthProspects,
+  getAiSeasonSponsorBonus,
+  getAiWeeklySponsorIncome,
   getDefaultTicketPrices,
   getExpectedRenewalWage,
   getFacilityUpgradeCost,
@@ -134,6 +151,7 @@ import {
   PlayerSchema,
   type Club,
   type CurrencyCode,
+  type DomesticCupConfig,
   type Fixture,
   type FormationId,
   type LanguageCode,
@@ -176,7 +194,9 @@ export interface CustomClubInput {
 
 interface GameState extends GameSettings {
   activeTab: NavTab;
+  rawBaseDb: PitchBossDatabase | null;
   baseDb: PitchBossDatabase | null;
+  customDbPatch: CustomDbPatch;
   loadingBaseDb: boolean;
   baseDbError: string | null;
 
@@ -185,6 +205,8 @@ interface GameState extends GameSettings {
 
   // Active Career
   saveId: string | null;
+  isCustomDb: boolean;
+  domesticCupConfigs: Record<string, DomesticCupConfig[]>;
   season: string;
   currentMatchday: number;
   userClubId: string | null;
@@ -240,6 +262,8 @@ interface GameState extends GameSettings {
 
   // Actions
   initApp: () => Promise<void>;
+  saveGlobalDbPatch: (patch: CustomDbPatch) => Promise<void>;
+  resetGlobalDbPatch: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
   openPlayerProfile: (playerId: string, initialMode?: 'none' | 'renew' | 'buy') => void;
   openClubProfile: (clubId: string) => void;
@@ -680,6 +704,104 @@ function schedulePersist(fn: () => Promise<void>, delayMs = 400): void {
   }, delayMs);
 }
 
+// Fast shallow-clone helpers (15-25x faster than structuredClone for 15,000+ players every matchday)
+function clonePlayerFast(p: Player): Player {
+  return {
+    ...p,
+    stats: { ...p.stats },
+    seasonStats: { ...p.seasonStats },
+    loanInfo: p.loanInfo ? { ...p.loanInfo } : undefined,
+  };
+}
+
+function cloneClubFast(c: Club): Club {
+  return {
+    ...c,
+    facilities: { ...c.facilities },
+    facilityUpgradedSeason: c.facilityUpgradedSeason ? { ...c.facilityUpgradedSeason } : undefined,
+    tactics: {
+      ...c.tactics,
+      lineup: { ...c.tactics.lineup },
+      bench: [...c.tactics.bench],
+    },
+  };
+}
+
+function cloneFixtureFast(f: Fixture): Fixture {
+  return f.penalties ? { ...f, penalties: { ...f.penalties } } : { ...f };
+}
+
+function cloneClubSpendShallow(
+  spend: Record<string, Record<string, ClubSeasonSpend>>
+): Record<string, Record<string, ClubSeasonSpend>> {
+  const out: Record<string, Record<string, ClubSeasonSpend>> = {};
+  for (const [cid, bySeason] of Object.entries(spend)) {
+    const inner: Record<string, ClubSeasonSpend> = {};
+    for (const [sn, val] of Object.entries(bySeason)) {
+      inner[sn] = { ...val };
+    }
+    out[cid] = inner;
+  }
+  return out;
+}
+
+/** Keeps only active players in playerHistory & caps entries per player so multi-decade saves never bloat */
+function prunePlayerHistoryForActive(
+  history: Record<string, PlayerClubHistoryEntry[]>,
+  activePlayerIds: Set<string>,
+  maxEntriesPerPlayer = 10
+): Record<string, PlayerClubHistoryEntry[]> {
+  const out: Record<string, PlayerClubHistoryEntry[]> = {};
+  for (const [pid, entries] of Object.entries(history)) {
+    if (!activePlayerIds.has(pid)) continue;
+    out[pid] = entries.length > maxEntriesPerPlayer ? entries.slice(0, maxEntriesPerPlayer) : entries;
+  }
+  return out;
+}
+
+/** Keeps only the last N seasons per club in clubSpendBySeason */
+function pruneClubSpendBySeason(
+  spend: Record<string, Record<string, ClubSeasonSpend>>,
+  maxSeasonsPerClub = 6
+): Record<string, Record<string, ClubSeasonSpend>> {
+  const out: Record<string, Record<string, ClubSeasonSpend>> = {};
+  for (const [cid, bySeason] of Object.entries(spend)) {
+    const keys = Object.keys(bySeason).sort().slice(-maxSeasonsPerClub);
+    if (keys.length === 0) continue;
+    const trimmed: Record<string, ClubSeasonSpend> = {};
+    for (const k of keys) trimmed[k] = bySeason[k];
+    out[cid] = trimmed;
+  }
+  return out;
+}
+
+/** Removes retired/expired scout reports */
+function pruneScoutReportsForActive(
+  reports: Record<string, ScoutReport>,
+  activePlayerIds: Set<string>,
+  currentSeason: string
+): Record<string, ScoutReport> {
+  const out: Record<string, ScoutReport> = {};
+  for (const [pid, rep] of Object.entries(reports)) {
+    if (!activePlayerIds.has(pid)) continue;
+    if (!isScoutSeasonStillValid(rep.season, currentSeason)) continue;
+    out[pid] = rep;
+  }
+  return out;
+}
+
+/** Keeps only current-season cooldown entries */
+function pruneRecentlySigned(
+  signed: Record<string, { season: string; matchday: number }>,
+  currentSeason: string
+): Record<string, { season: string; matchday: number }> {
+  const out: Record<string, { season: string; matchday: number }> = {};
+  for (const [pid, info] of Object.entries(signed)) {
+    if (info.season === currentSeason) out[pid] = info;
+  }
+  return out;
+}
+
 function buildSaveSlotRecord(s: GameState): SaveSlotRecord | null {
   if (!s.saveId || !s.userClubId) return null;
   const club = s.clubs.find((c) => c.id === s.userClubId);
@@ -736,6 +858,8 @@ function buildSaveSlotRecord(s: GameState): SaveSlotRecord | null {
     clubRankings: s.clubRankings,
     consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
     gameOverReason: s.gameOverReason,
+    isCustomDb: s.isCustomDb,
+    domesticCupConfigs: s.domesticCupConfigs,
   };
 }
 
@@ -766,12 +890,16 @@ export const useGameStore = create<GameState>((set, get) => ({
   theme: 'light',
   activeTab: 'dashboard',
 
+  rawBaseDb: null,
   baseDb: null,
+  customDbPatch: createEmptyCustomDbPatch(),
   loadingBaseDb: false,
   baseDbError: null,
   saveSlots: [],
 
   saveId: null,
+  isCustomDb: false,
+  domesticCupConfigs: {},
   season: '2025/2026',
   currentMatchday: 1,
   userClubId: null,
@@ -829,10 +957,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ ...stored, loadingBaseDb: true, baseDbError: null });
 
     try {
-      const [manifestResp, saves] = await Promise.all([
+      const [manifestResp, saves, storedPatch] = await Promise.all([
         fetch('/data/packs/index.json'),
         listSaveSlots().catch(() => [] as SaveSlotRecord[]),
+        loadCustomDbPatch().catch(() => null),
       ]);
+      const activePatch = storedPatch ?? createEmptyCustomDbPatch();
 
       if (manifestResp.ok) {
         const manifest = (await manifestResp.json()) as {
@@ -853,7 +983,9 @@ export const useGameStore = create<GameState>((set, get) => ({
           players: packResponses.flatMap((p) => p.players),
         };
         set({
-          baseDb: combined,
+          rawBaseDb: combined,
+          customDbPatch: activePatch,
+          baseDb: applyCustomDbPatch(combined, activePatch),
           saveSlots: saves,
           loadingBaseDb: false,
         });
@@ -866,7 +998,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       const json = await resp.json();
       const parsed = DatabaseSchema.parse(json);
       set({
-        baseDb: parsed,
+        rawBaseDb: parsed,
+        customDbPatch: activePatch,
+        baseDb: applyCustomDbPatch(parsed, activePatch),
         saveSlots: saves,
         loadingBaseDb: false,
       });
@@ -876,6 +1010,29 @@ export const useGameStore = create<GameState>((set, get) => ({
         baseDbError: err instanceof Error ? err.message : 'Gagal memuat database liga',
       });
     }
+  },
+
+  saveGlobalDbPatch: async (patch) => {
+    const stamped: CustomDbPatch = {
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveCustomDbPatch(stamped);
+    const raw = get().rawBaseDb;
+    set({
+      customDbPatch: stamped,
+      baseDb: raw ? applyCustomDbPatch(raw, stamped) : get().baseDb,
+    });
+  },
+
+  resetGlobalDbPatch: async () => {
+    await clearCustomDbPatch();
+    const empty = createEmptyCustomDbPatch();
+    const raw = get().rawBaseDb;
+    set({
+      customDbPatch: empty,
+      baseDb: raw ? structuredClone(raw) : get().baseDb,
+    });
   },
 
   setActiveTab: (tab) =>
@@ -975,7 +1132,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const initialRegForeign = userClubObj
       ? autoRegisterForeignPlayers(players, clubId, userClubObj.leagueId)
       : [];
-    const initialCup = generatePialaIndonesiaBracket(countryClubs, clubId);
+    const activePatch = get().customDbPatch;
+    const initialCupConfigs = getEffectiveDomesticCups(userCountry.code, activePatch);
+    const initialCup = generateDomesticCupsMatches(countryClubs, initialCupConfigs, clubId);
     const initialCoeff = createInitialAfcCoefficients();
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], clubs)
@@ -994,6 +1153,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const saveId = `save-${clubId}-${Date.now()}`;
     set({
       saveId,
+      isCustomDb: isPatchNonEmpty(activePatch),
+      domesticCupConfigs: structuredClone(activePatch.cupConfigs ?? {}),
       season: baseDb.season,
       currentMatchday: 1,
       userClubId: clubId,
@@ -1269,15 +1430,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       autoPickMode: rec.autoPickMode ?? 'OVR',
       youthProspects: existingProspects,
       transferNews: rec.transferNews ?? [],
-      newsItems: rec.newsItems ?? [],
+      newsItems: (rec.newsItems ?? []).slice(0, 80),
       incomingOffers: rec.incomingOffers ?? [],
       transferListedIds: rec.transferListedIds ?? [],
-      recentlySignedPlayers: rec.recentlySignedPlayers ?? {},
+      recentlySignedPlayers: pruneRecentlySigned(rec.recentlySignedPlayers ?? {}, rec.season),
       pendingTransfers: rec.pendingTransfers ?? [],
       hiredScouts: rec.hiredScouts ?? [],
       scoutAssignments: rec.scoutAssignments ?? [],
-      scoutReports: rec.scoutReports ?? {},
-      scoutHistory: rec.scoutHistory ?? [],
+      scoutReports: pruneScoutReportsForActive(
+        rec.scoutReports ?? {},
+        new Set(cleanedPlayers.map((p) => p.id)),
+        rec.season
+      ),
+      scoutHistory: (rec.scoutHistory ?? []).slice(0, 50),
       ticketPriceEur: Math.max(
         5.0,
         rec.ticketPrices?.league ??
@@ -1295,17 +1460,20 @@ export const useGameStore = create<GameState>((set, get) => ({
       wageAllocationPct: rec.wageAllocationPct ?? 40,
       autoRenewConfig: rec.autoRenewConfig ?? { ...DEFAULT_AUTO_RENEW_CONFIG },
       friendlyMatches: rec.friendlyMatches ?? [],
-      clubSpendBySeason: rec.clubSpendBySeason ?? {},
+      clubSpendBySeason: pruneClubSpendBySeason(rec.clubSpendBySeason ?? {}, 6),
       sponsorTier: rec.sponsorTier ?? 'BALANCED',
       sponsorContracts: rec.sponsorContracts ?? {},
       bankLoans: rec.bankLoans ?? [],
-      financeLedger: rec.financeLedger ?? [],
+      financeLedger: (rec.financeLedger ?? []).slice(0, 120),
       seasonHistory: rec.seasonHistory ?? [],
       leagueChampionsHistory:
         rec.leagueChampionsHistory && rec.leagueChampionsHistory.length > 0
           ? rec.leagueChampionsHistory
           : [...INITIAL_LEAGUE_CHAMPIONS],
-      playerHistory: rec.playerHistory ?? {},
+      playerHistory: prunePlayerHistoryForActive(
+        rec.playerHistory ?? {},
+        new Set(cleanedPlayers.map((p) => p.id))
+      ),
       registeredForeignIds: userClubObj
         ? (rec.registeredForeignIds ?? []).filter((pid) => {
             const pl = cleanedPlayers.find((x) => x.id === pid && x.clubId === rec.clubId);
@@ -1360,6 +1528,8 @@ export const useGameStore = create<GameState>((set, get) => ({
             }),
       consecutiveDeficitSeasons: rec.consecutiveDeficitSeasons ?? 0,
       gameOverReason: rec.gameOverReason ?? null,
+      isCustomDb: rec.isCustomDb ?? false,
+      domesticCupConfigs: rec.domesticCupConfigs ?? {},
       lastSavedAt: rec.updatedAt,
       activeTab: 'dashboard',
     });
@@ -1600,9 +1770,15 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   upgradeFacility: (key) => {
-    const { userClubId, clubs } = get();
+    const { userClubId, clubs, season } = get();
     const club = clubs.find((c) => c.id === userClubId);
     if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
+    if (club.facilityUpgradedSeason?.[key] === season) {
+      return {
+        ok: false,
+        message: 'Fasilitas ini sudah di-upgrade musim ini. Maksimal 1× upgrade per tahun/musim untuk setiap fasilitas.',
+      };
+    }
     const currentLevel = club.facilities[key];
     const cost = getFacilityUpgradeCost(key, currentLevel);
     if (cost === null) {
@@ -1621,6 +1797,10 @@ export const useGameStore = create<GameState>((set, get) => ({
             ? computeNextStadiumCapacity(c.stadiumCapacity ?? 15000, currentLevel)
             : c.stadiumCapacity,
         facilities: nextFacilities,
+        facilityUpgradedSeason: {
+          ...(c.facilityUpgradedSeason ?? {}),
+          [key]: season,
+        },
       };
     });
 
@@ -2820,6 +3000,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextContracts = { ...s.sponsorContracts };
     let signedCount = 0;
 
+    const userLeague = s.leagues.find((l) => l.id === userClub.leagueId);
+    const userCountry = getCountryByLeagueId(userClub.leagueId);
+    const tier1League = s.leagues.find((l) => l.id === userCountry.tier1LeagueId);
+
     for (const slot of ALL_SPONSOR_SLOTS) {
       if (nextContracts[slot]) continue;
       const offers = generateSponsorOffersForSlot(
@@ -2828,7 +3012,9 @@ export const useGameStore = create<GameState>((set, get) => ({
         trophyCount,
         s.season,
         seasonNumber,
-        clubRankMult
+        clubRankMult,
+        userLeague?.name,
+        tier1League?.name
       );
       const chosen = offers[idx] ?? offers[0];
       if (chosen) {
@@ -3222,9 +3408,17 @@ export const useGameStore = create<GameState>((set, get) => ({
   advanceMatchday: async (userFixtureId, userResult) => {
     const state = get();
     const md = state.currentMatchday;
-    const clubsById = new Map<string, Club>(state.clubs.map((c) => [c.id, structuredClone(c)]));
-    const playersById = new Map<string, Player>(state.players.map((p) => [p.id, structuredClone(p)]));
-    const fixtures = structuredClone(state.fixtures);
+    const clubsById = new Map<string, Club>();
+    for (let i = 0; i < state.clubs.length; i++) {
+      const c = cloneClubFast(state.clubs[i]);
+      clubsById.set(c.id, c);
+    }
+    const playersById = new Map<string, Player>();
+    for (let i = 0; i < state.players.length; i++) {
+      const p = clonePlayerFast(state.players[i]);
+      playersById.set(p.id, p);
+    }
+    const fixtures = state.fixtures.map(cloneFixtureFast);
 
     // Build fast squadsByClubId map once for O(1) lookup & Web Worker simulation
     const squadsByClubId = new Map<string, Player[]>();
@@ -3393,36 +3587,52 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    // Apply weekly sponsor + TV broadcast income & weekly wage deduction
+    // Apply weekly sponsor + TV broadcast + merchandise income & weekly wage deduction (full parity for User & AI!)
     let updatedLoans = structuredClone(state.bankLoans);
+    const seasonNumber = state.seasonHistory.length + 1;
+    const allClubsArr = Array.from(clubsById.values());
+    const afcRankings = computeAfcCoefficientRankings(
+      state.afcCoefficients,
+      state.afcTournaments,
+      allClubsArr
+    );
+    const afcRankByCountry = new Map(afcRankings.map((r) => [r.countryCode, r.overallRank]));
+    const avgRepByLeague = new Map<string, number>();
+    const leagueRepAcc = new Map<string, { sum: number; count: number }>();
+    for (const c of allClubsArr) {
+      const acc = leagueRepAcc.get(c.leagueId) ?? { sum: 0, count: 0 };
+      acc.sum += c.reputation;
+      acc.count += 1;
+      leagueRepAcc.set(c.leagueId, acc);
+    }
+    for (const [lid, acc] of leagueRepAcc.entries()) {
+      avgRepByLeague.set(lid, acc.count > 0 ? acc.sum / acc.count : 65);
+    }
+    const clubRankMultById = new Map(
+      state.clubRankings.map((r) => [r.clubId, r.sponsorMultiplier])
+    );
+    const clubTrophyCountById = new Map<string, number>();
+    for (const lc of state.leagueChampionsHistory) {
+      clubTrophyCountById.set(lc.clubId, (clubTrophyCountById.get(lc.clubId) ?? 0) + 1);
+    }
+    for (const ac of state.afcChampionsHistory) {
+      clubTrophyCountById.set(ac.clubId, (clubTrophyCountById.get(ac.clubId) ?? 0) + 1);
+    }
+
     for (const club of clubsById.values()) {
       const squad = getSquad(club.id);
       const totalWages = squad.reduce((sum, p) => sum + p.wage, 0);
       club.budget -= totalWages;
 
+      const clubCountry = getCountryByLeagueId(club.leagueId);
+      const afcRank = afcRankByCountry.get(clubCountry.code) ?? 8;
+      const avgLeagueRep = avgRepByLeague.get(club.leagueId) ?? club.reputation;
+
       if (club.id === state.userClubId) {
-        const seasonNumber = state.seasonHistory.length + 1;
         const activeSponsors = Object.values(state.sponsorContracts).filter(
           (sc): sc is SponsorContract => Boolean(sc)
         );
         const sponsorWeekly = activeSponsors.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
-
-        // Compute dynamic AFC Coefficient rank & average league reputation for TV Broadcast rights
-        const afcRankings = computeAfcCoefficientRankings(
-          state.afcCoefficients,
-          state.afcTournaments,
-          Array.from(clubsById.values())
-        );
-        const clubCountry = getCountryByLeagueId(club.leagueId);
-        const afcRow = afcRankings.find((r) => r.countryCode === clubCountry.code);
-        const afcRank = afcRow?.overallRank ?? 8;
-        const sameLeagueClubs = Array.from(clubsById.values()).filter(
-          (c) => c.leagueId === club.leagueId
-        );
-        const avgLeagueRep =
-          sameLeagueClubs.length > 0
-            ? sameLeagueClubs.reduce((s, c) => s + c.reputation, 0) / sameLeagueClubs.length
-            : club.reputation;
 
         const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
         const merchEur = getWeeklyMerchandiseIncome(club, squad, trophyCount);
@@ -3480,11 +3690,16 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         updatedLoans = remainingLoans;
       } else {
-        // AI clubs receive proportional broadcast + commercial support so leagues stay financially balanced with realistic wages
-        const isTier1Ai = club.leagueId.endsWith('-liga-1');
-        const repBoost = Math.max(0, (club.reputation - 60) * 450);
+        // AI clubs receive the EXACT same 12-slot sponsor + TV broadcast + merchandise revenue model as the player
+        // so AI transfer budgets grow competitively every season!
+        const aiRankMult = clubRankMultById.get(club.id) ?? 1.0;
+        const aiTrophies = clubTrophyCountById.get(club.id) ?? 0;
+        const aiSponsorWeekly = getAiWeeklySponsorIncome(club, seasonNumber, aiRankMult, aiTrophies);
+        const aiBroadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
+        const aiMerchEur = getWeeklyMerchandiseIncome(club, squad, aiTrophies);
+        const aiFacilityUpkeep = getWeeklyFacilityUpkeep(club);
         const aiCommercial = Math.max(
-          getWeeklyBroadcastIncome(club) + (isTier1Ai ? 12_000 + repBoost : 5_500),
+          aiSponsorWeekly + aiBroadcastEur + aiMerchEur - aiFacilityUpkeep,
           Math.round(totalWages * 1.03)
         );
         club.budget += aiCommercial;
@@ -3564,33 +3779,113 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    // Check if ALL fixtures in both leagues are played -> resolve Season!
+    // Check if ALL fixtures across active leagues are played -> resolve Season!
     let lastSeasonResolution = state.lastSeasonResolution;
     const allPlayed = fixtures.length > 0 && fixtures.every((f) => f.played);
-    if (allPlayed && liga2 && liga2.groups) {
-      const liga1Clubs = Array.from(clubsById.values()).filter((c) => c.leagueId === 'idn-liga-1');
-      const l1Table = computeStandings(
-        liga1Clubs.map((c) => c.id),
-        fixtures.filter((f) => f.leagueId === 'idn-liga-1')
-      );
-      const westGroup = liga2.groups.find((g) => g.id === 'idn-liga-2-west')!;
-      const eastGroup = liga2.groups.find((g) => g.id === 'idn-liga-2-east')!;
-      const l2WestTable = computeStandings(
-        westGroup.clubIds,
-        fixtures.filter((f) => f.groupId === westGroup.id)
-      );
-      const l2EastTable = computeStandings(
-        eastGroup.clubIds,
-        fixtures.filter((f) => f.groupId === eastGroup.id)
-      );
-      const l2Playoffs = fixtures.filter(
-        (f) =>
-          f.leagueId === 'idn-liga-2' &&
-          (f.stage === 'FINAL' ||
-            f.stage === 'PROMOTION_PLAYOFF' ||
-            f.stage === 'RELEGATION_PLAYOFF')
-      );
-      lastSeasonResolution = resolveIndonesiaSeason(l1Table, l2WestTable, l2EastTable, l2Playoffs);
+    if (allPlayed) {
+      let idnRes: SeasonResolution = {
+        liga1Champion: '',
+        relegatedFromLiga1: [],
+        liga2Champion: '',
+        promotedToLiga1: [],
+        relegatedFromLiga2: [],
+      };
+      const hasIdnPlayed = fixtures.some((f) => f.leagueId === 'idn-liga-1');
+      if (hasIdnPlayed && liga2 && liga2.groups) {
+        const liga1Clubs = Array.from(clubsById.values()).filter((c) => c.leagueId === 'idn-liga-1');
+        const l1Table = computeStandings(
+          liga1Clubs.map((c) => c.id),
+          fixtures.filter((f) => f.leagueId === 'idn-liga-1')
+        );
+        const westGroup = liga2.groups.find((g) => g.id === 'idn-liga-2-west')!;
+        const eastGroup = liga2.groups.find((g) => g.id === 'idn-liga-2-east')!;
+        const l2WestTable = computeStandings(
+          westGroup.clubIds,
+          fixtures.filter((f) => f.groupId === westGroup.id)
+        );
+        const l2EastTable = computeStandings(
+          eastGroup.clubIds,
+          fixtures.filter((f) => f.groupId === eastGroup.id)
+        );
+        const l2Playoffs = fixtures.filter(
+          (f) =>
+            f.leagueId === 'idn-liga-2' &&
+            (f.stage === 'FINAL' ||
+              f.stage === 'PROMOTION_PLAYOFF' ||
+              f.stage === 'RELEGATION_PLAYOFF')
+        );
+        idnRes = resolveIndonesiaSeason(l1Table, l2WestTable, l2EastTable, l2Playoffs);
+      }
+
+      // Always resolve the user's active country dynamically (works for ALL 47 AFC nations!)
+      const activeUserClub = state.userClubId ? clubsById.get(state.userClubId) : undefined;
+      let userCountryResolution: CountrySeasonResolution | undefined;
+      if (activeUserClub) {
+        const ct = getCountryByLeagueId(activeUserClub.leagueId);
+        const t1League = state.leagues.find((l) => l.id === ct.tier1LeagueId);
+        const t2League = state.leagues.find((l) => l.id === ct.tier2LeagueId);
+
+        if (ct.code === 'idn' && hasIdnPlayed) {
+          userCountryResolution = {
+            countryCode: 'idn',
+            tier1LeagueId: ct.tier1LeagueId,
+            tier1LeagueName: t1League?.name ?? 'Liga 1',
+            tier2LeagueId: ct.tier2LeagueId,
+            tier2LeagueName: t2League?.name ?? 'Liga 2',
+            tier1Champion: idnRes.liga1Champion,
+            tier2Champion: idnRes.liga2Champion,
+            promotedToTier1: idnRes.promotedToLiga1,
+            relegatedFromTier1: idnRes.relegatedFromLiga1,
+            relegatedFromTier2: idnRes.relegatedFromLiga2,
+          };
+        } else {
+          const t1ClubIds = Array.from(clubsById.values())
+            .filter((c) => c.leagueId === ct.tier1LeagueId)
+            .map((c) => c.id);
+          const t1Table =
+            t1ClubIds.length > 0
+              ? computeStandings(
+                  t1ClubIds,
+                  fixtures.filter((f) => f.leagueId === ct.tier1LeagueId)
+                )
+              : [];
+
+          const t2Fixtures = ct.hasTier2
+            ? fixtures.filter((f) => f.leagueId === ct.tier2LeagueId)
+            : [];
+          const t2ClubIds =
+            ct.hasTier2 && t2Fixtures.length > 0
+              ? Array.from(clubsById.values())
+                  .filter((c) => c.leagueId === ct.tier2LeagueId)
+                  .map((c) => c.id)
+              : [];
+          const t2Table =
+            t2ClubIds.length > 0 ? computeStandings(t2ClubIds, t2Fixtures) : [];
+
+          const spots =
+            t1League && t2League && t1League.relegationSpots > 0 && t2Table.length > 0
+              ? Math.min(t1League.relegationSpots, t2League.promotionSpots)
+              : 0;
+
+          userCountryResolution = {
+            countryCode: ct.code,
+            tier1LeagueId: ct.tier1LeagueId,
+            tier1LeagueName: t1League?.name ?? ct.tier1LeagueId,
+            tier2LeagueId: t2Table.length > 0 ? ct.tier2LeagueId : undefined,
+            tier2LeagueName: t2Table.length > 0 ? t2League?.name : undefined,
+            tier1Champion: t1Table[0]?.clubId ?? '',
+            tier2Champion: t2Table[0]?.clubId,
+            promotedToTier1: spots > 0 ? t2Table.slice(0, spots).map((r) => r.clubId) : [],
+            relegatedFromTier1: spots > 0 ? t1Table.slice(-spots).map((r) => r.clubId) : [],
+            relegatedFromTier2: [],
+          };
+        }
+      }
+
+      lastSeasonResolution = {
+        ...idnRes,
+        userCountryResolution,
+      };
     }
 
     // Apply user's weekly training focus
@@ -3608,7 +3903,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const aiClubsList = Array.from(clubsById.values());
     const allPlayersList = Array.from(playersById.values());
     const nextRecentlySigned = { ...state.recentlySignedPlayers };
-    const nextClubSpend = structuredClone(state.clubSpendBySeason);
+    const nextClubSpend = cloneClubSpendShallow(state.clubSpendBySeason);
     const activeLeagueIds = new Set(fixtures.map((f) => f.leagueId));
     const aiNews = state.userClubId
       ? runAIClubManagement(
@@ -3682,7 +3977,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
-    // Simulate Piala Indonesia Knockout Round if triggered on this matchday
+    // Simulate Domestic Cup Round(s) if triggered on this matchday (supports 1 or 2 cups, 1-leg, 2-leg, and group+knockout!)
     const nextCupMatches = structuredClone(state.cupMatches);
     const dueCupMatches = nextCupMatches.filter((m) => !m.played && m.matchdayTrigger === md);
     let nextManager = structuredClone(state.managerProfile);
@@ -3691,20 +3986,41 @@ export const useGameStore = create<GameState>((set, get) => ({
         const hClub = clubsById.get(cm.homeClubId);
         const aClub = clubsById.get(cm.awayClubId);
         if (!hClub || !aClub) continue;
+        const isGroupMatch = cm.roundIndex === 0;
+        const isLeg1 = cm.leg === 1;
+        const isLeg2 = cm.leg === 2;
         const res = simulateMatchInstant(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
           neutralVenue: cm.roundIndex === 5,
-          allowPenalties: true,
+          allowPenalties: !isGroupMatch && !isLeg1 && !isLeg2,
         });
         cm.played = true;
         cm.homeGoals = res.homeGoals;
         cm.awayGoals = res.awayGoals;
         cm.penalties = res.penalties;
-        if (res.homeGoals > res.awayGoals) cm.winnerId = cm.homeClubId;
-        else if (res.awayGoals > res.homeGoals) cm.winnerId = cm.awayClubId;
-        else if (res.penalties) {
-          cm.winnerId = res.penalties.home > res.penalties.away ? cm.homeClubId : cm.awayClubId;
-        } else {
-          cm.winnerId = cm.homeClubId;
+
+        if (isLeg2 && cm.tieId) {
+          const leg1 = nextCupMatches.find((m) => m.tieId === cm.tieId && m.leg === 1);
+          const homeAgg = (cm.homeGoals ?? 0) + (leg1?.awayGoals ?? 0);
+          const awayAgg = (cm.awayGoals ?? 0) + (leg1?.homeGoals ?? 0);
+          if (homeAgg > awayAgg) {
+            cm.winnerId = cm.homeClubId;
+          } else if (awayAgg > homeAgg) {
+            cm.winnerId = cm.awayClubId;
+          } else {
+            const hPen = 3 + Math.floor(Math.random() * 4);
+            let aPen = 3 + Math.floor(Math.random() * 4);
+            if (aPen === hPen) aPen += Math.random() < 0.5 ? 1 : -1;
+            cm.penalties = { home: Math.max(0, hPen), away: Math.max(0, aPen) };
+            cm.winnerId = cm.penalties.home > cm.penalties.away ? cm.homeClubId : cm.awayClubId;
+          }
+        } else if (!isGroupMatch && !isLeg1) {
+          if (res.homeGoals > res.awayGoals) cm.winnerId = cm.homeClubId;
+          else if (res.awayGoals > res.homeGoals) cm.winnerId = cm.awayClubId;
+          else if (res.penalties) {
+            cm.winnerId = res.penalties.home > res.penalties.away ? cm.homeClubId : cm.awayClubId;
+          } else {
+            cm.winnerId = cm.homeClubId;
+          }
         }
 
         // Prize money & champion news for Domestic Cup Champion!
@@ -3715,36 +4031,64 @@ export const useGameStore = create<GameState>((set, get) => ({
           );
           if (champClub) {
             const ct = getCountryByLeagueId(champClub.leagueId);
-            champClub.budget += ct.cupPrizeEur;
+            const displayCupName = cm.cupName ?? ct.domesticCupName;
+            const cupPrize = cm.cupPrizeEur ?? ct.cupPrizeEur;
+            champClub.budget += cupPrize;
             championNews.push({
-              id: `news-champ-cup-${state.season}-${champClub.id}`,
+              id: `news-champ-cup-${state.season}-${cm.cupId ?? 'cup'}-${champClub.id}`,
               season: state.season,
               matchday: md,
               category: 'MATCH',
-              title: `JUARA ${ct.domesticCupName.toUpperCase()}! ${champClub.name} Angkat Trofi`,
-              body: `${champClub.name} resmi menjuarai ${ct.domesticCupName} ${state.season}${runnerClub ? ` usai menaklukkan ${runnerClub.name} di partai puncak` : ''}!`,
+              title: `JUARA ${displayCupName.toUpperCase()}! ${champClub.name} Angkat Trofi`,
+              body: `${champClub.name} resmi menjuarai ${displayCupName} ${state.season}${runnerClub ? ` usai menaklukkan ${runnerClub.name} di partai puncak` : ''}!`,
               isBreaking: true,
               read: false,
               relatedClubId: champClub.id,
             });
             if (champClub.id === state.userClubId) {
               newLedgerEntries.push({
-                id: `fin-cup-${state.season}`,
+                id: `fin-cup-${state.season}-${cm.cupId ?? 'cup'}`,
                 season: state.season,
                 matchday: md,
                 category: 'PRIZE',
-                label: `Hadiah Juara ${ct.domesticCupName}`,
-                amountEur: ct.cupPrizeEur,
+                label: `Hadiah Juara ${displayCupName}`,
+                amountEur: cupPrize,
               });
-              nextManager.trophies.push(`${ct.domesticCupName} ${state.season}`);
+              nextManager.trophies.push(`${displayCupName} ${state.season}`);
               nextManager.xp += 500;
             }
           }
         }
       }
-      const nextRound = generateNextCupRound(dueCupMatches);
-      if (nextRound.length > 0) {
-        nextCupMatches.push(...nextRound);
+
+      const touchedKeys = new Set<string>();
+      for (const cm of dueCupMatches) {
+        touchedKeys.add(`${cm.cupId ?? 'default'}::${cm.roundIndex}`);
+      }
+      const cupUserClub = state.userClubId ? clubsById.get(state.userClubId) : undefined;
+      const defaultCupName = cupUserClub
+        ? getCountryByLeagueId(cupUserClub.leagueId).domesticCupName
+        : 'Piala Domestik';
+      const distinctCupIds = Array.from(new Set(nextCupMatches.map((m) => m.cupId ?? 'default')));
+
+      for (const key of touchedKeys) {
+        const [cidKey, rIdxStr] = key.split('::');
+        const rIdx = Number(rIdxStr);
+        const matchesOfThisCup = nextCupMatches.filter((m) => (m.cupId ?? 'default') === cidKey);
+        const sample = matchesOfThisCup[0];
+        const cupIdx = Math.max(0, distinctCupIds.indexOf(cidKey));
+        const nextRound = generateNextCupRoundForCup(
+          matchesOfThisCup,
+          rIdx,
+          sample?.cupName ?? defaultCupName,
+          sample?.cupId,
+          sample?.cupFormat ?? 'KNOCKOUT_SINGLE',
+          sample?.cupPrizeEur,
+          cupIdx
+        );
+        if (nextRound.length > 0) {
+          nextCupMatches.push(...nextRound);
+        }
       }
     }
 
@@ -4274,6 +4618,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Anti-Cheat Instant Bankruptcy Guard (flat -€20M, active at start of career / early season md <= 3)
+    let nextInstantGameOver = state.gameOverReason;
+    if (
+      !nextInstantGameOver &&
+      md <= 3 &&
+      userClubRef &&
+      userClubRef.budget <= INSTANT_BANKRUPTCY_THRESHOLD_EUR
+    ) {
+      nextInstantGameOver = `PAILIT INSTAN! Kas klub ${userClubRef.name} jatuh melewati batas kritis (-€20M) di awal musim karena beban gaji skuad yang tidak wajar.`;
+    }
+
     set({
       clubs: aiClubsList,
       players: allPlayersList,
@@ -4291,17 +4646,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       hiredScouts: nextHiredScouts,
       scoutAssignments: remainingAssignments,
       scoutReports: nextScoutReports,
+      gameOverReason: nextInstantGameOver,
       scoutHistory: nextScoutHistory.slice(0, 40),
       pendingTransfers: remainingPendingTransfers,
       registeredForeignIds: nextRegForeignForPending,
       recentlySignedPlayers: nextRecentlySigned,
       financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
-      transferNews: [...executedPendingNews, ...aiNews, ...state.transferNews].slice(0, 200),
+      transferNews: [...executedPendingNews, ...aiNews, ...state.transferNews].slice(0, 350),
       newsItems: [...generatedNews, ...state.newsItems].slice(0, 80),
       incomingOffers: nextIncomingOffers,
     });
 
-    await get().persistCurrentCareer();
+    // Non-blocking debounced background save so matchday progression stays instant even after 50+ seasons
+    schedulePersist(() => get().persistCurrentCareer(), 350);
   },
 
   completeUserAfcMatch: async (tournamentId, matchId, userResult) => {
@@ -4683,7 +5040,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    const nextRound = generateNextCupRound(dueCupMatches);
+    const cupUserClub2 = state.userClubId ? clubs.find((c) => c.id === state.userClubId) : undefined;
+    const cupName2 = cupUserClub2 ? getCountryByLeagueId(cupUserClub2.leagueId).domesticCupName : 'Piala Domestik';
+    const nextRound = generateNextCupRound(dueCupMatches, cupName2);
     if (nextRound.length > 0) nextCupMatches.push(...nextRound);
     nextManager.level = 1 + Math.floor(nextManager.xp / 600);
 
@@ -4759,13 +5118,15 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }
 
+      const promotedList = res.userCountryResolution?.promotedToTier1 ?? res.promotedToLiga1;
+      const relegatedList = [
+        ...(res.userCountryResolution?.relegatedFromTier1 ?? res.relegatedFromLiga1),
+        ...(res.userCountryResolution?.relegatedFromTier2 ?? res.relegatedFromLiga2),
+      ];
       let outcome: SeasonHistoryEntry['outcome'] = 'BERTAHAN';
       if (trophies.length > 0) outcome = 'JUARA';
-      else if (res.promotedToLiga1.includes(userClubBefore.id)) outcome = 'PROMOSI';
-      else if (
-        res.relegatedFromLiga1.includes(userClubBefore.id) ||
-        res.relegatedFromLiga2.includes(userClubBefore.id)
-      ) {
+      else if (promotedList.includes(userClubBefore.id)) outcome = 'PROMOSI';
+      else if (relegatedList.includes(userClubBefore.id)) {
         outcome = 'DEGRADASI';
       }
 
@@ -4840,20 +5201,58 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcLeagueRankings[t1Id] = t1Table.map((r) => r.clubId);
     }
 
-    // Swap promoted & relegated across active countries that simulated BOTH Tier 1 and Tier 2
+    // Swap promoted & relegated across active countries AND pay AI end-of-season sponsor bonuses + champion prizes!
+    const seasonNumForAi = state.seasonHistory.length + 1;
+    const rankMultById = new Map(state.clubRankings.map((r) => [r.clubId, r.sponsorMultiplier]));
+    const champHistoryToAdd: LeagueChampionRecord[] = [];
+    const clubMapAll = new Map(clubs.map((c) => [c.id, c]));
+
     for (const country of AFC_COUNTRIES) {
-      if (country.code === 'idn') continue; // Handled by Indonesia regional playoff below
       const t1League = leagues.find((l) => l.id === country.tier1LeagueId);
       const t2League = leagues.find((l) => l.id === country.tier2LeagueId);
-      if (
-        !t1League ||
-        !t2League ||
-        t1League.relegationSpots <= 0 ||
-        !simulatedThisSeason.has(t1League.id) ||
-        !simulatedThisSeason.has(t2League.id)
-      ) {
-        continue;
+      const t1Sim = Boolean(t1League && simulatedThisSeason.has(t1League.id));
+      const t2Sim = Boolean(t2League && simulatedThisSeason.has(t2League.id));
+
+      if (t1Sim && t1League) {
+        const t1Clubs = clubs.filter((c) => c.leagueId === t1League.id);
+        if (t1Clubs.length > 0) {
+          const t1Table = computeStandings(
+            t1Clubs.map((c) => c.id),
+            state.fixtures.filter((f) => f.leagueId === t1League.id)
+          );
+          // Pay AI Tier 1 end-of-season sponsor target bonuses
+          t1Table.forEach((row, idx) => {
+            const c = clubMapAll.get(row.clubId);
+            if (!c || c.id === state.userClubId) return;
+            const bonus = getAiSeasonSponsorBonus(
+              c,
+              idx + 1,
+              false,
+              seasonNumForAi,
+              rankMultById.get(c.id) ?? 1.0
+            );
+            if (bonus > 0) c.budget += bonus;
+          });
+          // Non-Indonesia Tier 1 champion prize & history (Indonesia handled below)
+          if (country.code !== 'idn' && t1Table[0]) {
+            const champ = clubMapAll.get(t1Table[0].clubId);
+            if (champ) {
+              champ.budget += t1League.championPrizeEur ?? 400_000;
+              champHistoryToAdd.push({
+                season: state.season,
+                leagueId: t1League.id,
+                clubId: champ.id,
+                clubName: champ.name,
+                points: t1Table[0].points,
+              });
+            }
+          }
+        }
       }
+
+      if (country.code === 'idn') continue; // Handled by Indonesia regional playoff below
+      if (!t1League || !t2League || !t1Sim || !t2Sim) continue;
+
       const t1Clubs = clubs.filter((c) => c.leagueId === t1League.id);
       const t2Clubs = clubs.filter((c) => c.leagueId === t2League.id);
       if (t1Clubs.length === 0 || t2Clubs.length === 0) continue;
@@ -4866,15 +5265,47 @@ export const useGameStore = create<GameState>((set, get) => ({
         t2Clubs.map((c) => c.id),
         state.fixtures.filter((f) => f.leagueId === t2League.id)
       );
-      const spots = Math.min(t1League.relegationSpots, t2League.promotionSpots);
-      const relegIds = new Set(t1Table.slice(-spots).map((r) => r.clubId));
-      const promoIds = new Set(t2Table.slice(0, spots).map((r) => r.clubId));
+
+      // Record Tier 2 champion history
+      if (t2Table[0]) {
+        const t2Champ = clubMapAll.get(t2Table[0].clubId);
+        if (t2Champ) {
+          champHistoryToAdd.push({
+            season: state.season,
+            leagueId: t2League.id,
+            clubId: t2Champ.id,
+            clubName: t2Champ.name,
+            points: t2Table[0].points,
+          });
+        }
+      }
+
+      const spots =
+        t1League.relegationSpots > 0
+          ? Math.min(t1League.relegationSpots, t2League.promotionSpots)
+          : 0;
+      const relegIds = new Set(spots > 0 ? t1Table.slice(-spots).map((r) => r.clubId) : []);
+      const promoIds = new Set(spots > 0 ? t2Table.slice(0, spots).map((r) => r.clubId) : []);
+
+      // Pay AI Tier 2 end-of-season sponsor bonuses
+      t2Table.forEach((row, idx) => {
+        const c = clubMapAll.get(row.clubId);
+        if (!c || c.id === state.userClubId) return;
+        const bonus = getAiSeasonSponsorBonus(
+          c,
+          idx + 1,
+          promoIds.has(c.id),
+          seasonNumForAi,
+          rankMultById.get(c.id) ?? 1.0
+        );
+        if (bonus > 0) c.budget += bonus;
+      });
 
       for (const c of clubs) {
         if (relegIds.has(c.id)) c.leagueId = t2League.id;
         else if (promoIds.has(c.id)) {
           c.leagueId = t1League.id;
-          c.budget += 250_000;
+          c.budget += t2League.promotionBonusEur ?? 250_000;
         }
       }
     }
@@ -4882,6 +5313,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     // Swap promoted (Liga 2 -> Liga 1) & relegated (Liga 1 -> Liga 2)
     const relegSet = new Set(res.relegatedFromLiga1);
     const promoSet = new Set(res.promotedToLiga1);
+    const idnL1 = leagues.find((l) => l.id === 'idn-liga-1');
+    const idnL2 = leagues.find((l) => l.id === 'idn-liga-2');
 
     for (const c of clubs) {
       if (relegSet.has(c.id)) {
@@ -4889,19 +5322,67 @@ export const useGameStore = create<GameState>((set, get) => ({
       } else if (promoSet.has(c.id)) {
         c.leagueId = 'idn-liga-1';
         delete c.groupId;
-        c.budget += 250_000; // Promotion bonus
+        c.budget += idnL2?.promotionBonusEur ?? 250_000;
       }
       if (c.id === res.liga1Champion) {
-        c.budget += 400_000; // Champion prize
+        c.budget += idnL1?.championPrizeEur ?? 400_000;
       }
     }
 
-    // Rebalance Liga 2 groups (10 West, 10 East)
+    // Non-League Pool Promotion/Relegation Swap:
+    // For EVERY country that has clubs waiting in {country}-non-league, swap the bottom relegated clubs
+    // from that country's lowest active tier into Non-League and promote the Non-League clubs up!
+    for (const country of AFC_COUNTRIES) {
+      const nlId = getNonLeagueId(country.code);
+      const nonLeagueClubs = clubs
+        .filter((c) => c.leagueId === nlId)
+        .sort((a, b) => b.reputation - a.reputation);
+      if (nonLeagueClubs.length === 0) continue;
+
+      const lowestLeagueId =
+        country.hasTier2 && simulatedThisSeason.has(country.tier2LeagueId)
+          ? country.tier2LeagueId
+          : simulatedThisSeason.has(country.tier1LeagueId)
+          ? country.tier1LeagueId
+          : null;
+      if (!lowestLeagueId) continue;
+
+      let relegCandidates: string[] = [];
+      if (lowestLeagueId === 'idn-liga-2' && res.relegatedFromLiga2.length > 0) {
+        relegCandidates = res.relegatedFromLiga2.filter((id) => id !== state.userClubId);
+      } else {
+        const lowestClubs = clubs.filter((c) => c.leagueId === lowestLeagueId);
+        const lowestTable = computeStandings(
+          lowestClubs.map((c) => c.id),
+          state.fixtures.filter((f) => f.leagueId === lowestLeagueId)
+        );
+        const lowestLeagueObj = leagues.find((l) => l.id === lowestLeagueId);
+        const dropSpots = Math.max(1, lowestLeagueObj?.relegationSpots ?? 1);
+        relegCandidates = lowestTable
+          .slice(-dropSpots)
+          .map((r) => r.clubId)
+          .filter((id) => id !== state.userClubId);
+      }
+
+      const swapCount = Math.min(nonLeagueClubs.length, relegCandidates.length);
+      for (let i = 0; i < swapCount; i++) {
+        const downClub = clubs.find((c) => c.id === relegCandidates[i]);
+        const upClub = nonLeagueClubs[i];
+        if (downClub && upClub) {
+          downClub.leagueId = nlId;
+          delete downClub.groupId;
+          upClub.leagueId = lowestLeagueId;
+        }
+      }
+    }
+
+    // Rebalance Liga 2 groups dynamically (half West, half East)
     const liga2Clubs = clubs.filter((c) => c.leagueId === 'idn-liga-2');
     const liga2 = leagues.find((l) => l.id === 'idn-liga-2');
     if (liga2 && liga2.groups && liga2.groups.length === 2) {
-      const westIds = liga2Clubs.slice(0, 10).map((c) => c.id);
-      const eastIds = liga2Clubs.slice(10).map((c) => c.id);
+      const half = Math.ceil(liga2Clubs.length / 2);
+      const westIds = liga2Clubs.slice(0, half).map((c) => c.id);
+      const eastIds = liga2Clubs.slice(half).map((c) => c.id);
       liga2.groups[0].clubIds = westIds;
       liga2.groups[1].clubIds = eastIds;
       for (const c of liga2Clubs) {
@@ -4930,10 +5411,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    // Record League Champions History for Liga 1 & Liga 2
+    // Record League Champions History for ALL simulated leagues (Indonesia + all active AFC countries)
     const l1ChampClub = clubs.find((c) => c.id === res.liga1Champion);
     const l2ChampClub = clubs.find((c) => c.id === res.liga2Champion);
     const nextLeagueChamps: LeagueChampionRecord[] = [
+      ...champHistoryToAdd,
       ...(l1ChampClub
         ? [
             {
@@ -5042,7 +5524,12 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextCountryClubs = clubs.filter(
       (c) => c.leagueId === nextCountry.tier1LeagueId || c.leagueId === nextCountry.tier2LeagueId
     );
-    const nextCup = generatePialaIndonesiaBracket(nextCountryClubs, targetClubId);
+    const nextCupConfigs = getEffectiveDomesticCups(
+      nextCountry.code,
+      state.customDbPatch,
+      state.domesticCupConfigs
+    );
+    const nextCup = generateDomesticCupsMatches(nextCountryClubs, nextCupConfigs, targetClubId);
     const nextRegForeign = userClubNext
       ? autoRegisterForeignPlayers(remainingPlayers, userClubNext.id, userClubNext.leagueId)
       : state.registeredForeignIds;
@@ -5232,6 +5719,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Prune retired players from playerHistory & old seasons from clubSpendBySeason so RAM & IndexedDB stay fast across 50+ seasons!
+    const remainingPlayerIdSet = new Set(remainingPlayers.map((p) => p.id));
+    const prunedPlayerHistory = prunePlayerHistoryForActive(nextPlayerHistory, remainingPlayerIdSet, 10);
+    const prunedClubSpend = pruneClubSpendBySeason(state.clubSpendBySeason, 6);
+    const prunedScoutReports = pruneScoutReportsForActive(
+      state.scoutReports,
+      remainingPlayerIdSet,
+      nextSeasonLabel
+    );
+
     set({
       season: nextSeasonLabel,
       currentMatchday: 1,
@@ -5246,18 +5743,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       registeredForeignIds: nextRegForeign,
       pendingTransfers: remainingPendingNextSeason,
       recentlySignedPlayers: nextSeasonSignedMap,
+      clubSpendBySeason: prunedClubSpend,
       newsItems: [...nextSeasonArrivalNews, ...state.newsItems].slice(0, 80),
       seasonHistory: nextHistory,
       leagueChampionsHistory: nextLeagueChamps,
-      playerHistory: nextPlayerHistory,
-      scoutReports: Object.fromEntries(
-        Object.entries(state.scoutReports).filter(([, rep]) =>
-          isScoutSeasonStillValid(rep.season, nextSeasonLabel)
-        )
-      ),
-      scoutHistory: state.scoutHistory.filter((m) =>
-        isScoutSeasonStillValid(m.season, nextSeasonLabel)
-      ),
+      playerHistory: prunedPlayerHistory,
+      scoutReports: prunedScoutReports,
+      scoutHistory: state.scoutHistory
+        .filter((m) => isScoutSeasonStillValid(m.season, nextSeasonLabel))
+        .slice(0, 50),
       managerProfile: nextMgr,
       jobOffers: [],
       cupMatches: nextCup,

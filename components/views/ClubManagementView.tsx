@@ -818,7 +818,9 @@ export function ClubManagementView() {
                     trophyCount,
                     season,
                     seasonNumber,
-                    clubRankMult
+                    clubRankMult,
+                    leagues.find((l) => l.id === userClub.leagueId)?.name,
+                    leagues.find((l) => l.id === getCountryByLeagueId(userClub.leagueId).tier1LeagueId)?.name
                   ).map(
                     (offer) => (
                       <div
@@ -987,64 +989,92 @@ export function ClubManagementView() {
             </div>
           </section>
 
-          <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {facilityCards.map((fc) => {
-              const Icon = fc.icon;
-              const cost = getFacilityUpgradeCost(fc.key, fc.level);
-              const canAfford = cost !== null && userClub.budget >= cost;
-              return (
-                <div
-                  key={fc.key}
-                  className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2 font-bold text-sm">
-                        <Icon className="w-4 h-4 text-emerald-600" />
-                        {fc.title}
+          <section className="space-y-3">
+            <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-mono font-bold uppercase text-zinc-500">
+                  Fasilitas Klub
+                </span>
+                <span className="text-zinc-500 ml-2">
+                  Batas upgrade: 1× per fasilitas setiap musim/tahun (maks. 3 upgrade/tahun).
+                </span>
+              </div>
+              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                Terpakai musim ini:{' '}
+                {
+                  (['stadium', 'training', 'academy'] as FacilityKey[]).filter(
+                    (k) => userClub.facilityUpgradedSeason?.[k] === season
+                  ).length
+                }
+                /3
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {facilityCards.map((fc) => {
+                const Icon = fc.icon;
+                const cost = getFacilityUpgradeCost(fc.key, fc.level);
+                const upgradedThisSeason = userClub.facilityUpgradedSeason?.[fc.key] === season;
+                const canAfford = cost !== null && userClub.budget >= cost && !upgradedThisSeason;
+                return (
+                  <div
+                    key={fc.key}
+                    className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2 font-bold text-sm">
+                          <Icon className="w-4 h-4 text-emerald-600" />
+                          {fc.title}
+                        </div>
+                        <span className="font-mono font-black text-xs px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
+                          Lv.{fc.level} / {MAX_FACILITY_LEVEL}
+                        </span>
                       </div>
-                      <span className="font-mono font-black text-xs px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800">
-                        Lv.{fc.level} / {MAX_FACILITY_LEVEL}
-                      </span>
+                      <div className="space-y-1">
+                        <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+                          <div
+                            className="h-full bg-emerald-600 transition-all"
+                            style={{ width: `${Math.min(100, (fc.level / MAX_FACILITY_LEVEL) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex justify-between text-[10px] font-mono text-zinc-400">
+                          <span>Lv.1</span>
+                          <span>{Math.round((fc.level / MAX_FACILITY_LEVEL) * 100)}%</span>
+                          <span>Lv.{MAX_FACILITY_LEVEL}</span>
+                        </div>
+                      </div>
+                      <p className="text-xs text-zinc-500 leading-relaxed">{fc.benefit}</p>
+                      {fc.nextPreview && (
+                        <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+                          {fc.nextPreview}
+                        </p>
+                      )}
                     </div>
-                    <div className="space-y-1">
-                      <div className="h-2 w-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-600 transition-all"
-                          style={{ width: `${Math.min(100, (fc.level / MAX_FACILITY_LEVEL) * 100)}%` }}
-                        />
+
+                    {cost !== null ? (
+                      upgradedThisSeason ? (
+                        <div className="text-center py-2 px-2 text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30">
+                          Sudah Di-upgrade Musim Ini (1×/Tahun)
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => handleUpgrade(fc.key)}
+                          disabled={!canAfford}
+                          className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-35 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <ArrowUpCircle className="w-3.5 h-3.5" />
+                          Upgrade ke Lv.{fc.level + 1} ({formatMoney(cost, currency)})
+                        </button>
+                      )
+                    ) : (
+                      <div className="text-center py-2 text-xs font-mono font-bold text-emerald-600 border border-emerald-200 dark:border-emerald-900">
+                        LEVEL MAKSIMAL
                       </div>
-                      <div className="flex justify-between text-[10px] font-mono text-zinc-400">
-                        <span>Lv.1</span>
-                        <span>{Math.round((fc.level / MAX_FACILITY_LEVEL) * 100)}%</span>
-                        <span>Lv.{MAX_FACILITY_LEVEL}</span>
-                      </div>
-                    </div>
-                    <p className="text-xs text-zinc-500 leading-relaxed">{fc.benefit}</p>
-                    {fc.nextPreview && (
-                      <p className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
-                        {fc.nextPreview}
-                      </p>
                     )}
                   </div>
-
-                  {cost !== null ? (
-                    <button
-                      onClick={() => handleUpgrade(fc.key)}
-                      disabled={!canAfford}
-                      className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-35 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <ArrowUpCircle className="w-3.5 h-3.5" />
-                      Upgrade ke Lv.{fc.level + 1} ({formatMoney(cost, currency)})
-                    </button>
-                  ) : (
-                    <div className="text-center py-2 text-xs font-mono font-bold text-emerald-600 border border-emerald-200 dark:border-emerald-900">
-                      LEVEL MAKSIMAL
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </section>
 
           {/* Trophy Cabinet (All Competitions: League, Domestic Cup & AFC International) */}

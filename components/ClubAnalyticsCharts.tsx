@@ -15,9 +15,18 @@ import { useGameStore } from '@/lib/store/useGameStore';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
 
 export function ClubAnalyticsCharts() {
-  const { weeklySnapshots, season, currency, clubs, userClubId } = useGameStore();
+  const { weeklySnapshots, season, currency, clubs, leagues, userClubId } = useGameStore();
   const userClub = clubs.find((c) => c.id === userClubId);
-  const maxRank = userClub?.leagueId === 'idn-liga-1' ? 18 : 10;
+  const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
+  const maxRank = (() => {
+    if (!userClub || !userLeague) return 18;
+    if (userLeague.format === 'REGIONAL_GROUPS_PLAYOFF' && userClub.groupId) {
+      const grp = userLeague.groups?.find((g) => g.id === userClub.groupId);
+      if (grp && grp.clubIds.length > 0) return grp.clubIds.length;
+    }
+    const count = clubs.filter((c) => c.leagueId === userLeague.id).length;
+    return count > 0 ? count : 18;
+  })();
 
   const seasonData = weeklySnapshots
     .filter((s) => s.season === season)

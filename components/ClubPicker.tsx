@@ -1,10 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Moon, Play, PlusCircle, Search, Sun, Trash2, Trophy, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Database, Moon, Play, Search, Sun, Trash2, Trophy } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
+import { DbEditorModal } from '@/components/DbEditorModal';
+import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
 import {
   AFC_COUNTRIES,
   AFC_ZONE_LABELS,
@@ -20,6 +22,7 @@ import { formatMoney } from '@/lib/utils/currency';
 export function ClubPicker() {
   const {
     baseDb,
+    customDbPatch,
     saveSlots,
     language,
     currency,
@@ -27,7 +30,6 @@ export function ClubPicker() {
     setTheme,
     setLanguage,
     startNewCareer,
-    createCustomClubCareer,
     loadCareer,
     deleteCareer,
   } = useGameStore();
@@ -42,14 +44,12 @@ export function ClubPicker() {
   const [managerName, setManagerName] = useState<string>('Pelatih Kepala');
   const [starting, setStarting] = useState(false);
 
-  // Custom Club Modal
-  const [showCustomModal, setShowCustomModal] = useState(false);
-  const [customName, setCustomName] = useState('Nusantara United FC');
-  const [customCode, setCustomCode] = useState('NUS');
-  const [customCity, setCustomCity] = useState('Jakarta');
-  const [customStadium, setCustomStadium] = useState('Stadion Nusantara');
-  const [customPrimary, setCustomPrimary] = useState('#059669');
-  const [customSecondary, setCustomSecondary] = useState('#FFFFFF');
+  // Pre-Game DB Editor Modal
+  const [dbEditorOpen, setDbEditorOpen] = useState(false);
+
+  // Confirm Delete Save Slot Modal
+  const [pendingDeleteSlotId, setPendingDeleteSlotId] = useState<string | null>(null);
+  const pendingDeleteSlot = saveSlots.find((s) => s.id === pendingDeleteSlotId) ?? null;
 
   const leagueClubs = useMemo(() => {
     if (!baseDb || !selectedLeagueId) return [];
@@ -88,21 +88,6 @@ export function ClubPicker() {
     setStarting(false);
   };
 
-  const handleCreateCustom = async () => {
-    if (!customName.trim() || starting) return;
-    setStarting(true);
-    await createCustomClubCareer({
-      name: customName,
-      shortCode: customCode,
-      city: customCity,
-      stadiumName: customStadium,
-      primaryColor: customPrimary,
-      secondaryColor: customSecondary,
-      managerName,
-    });
-    setStarting(false);
-  };
-
   return (
     <div className="min-h-screen flex flex-col">
       {/* Editorial Header */}
@@ -119,6 +104,20 @@ export function ClubPicker() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setDbEditorOpen(true)}
+              className={`px-3 py-1.5 text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                isPatchNonEmpty(customDbPatch)
+                  ? 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
+                  : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>DB Editor</span>
+              {isPatchNonEmpty(customDbPatch) && (
+                <span className="text-[9px] font-mono px-1 bg-white/20">AKTIF</span>
+              )}
+            </button>
             <button
               onClick={() => setLanguage(language === 'id' ? 'en' : 'id')}
               className="px-2.5 py-1.5 text-xs font-mono font-semibold border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
@@ -158,7 +157,14 @@ export function ClubPicker() {
                     <div className="flex items-center gap-3 min-w-0">
                       {clubPreview && <ClubBadge club={clubPreview} size="md" />}
                       <div className="min-w-0">
-                        <div className="font-bold text-sm truncate">{slot.clubName}</div>
+                        <div className="font-bold text-sm truncate flex items-center gap-1.5">
+                          <span className="truncate">{slot.clubName}</span>
+                          {slot.isCustomDb && (
+                            <span className="text-[9px] font-mono px-1 py-0.5 bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 shrink-0">
+                              Custom DB
+                            </span>
+                          )}
+                        </div>
                         <div className="text-xs text-zinc-500 dark:text-zinc-400 font-mono">
                           {slot.season} • {t.common.matchday} {slot.matchday}
                         </div>
@@ -173,7 +179,7 @@ export function ClubPicker() {
                         {t.common.continue}
                       </button>
                       <button
-                        onClick={() => deleteCareer(slot.id)}
+                        onClick={() => setPendingDeleteSlotId(slot.id)}
                         className="p-1.5 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:border-red-300 transition-colors cursor-pointer"
                         title={t.common.delete}
                       >
@@ -194,7 +200,7 @@ export function ClubPicker() {
               <div>
                 <h2 className="text-xl font-bold tracking-tight">Mulai Karier Baru — Pilih Liga</h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Musim {baseDb?.season} • Pilih kompetisi untuk melihat daftar klub, atau bangun klub fiktifmu sendiri.
+                  Musim {baseDb?.season} • Pilih negara dan kompetisi untuk melihat daftar klub.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -330,26 +336,6 @@ export function ClubPicker() {
                     </button>
                   );
                 })}
-            </div>
-
-            {/* Custom Club Builder Banner */}
-            <div className="bg-zinc-950 text-white border border-zinc-800 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold">
-                  Mode Klub Fiktif
-                </div>
-                <h3 className="text-base font-bold mt-0.5">Buat Klub Sepak Bola Sendiri</h3>
-                <p className="text-xs text-zinc-400 mt-0.5">
-                  Rancang nama klub, stadion, dan warna jersey milikmu sendiri, lalu bawa promosi dari Liga 2 menuju juara Super League!
-                </p>
-              </div>
-              <button
-                onClick={() => setShowCustomModal(true)}
-                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 shrink-0 cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" />
-                Buat Klub Fiktif
-              </button>
             </div>
           </section>
         ) : (
@@ -489,106 +475,48 @@ export function ClubPicker() {
         )}
       </main>
 
-      {/* Custom Fictional Club Modal */}
-      {showCustomModal && (
+      {/* Pre-Game Global DB Editor Modal */}
+      <DbEditorModal open={dbEditorOpen} onClose={() => setDbEditorOpen(false)} />
+
+      {/* Delete Saved Career Confirmation Modal */}
+      {pendingDeleteSlot && (
         <div
           className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
-          onClick={() => setShowCustomModal(false)}
+          onClick={() => setPendingDeleteSlotId(null)}
         >
           <div
-            className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-md p-5 space-y-4"
+            className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-sm p-5 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-3">
-              <h3 className="font-bold text-base">Buat Klub Fiktif (Liga 2)</h3>
-              <button onClick={() => setShowCustomModal(false)} className="p-1 cursor-pointer">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-4 p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800">
-              <ClubBadge
-                club={{
-                  name: customName,
-                  shortCode: customCode || 'CST',
-                  primaryColor: customPrimary,
-                  secondaryColor: customSecondary,
-                }}
-                size="lg"
-              />
-              <div>
-                <div className="font-bold text-sm">{customName || 'Klub Fiktif'}</div>
-                <div className="text-xs text-zinc-500 font-mono">
-                  {customCity} • {customStadium}
-                </div>
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-bold text-sm">Hapus Karier Tersimpan?</h3>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Karier <strong className="text-zinc-900 dark:text-white">{pendingDeleteSlot.clubName}</strong> ({pendingDeleteSlot.season} • {t.common.matchday} {pendingDeleteSlot.matchday}) akan dihapus permanen dan tidak bisa dikembalikan.
+                </p>
               </div>
             </div>
-
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <label className="col-span-2 space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Nama Klub</span>
-                <input
-                  type="text"
-                  value={customName}
-                  onChange={(e) => setCustomName(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Kode (3-4 huruf)</span>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={customCode}
-                  onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
-                  className="w-full px-2.5 py-1.5 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Kota</span>
-                <input
-                  type="text"
-                  value={customCity}
-                  onChange={(e) => setCustomCity(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                />
-              </label>
-              <label className="col-span-2 space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Nama Stadion</span>
-                <input
-                  type="text"
-                  value={customStadium}
-                  onChange={(e) => setCustomStadium(e.target.value)}
-                  className="w-full px-2.5 py-1.5 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Warna Utama</span>
-                <input
-                  type="color"
-                  value={customPrimary}
-                  onChange={(e) => setCustomPrimary(e.target.value)}
-                  className="w-full h-9 cursor-pointer"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-mono text-[10px] uppercase text-zinc-500">Warna Sekunder</span>
-                <input
-                  type="color"
-                  value={customSecondary}
-                  onChange={(e) => setCustomSecondary(e.target.value)}
-                  className="w-full h-9 cursor-pointer"
-                />
-              </label>
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+              <button
+                onClick={() => setPendingDeleteSlotId(null)}
+                className="px-3.5 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                onClick={async () => {
+                  const id = pendingDeleteSlot.id;
+                  setPendingDeleteSlotId(null);
+                  await deleteCareer(id);
+                }}
+                className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Ya, Hapus
+              </button>
             </div>
-
-            <button
-              onClick={handleCreateCustom}
-              disabled={starting || !customName.trim()}
-              className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs uppercase tracking-wider cursor-pointer disabled:opacity-40"
-            >
-              Mulai Karier di Liga 2
-            </button>
           </div>
         </div>
       )}
