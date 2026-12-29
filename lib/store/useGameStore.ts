@@ -51,12 +51,15 @@ import {
   type CustomDbPatch,
 } from '@/lib/db/customDbPatch';
 import {
+  advanceAcademyProspectsOneSeason,
   ALL_SPONSOR_SLOTS,
   applyEndOfSeasonDevelopment,
   applyWeeklyTraining,
   computeDomesticMeritPaymentEur,
   computeDynamicWageBudget,
+  computeEndOfSeasonTaxAndDividend,
   computeGlobalMarketValue,
+  computeMatchPlayerBonusEur,
   computeNextStadiumCapacity,
   computeRealisticWeeklyWage,
   countForeignPlayers,
@@ -93,6 +96,7 @@ import {
   getLoanFeeEur,
   getScoutExpirySeason,
   getWeeklyBroadcastIncome,
+  getWeeklyClubOperationsCost,
   getWeeklyFacilityUpkeep,
   getWeeklyMerchandiseIncome,
   isForeignPlayer,
@@ -103,6 +107,7 @@ import {
   MIN_SQUAD_SIZE,
   pickLoanDestinationClub,
   promoteProspectToPlayer,
+  recordMidSeasonClubStint,
   resolveScoutSearchMission,
   runAIClubManagement,
   type AutoPickMode,
@@ -2008,17 +2013,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       return c;
     });
 
-    const updatedPlayers = players.map((p) =>
-      p.id === player.id
-        ? {
-            ...p,
-            clubId: buyer.id,
-            wage: offerWageEur,
-            contractYears: years,
-            morale: Math.min(100, p.morale + 8),
-          }
-        : p
-    );
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...get().playerHistory };
+    const updatedPlayers = players.map((p) => {
+      if (p.id !== player.id) return p;
+      const cloned = clonePlayerFast(p);
+      if (seller) {
+        recordMidSeasonClubStint(cloned, seller.name, season, currentMatchday, nextPlayerHistory);
+      }
+      return {
+        ...cloned,
+        clubId: buyer.id,
+        wage: offerWageEur,
+        contractYears: years,
+        morale: Math.min(100, cloned.morale + 8),
+      };
+    });
 
     const newsItem: TransferNewsItem = {
       id: `tr-user-${Date.now()}-${player.id}`,
@@ -2067,6 +2076,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs: updatedClubs,
       players: updatedPlayers,
+      playerHistory: nextPlayerHistory,
       registeredForeignIds: nextRegForeign,
       recentlySignedPlayers: {
         ...get().recentlySignedPlayers,
@@ -2138,15 +2148,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       return c;
     });
 
-    const updatedPlayers = players.map((p) =>
-      p.id === player.id
-        ? {
-            ...p,
-            clubId: aiBuyer ? aiBuyer.id : EXTERNAL_CLUB_ID,
-            contractYears: aiBuyer ? 2 : 3,
-          }
-        : p
-    );
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...get().playerHistory };
+    const updatedPlayers = players.map((p) => {
+      if (p.id !== player.id) return p;
+      const cloned = clonePlayerFast(p);
+      recordMidSeasonClubStint(cloned, club.name, season, currentMatchday, nextPlayerHistory);
+      return {
+        ...cloned,
+        clubId: aiBuyer ? aiBuyer.id : EXTERNAL_CLUB_ID,
+        contractYears: aiBuyer ? 2 : 3,
+      };
+    });
 
     const newsItem: TransferNewsItem = {
       id: `tr-sell-${Date.now()}-${player.id}`,
@@ -2172,6 +2184,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs: updatedClubs,
       players: updatedPlayers,
+      playerHistory: nextPlayerHistory,
       registeredForeignIds: get().registeredForeignIds.filter((id) => id !== player.id),
       transferListedIds: transferListedIds.filter((id) => id !== player.id),
       transferNews: [newsItem, ...transferNews].slice(0, 60),
@@ -2235,6 +2248,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const sClub = clubs.find((c) => c.id === seller.id)!;
     const pl = players.find((p) => p.id === player.id)!;
 
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...s.playerHistory };
+    recordMidSeasonClubStint(pl, sClub.name, s.season, s.currentMatchday, nextPlayerHistory);
+
     bClub.budget -= evalRes.feeEur;
     sClub.budget += evalRes.feeEur;
     pl.clubId = bClub.id;
@@ -2255,6 +2271,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs,
       players,
+      playerHistory: nextPlayerHistory,
       registeredForeignIds: nextReg,
       financeLedger: [
         {
@@ -2334,6 +2351,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const dClub = clubs.find((c) => c.id === destClub.id)!;
     const pl = players.find((p) => p.id === player.id)!;
 
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...s.playerHistory };
+    recordMidSeasonClubStint(pl, uClub.name, s.season, s.currentMatchday, nextPlayerHistory);
+
     const feeEur = Math.round(getLoanFeeEur(pl) * 0.7 / 5_000) * 5_000;
     uClub.budget += feeEur;
     dClub.budget -= Math.min(feeEur, Math.max(0, dClub.budget));
@@ -2356,6 +2376,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs,
       players,
+      playerHistory: nextPlayerHistory,
       registeredForeignIds: s.registeredForeignIds.filter((id) => id !== pl.id),
       financeLedger: [
         {
@@ -2403,9 +2424,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     const players = structuredClone(s.players);
     const pl = players.find((p) => p.id === playerId)!;
     const fromClubName = pl.loanInfo!.toClubName;
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...s.playerHistory };
+    recordMidSeasonClubStint(pl, fromClubName, s.season, s.currentMatchday, nextPlayerHistory);
     pl.clubId = s.userClubId;
     pl.loanInfo = undefined;
-    set({ players });
+    set({ players, playerHistory: nextPlayerHistory });
     void get().persistCurrentCareer();
     return { ok: true, message: `${pl.name} ditarik kembali dari masa pinjaman di ${fromClubName}.` };
   },
@@ -2610,28 +2633,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       return c;
     });
 
-    const updatedPlayers = players.map((p) =>
-      p.id === player.id
-        ? isLoanOffer && buyerClub
-          ? {
-              ...p,
-              clubId: buyerClub.id,
-              loanInfo: {
-                fromClubId: userClub.id,
-                fromClubName: userClub.name,
-                toClubId: buyerClub.id,
-                toClubName: buyerClub.name,
-                endSeason: season,
-                wageSharePct: offer.wageSharePct ?? 70,
-              },
-            }
-          : {
-              ...p,
-              clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
-              contractYears: 3,
-            }
-        : p
-    );
+    const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...get().playerHistory };
+    const updatedPlayers = players.map((p) => {
+      if (p.id !== player.id) return p;
+      const cloned = clonePlayerFast(p);
+      recordMidSeasonClubStint(cloned, userClub.name, season, currentMatchday, nextPlayerHistory);
+      return isLoanOffer && buyerClub
+        ? {
+            ...cloned,
+            clubId: buyerClub.id,
+            loanInfo: {
+              fromClubId: userClub.id,
+              fromClubName: userClub.name,
+              toClubId: buyerClub.id,
+              toClubName: buyerClub.name,
+              endSeason: season,
+              wageSharePct: offer.wageSharePct ?? 70,
+            },
+          }
+        : {
+            ...cloned,
+            clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
+            contractYears: 3,
+          };
+    });
 
     const updatedOffers = incomingOffers.map((o) =>
       o.id === offerId
@@ -2682,6 +2707,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs: updatedClubs,
       players: updatedPlayers,
+      playerHistory: nextPlayerHistory,
       incomingOffers: updatedOffers,
       registeredForeignIds: registeredForeignIds.filter((id) => id !== player.id),
       transferListedIds: get().transferListedIds.filter((id) => id !== player.id),
@@ -3637,9 +3663,25 @@ export const useGameStore = create<GameState>((set, get) => ({
         const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
         const merchEur = getWeeklyMerchandiseIncome(club, squad, trophyCount);
         const facilityUpkeep = getWeeklyFacilityUpkeep(club);
+        const opsCost = getWeeklyClubOperationsCost(club, squad.length, state.youthProspects.length);
         const sponsorTotal = sponsorWeekly + broadcastEur;
         const scoutWagesWeekly = state.hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
-        club.budget += sponsorTotal + merchEur - facilityUpkeep - scoutWagesWeekly;
+
+        // Match player win/draw bonus if user played a league match this week
+        const userMdFx = fixtures.find(
+          (fx) => fx.matchday === md && (fx.homeClubId === club.id || fx.awayClubId === club.id)
+        );
+        let matchPlayerBonus = 0;
+        if (userMdFx && userMdFx.played) {
+          const isH = userMdFx.homeClubId === club.id;
+          const gf = isH ? (userMdFx.homeGoals ?? 0) : (userMdFx.awayGoals ?? 0);
+          const ga = isH ? (userMdFx.awayGoals ?? 0) : (userMdFx.homeGoals ?? 0);
+          const outcome: 'W' | 'D' | 'L' = gf > ga ? 'W' : gf === ga ? 'D' : 'L';
+          matchPlayerBonus = computeMatchPlayerBonusEur(totalWages, outcome);
+        }
+
+        club.budget +=
+          sponsorTotal + merchEur - facilityUpkeep - opsCost - scoutWagesWeekly - matchPlayerBonus;
 
         newLedgerEntries.push({
           id: `fin-spon-${md}`,
@@ -3663,10 +3705,21 @@ export const useGameStore = create<GameState>((set, get) => ({
           matchday: md,
           category: 'WAGES',
           label:
+            matchPlayerBonus > 0
+              ? `Gaji Skuad & Bonus Laga Pekan ${md}`
+              : `Gaji Skuad Pekan ${md}`,
+          amountEur: -(totalWages + matchPlayerBonus),
+        });
+        newLedgerEntries.push({
+          id: `fin-ops-${md}`,
+          season: state.season,
+          matchday: md,
+          category: 'OPERATIONS',
+          label:
             scoutWagesWeekly > 0
-              ? `Gaji Skuad, Scout & Operasional Pekan ${md}`
-              : `Gaji Skuad & Operasional Pekan ${md}`,
-          amountEur: -(totalWages + facilityUpkeep + scoutWagesWeekly),
+              ? `Pemeliharaan Fasilitas, Staf, Akademi & Scout P${md}`
+              : `Pemeliharaan Fasilitas, Staf & Operasional Klub P${md}`,
+          amountEur: -(facilityUpkeep + opsCost + scoutWagesWeekly),
         });
 
         // Weekly bank loan installments
@@ -3690,18 +3743,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         updatedLoans = remainingLoans;
       } else {
-        // AI clubs receive the EXACT same 12-slot sponsor + TV broadcast + merchandise revenue model as the player
-        // so AI transfer budgets grow competitively every season!
+        // AI clubs receive the same 12-slot sponsor + TV broadcast + merchandise revenue model
+        // AND pay the exact same progressive facility upkeep + staff/operations costs as the player!
         const aiRankMult = clubRankMultById.get(club.id) ?? 1.0;
         const aiTrophies = clubTrophyCountById.get(club.id) ?? 0;
         const aiSponsorWeekly = getAiWeeklySponsorIncome(club, seasonNumber, aiRankMult, aiTrophies);
         const aiBroadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
         const aiMerchEur = getWeeklyMerchandiseIncome(club, squad, aiTrophies);
         const aiFacilityUpkeep = getWeeklyFacilityUpkeep(club);
-        const aiCommercial = Math.max(
-          aiSponsorWeekly + aiBroadcastEur + aiMerchEur - aiFacilityUpkeep,
-          Math.round(totalWages * 1.03)
-        );
+        const aiOpsCost = getWeeklyClubOperationsCost(club, squad.length, 6);
+        const aiNetCommercial =
+          aiSponsorWeekly + aiBroadcastEur + aiMerchEur - aiFacilityUpkeep - aiOpsCost;
+        // Only apply safety cushion when an AI club is near insolvency (< €250K) so rich clubs don't get free profit floors
+        const aiCommercial =
+          club.budget < 250_000
+            ? Math.max(aiNetCommercial, Math.round(totalWages * 0.96))
+            : aiNetCommercial;
         club.budget += aiCommercial;
       }
     }
@@ -3904,6 +3961,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const allPlayersList = Array.from(playersById.values());
     const nextRecentlySigned = { ...state.recentlySignedPlayers };
     const nextClubSpend = cloneClubSpendShallow(state.clubSpendBySeason);
+    const nextPlayerHistoryMd: Record<string, PlayerClubHistoryEntry[]> = { ...state.playerHistory };
     const activeLeagueIds = new Set(fixtures.map((f) => f.leagueId));
     const aiNews = state.userClubId
       ? runAIClubManagement(
@@ -3914,7 +3972,8 @@ export const useGameStore = create<GameState>((set, get) => ({
           md,
           nextRecentlySigned,
           activeLeagueIds,
-          nextClubSpend
+          nextClubSpend,
+          nextPlayerHistoryMd
         )
       : [];
     syncAllAIBestLineups(aiClubsList, allPlayersList, state.userClubId);
@@ -4569,6 +4628,13 @@ export const useGameStore = create<GameState>((set, get) => ({
         const fromClub = clubsById.get(pt.fromClubId);
         if (pl && toClub) {
           if (fromClub) {
+            recordMidSeasonClubStint(
+              pl,
+              fromClub.name,
+              state.season,
+              nextMatchdayNum,
+              nextPlayerHistoryMd
+            );
             for (const [k, v] of Object.entries(fromClub.tactics.lineup)) {
               if (v === pl.id) delete fromClub.tactics.lineup[k];
             }
@@ -4632,6 +4698,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       clubs: aiClubsList,
       players: allPlayersList,
+      playerHistory: nextPlayerHistoryMd,
       fixtures,
       currentMatchday: nextMatchdayNum,
       lastSeasonResolution,
@@ -5446,17 +5513,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       p.age += 1;
       const isGk = p.position === 'GK';
       const retireAge = isGk ? p.age - 1 : p.age;
+      // Unattached aging Free Agents also retire naturally so the global pool stays fresh & balanced with ~1,000 annual regens
+      const isUnattached = p.clubId === null;
       const retireChance =
         retireAge >= 40
           ? 1.0
           : retireAge === 39
-          ? 0.9
+          ? 0.92
           : retireAge === 38
-          ? 0.75
+          ? 0.78
           : retireAge === 37
-          ? 0.55
+          ? 0.58
           : retireAge === 36
-          ? 0.35
+          ? 0.38
+          : isUnattached && retireAge >= 35
+          ? 0.65
+          : isUnattached && retireAge === 34
+          ? 0.38
           : 0;
       if (retireChance > 0 && Math.random() < retireChance) {
         retiredCount += 1;
@@ -5515,9 +5588,49 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const targetClubId = switchToClubId ?? state.userClubId;
-    syncAllAIBestLineups(clubs, remainingPlayers, targetClubId);
     const userClubNext = clubs.find((c) => c.id === targetClubId);
-    const nextSeasonProspects = userClubNext ? generateYouthProspects(userClubNext, 4, 100) : [];
+    const nextSeasonLabel = incrementSeasonLabel(state.season);
+
+    // Persistent Youth Academy (max 20, +4/season, existing prospects age & develop, age >= 22 auto-promotes!)
+    const academyPromoNews: ClubNewsItem[] = [];
+    const academyPromoTransfers: TransferNewsItem[] = [];
+    let nextSeasonProspects: YouthProspect[] = [];
+    if (userClubNext) {
+      if (switchToClubId) {
+        nextSeasonProspects = generateYouthProspects(userClubNext, 4, 100);
+      } else {
+        const acadRes = advanceAcademyProspectsOneSeason(state.youthProspects, userClubNext);
+        nextSeasonProspects = acadRes.nextProspects;
+        for (const grad of acadRes.autoPromoted) {
+          const promotedPlayer = promoteProspectToPlayer(grad, userClubNext.id);
+          remainingPlayers.push(promotedPlayer);
+          academyPromoTransfers.push({
+            id: `youth-auto-promo-${grad.id}-${nextSeasonLabel}`,
+            season: nextSeasonLabel,
+            matchday: 1,
+            playerName: promotedPlayer.name,
+            position: promotedPlayer.position,
+            fromClubName: `Akademi ${userClubNext.shortCode}`,
+            toClubName: userClubNext.name,
+            feeEur: 0,
+            type: 'PROMOTED_YOUTH',
+          });
+          academyPromoNews.push({
+            id: `news-youth-auto-${grad.id}-${nextSeasonLabel}`,
+            season: nextSeasonLabel,
+            matchday: 1,
+            category: 'CLUB',
+            title: `Lulus Akademi: ${promotedPlayer.name} Otomatis Promosi (22 th)`,
+            body: `${promotedPlayer.name} (${promotedPlayer.position}, OVR ${promotedPlayer.overall}, POT ${promotedPlayer.potential}) telah mencapai usia 22 tahun dan otomatis dipromosikan ke tim utama ${userClubNext.name}.`,
+            read: false,
+            relatedPlayerId: promotedPlayer.id,
+            relatedClubId: userClubNext.id,
+          });
+        }
+      }
+    }
+
+    syncAllAIBestLineups(clubs, remainingPlayers, targetClubId);
     const nextCountry = userClubNext
       ? getCountryByLeagueId(userClubNext.leagueId)
       : AFC_COUNTRIES[0];
@@ -5573,8 +5686,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       nextMgr.clubsManaged.push(userClubNext.name);
     }
     nextMgr.level = 1 + Math.floor(nextMgr.xp / 600);
-
-    const nextSeasonLabel = incrementSeasonLabel(state.season);
 
     // Execute any Pending Pre-Agreement Transfers scheduled for start of nextSeasonLabel!
     const remainingPendingNextSeason: PendingTransfer[] = [];
@@ -5719,9 +5830,27 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Apply End-of-Season Corporate Tax & Owner Dividend on large excess cash reserves (User + AI parity!)
+    for (const c of clubs) {
+      const taxAndDiv = computeEndOfSeasonTaxAndDividend(c);
+      if (taxAndDiv > 0) {
+        c.budget -= taxAndDiv;
+        if (c.id === state.userClubId) {
+          seasonLedgerEntries.push({
+            id: `fin-tax-div-${state.season}-${c.id}`,
+            season: state.season,
+            matchday: state.currentMatchday,
+            category: 'TAX',
+            label: `Pajak Klub & Dividen Akhir Musim ${state.season}`,
+            amountEur: -taxAndDiv,
+          });
+        }
+      }
+    }
+
     // Prune retired players from playerHistory & old seasons from clubSpendBySeason so RAM & IndexedDB stay fast across 50+ seasons!
     const remainingPlayerIdSet = new Set(remainingPlayers.map((p) => p.id));
-    const prunedPlayerHistory = prunePlayerHistoryForActive(nextPlayerHistory, remainingPlayerIdSet, 10);
+    const prunedPlayerHistory = prunePlayerHistoryForActive(nextPlayerHistory, remainingPlayerIdSet, 16);
     const prunedClubSpend = pruneClubSpendBySeason(state.clubSpendBySeason, 6);
     const prunedScoutReports = pruneScoutReportsForActive(
       state.scoutReports,
@@ -5744,7 +5873,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       pendingTransfers: remainingPendingNextSeason,
       recentlySignedPlayers: nextSeasonSignedMap,
       clubSpendBySeason: prunedClubSpend,
-      newsItems: [...nextSeasonArrivalNews, ...state.newsItems].slice(0, 80),
+      transferNews: [...academyPromoTransfers, ...state.transferNews].slice(0, 350),
+      newsItems: [...academyPromoNews, ...nextSeasonArrivalNews, ...state.newsItems].slice(0, 80),
       seasonHistory: nextHistory,
       leagueChampionsHistory: nextLeagueChamps,
       playerHistory: prunedPlayerHistory,

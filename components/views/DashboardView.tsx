@@ -25,6 +25,7 @@ import { computeStandings, type CountrySeasonResolution } from '@/lib/competitio
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
 import { MIN_SQUAD_SIZE, type AutoPickMode } from '@/lib/engine/managementEngine';
+import { simulateMatchInstant } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Club, Player } from '@/lib/types/game';
@@ -104,6 +105,8 @@ export function DashboardView() {
     runAutoRenewExpiringContracts,
     autoPickUserLineup,
     advanceMatchday,
+    completeUserAfcMatch,
+    completeUserCupMatch,
     completeFriendlyMatch,
     skipAllFriendlies,
     startNextSeason,
@@ -114,6 +117,8 @@ export function DashboardView() {
   const pendingOffersCount = incomingOffers.filter((o) => o.status === 'PENDING').length;
 
   const [autoPickedFlash, setAutoPickedFlash] = useState(false);
+  const [quickSimming, setQuickSimming] = useState(false);
+  const [quickSimBanner, setQuickSimBanner] = useState<string | null>(null);
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
   const [renewPlayerId, setRenewPlayerId] = useState<string | null>(null);
   const [autoRenewMsg, setAutoRenewMsg] = useState<string | null>(null);
@@ -192,6 +197,8 @@ export function DashboardView() {
         return {
           kind: 'AFC' as const,
           id: am.id,
+          tournamentId: tourn.id,
+          allowPenalties: am.stage !== 'GROUP',
           homeClubId: am.homeClubId,
           awayClubId: am.awayClubId,
           badge: `${tourn.shortName} • ${am.roundName}`,
@@ -209,6 +216,7 @@ export function DashboardView() {
       return {
         kind: 'CUP' as const,
         id: cm.id,
+        allowPenalties: cm.roundIndex > 0 && cm.leg !== 1,
         homeClubId: cm.homeClubId,
         awayClubId: cm.awayClubId,
         badge: `Piala Domestik • ${cm.roundName}`,
@@ -225,6 +233,7 @@ export function DashboardView() {
       return {
         kind: 'LEAGUE' as const,
         id: lf.id,
+        allowPenalties: lf.stage !== 'REGULAR' && lf.stage !== 'GROUP',
         homeClubId: lf.homeClubId,
         awayClubId: lf.awayClubId,
         badge: lf.stage,
@@ -349,6 +358,64 @@ export function DashboardView() {
     autoPickUserLineup(m);
     setAutoPickedFlash(true);
     setTimeout(() => setAutoPickedFlash(false), 1600);
+  };
+
+  const handleQuickSimNextMatch = async () => {
+    if (!nextMatch || !homeClub || !awayClub || quickSimming || squadBelowMin) return;
+    setQuickSimming(true);
+    try {
+      const hSquad = players.filter((p) => p.clubId === homeClub.id);
+      const aSquad = players.filter((p) => p.clubId === awayClub.id);
+
+      if (nextMatch.kind === 'FRIENDLY') {
+        const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
+          userClubId,
+          unlimitedForeign: true,
+        });
+        await completeFriendlyMatch(nextMatch.id, res);
+        setQuickSimBanner(
+          `Quick Sim (${nextMatch.badge}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}`
+        );
+      } else if (nextMatch.kind === 'AFC') {
+        const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
+          userClubId,
+          allowPenalties: nextMatch.allowPenalties,
+          unlimitedForeign: true,
+        });
+        await completeUserAfcMatch(nextMatch.tournamentId, nextMatch.id, res);
+        const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
+        setQuickSimBanner(
+          `Quick Sim (${nextMatch.badge}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}${penStr}`
+        );
+      } else if (nextMatch.kind === 'CUP') {
+        const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
+          userClubId,
+          allowPenalties: nextMatch.allowPenalties,
+        });
+        await completeUserCupMatch(nextMatch.id, res);
+        const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
+        setQuickSimBanner(
+          `Quick Sim (${nextMatch.badge}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}${penStr}`
+        );
+      } else {
+        const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
+          userClubId,
+          allowPenalties: nextMatch.allowPenalties,
+        });
+        await advanceMatchday(nextMatch.id, res);
+        const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
+        setQuickSimBanner(
+          `Quick Sim (Pekan ${currentMatchday}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}${penStr}`
+        );
+      }
+
+      // Auto-trigger selected lineup preset (e.g. Auto: Seimbang / Segar / OVR) right after Quick Sim
+      useGameStore.getState().autoPickUserLineup(autoPickMode);
+      setAutoPickedFlash(true);
+      setTimeout(() => setAutoPickedFlash(false), 1200);
+    } finally {
+      setQuickSimming(false);
+    }
   };
 
   const renderFormBadges = (form: ('W' | 'D' | 'L')[]) => (
@@ -1019,18 +1086,40 @@ export function DashboardView() {
                   </div>
                 </div>
 
-                {/* Action Buttons: Play Match + Auto-Pick Preset + Squad & Tactics */}
+                {/* Action Buttons: Play Match + Quick Sim + Auto-Pick Preset + Squad & Tactics */}
                 <div className="flex flex-col gap-2 pt-3 border-t border-zinc-200 dark:border-zinc-800">
-                  <button
-                    onClick={() => setActiveTab('matchday')}
-                    disabled={squadBelowMin}
-                    className="w-full py-3 rounded-xl sm:rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
-                  >
-                    <Play className="w-4 h-4" />
-                    {squadBelowMin
-                      ? `Butuh Min. ${MIN_SQUAD_SIZE} Pemain`
-                      : nextMatch.buttonLabel}
-                  </button>
+                  {quickSimBanner && (
+                    <div className="px-3 py-2 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 text-[11px] font-mono font-bold text-zinc-700 dark:text-zinc-200 flex items-center justify-between gap-2">
+                      <span>{quickSimBanner}</span>
+                      <button
+                        onClick={() => setQuickSimBanner(null)}
+                        className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                    <button
+                      onClick={() => setActiveTab('matchday')}
+                      disabled={squadBelowMin || quickSimming}
+                      className="sm:col-span-8 py-3 rounded-xl sm:rounded-none bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Play className="w-4 h-4" />
+                      {squadBelowMin
+                        ? `Butuh Min. ${MIN_SQUAD_SIZE} Pemain`
+                        : nextMatch.buttonLabel}
+                    </button>
+                    <button
+                      onClick={handleQuickSimNextMatch}
+                      disabled={squadBelowMin || quickSimming}
+                      className="sm:col-span-4 py-3 rounded-xl sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-100 dark:hover:bg-white disabled:opacity-40 text-white dark:text-zinc-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      title="Simulasi cepat pertandingan ini langsung dari Dashboard"
+                    >
+                      <FastForward className="w-4 h-4" />
+                      {quickSimming ? 'Simulasi...' : 'Quick Sim'}
+                    </button>
+                  </div>
                   <div className="grid grid-cols-2 sm:flex gap-2">
                     <div className="flex items-stretch flex-1">
                       <select

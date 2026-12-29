@@ -834,15 +834,33 @@ export function stepMatchMinute(
 
   const homeR = evaluateTeamRatings(state.home);
   const awayR = evaluateTeamRatings(state.away);
-  const homeAdv = options.neutralVenue ? 0 : 2.0;
+  const homeAdv = options.neutralVenue ? 0 : 1.4;
+
+  /**
+   * Compresses small OVR/sector differences (|diff| <= 4) so closely matched teams
+   * play genuinely balanced matches while still keeping a small edge per OVR point.
+   * Beyond 4 points, the advantage ramps smoothly up so clear class gaps still dominate.
+   */
+  const dampenRatingDiff = (diff: number): number => {
+    const abs = Math.abs(diff);
+    const sign = Math.sign(diff);
+    if (abs <= 4) {
+      return sign * (abs * 0.32);
+    }
+    if (abs <= 10) {
+      return sign * (4 * 0.32 + (abs - 4) * 0.85);
+    }
+    return sign * (4 * 0.32 + 6 * 0.85 + (abs - 10) * 1.15);
+  };
 
   const homeOvr = (homeR.atk + homeR.mid + homeR.def + homeR.gk * 0.6) / 3.6;
   const awayOvr = (awayR.atk + awayR.mid + awayR.def + awayR.gk * 0.6) / 3.6;
 
-  // 1) Possession & momentum (weighted by midfield + overall team class)
+  // 1) Possession & momentum (weighted by midfield + overall team class, balanced within ±4 OVR)
   const homeMidPow = homeR.mid * 0.7 + homeOvr * 0.3 + homeAdv;
   const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3;
-  const homePossProb = Math.max(0.24, Math.min(0.76, 0.5 + (homeMidPow - awayMidPow) * 0.017));
+  const effMidDiff = dampenRatingDiff(homeMidPow - awayMidPow);
+  const homePossProb = Math.max(0.26, Math.min(0.74, 0.5 + effMidDiff * 0.013));
 
   const homeHasBall = nextRand(state) < homePossProb;
   if (homeHasBall) state._homePossTicks += 1;
@@ -853,11 +871,11 @@ export function stepMatchMinute(
   state.stats.possession = [homePossPct, 100 - homePossPct];
 
   const prevMom = state.momentumHistory[state.momentumHistory.length - 1] ?? 0;
-  const targetMom = (homeHasBall ? 1 : -1) * (18 + nextRand(state) * 24) + (homeMidPow - awayMidPow) * 1.6;
+  const targetMom = (homeHasBall ? 1 : -1) * (18 + nextRand(state) * 24) + effMidDiff * 1.45;
   const nextMom = Math.max(-100, Math.min(100, Math.round(prevMom * 0.72 + targetMom * 0.28)));
   state.momentumHistory.push(nextMom);
 
-  // 2) Attacking chance creation (OVR gap carries strong, realistic weight while keeping occasional upsets)
+  // 2) Attacking chance creation (balanced within ±4 OVR, scales smoothly for bigger gaps)
   const attackingSide: MatchSide = homeHasBall ? 'HOME' : 'AWAY';
   const attTeam = homeHasBall ? state.home : state.away;
   const defTeam = homeHasBall ? state.away : state.home;
@@ -877,9 +895,8 @@ export function stepMatchMinute(
     attR.mid * 0.35 +
     (homeHasBall ? homeAdv * 0.45 : 0) -
     (defR.def * 0.65 + defR.mid * 0.35);
-  const amplifiedSectorDiff =
-    sectorDiff + Math.sign(sectorDiff) * Math.max(0, Math.abs(sectorDiff) - 8) * 0.15;
-  const baseChanceProb = 0.215 + amplifiedSectorDiff * 0.0036 + attTempoMod;
+  const effSectorDiff = dampenRatingDiff(sectorDiff);
+  const baseChanceProb = 0.215 + effSectorDiff * 0.0032 + attTempoMod;
   const clampedChanceProb = Math.max(0.055, Math.min(0.38, baseChanceProb));
 
   if (nextRand(state) < clampedChanceProb) {
@@ -889,18 +906,17 @@ export function stepMatchMinute(
 
     state.stats.shots[sideIdx] += 1;
 
-    // Shot quality (xG) & finishing scale meaningfully with ATK vs DEF+GK difference + tactical matchup
+    // Shot quality (xG) & finishing scale gently within ±4 OVR and strongly for bigger class gaps
     const duelDiff =
       attR.atk + (homeHasBall ? homeAdv * 0.4 : 0) - (defR.def * 0.6 + defR.gk * 0.4);
-    const amplifiedDuel =
-      duelDiff + Math.sign(duelDiff) * Math.max(0, Math.abs(duelDiff) - 8) * 0.12;
+    const effDuelDiff = dampenRatingDiff(duelDiff);
     const counterBonus = attTeam.mentality === 'DEF' && defTeam.mentality === 'ATT' ? 0.026 : 0;
     const lowBlockPenalty = defTeam.mentality === 'DEF' ? -0.016 : 0;
-    const duelEdge = amplifiedDuel * 0.0044 + counterBonus + lowBlockPenalty;
+    const duelEdge = effDuelDiff * 0.0038 + counterBonus + lowBlockPenalty;
     const xg = Math.max(0.035, Math.min(0.36, 0.115 + duelEdge + (nextRand(state) - 0.5) * 0.07));
     state.stats.xg[sideIdx] = Number((state.stats.xg[sideIdx] + xg).toFixed(2));
 
-    const onTargetProb = Math.max(0.22, Math.min(0.64, 0.42 + duelEdge * 1.15));
+    const onTargetProb = Math.max(0.22, Math.min(0.64, 0.42 + duelEdge * 1.1));
     const isOnTarget = nextRand(state) < onTargetProb;
 
     const originX = homeHasBall ? 66 + Math.round(nextRand(state) * 20) : 14 + Math.round(nextRand(state) * 20);
@@ -910,7 +926,10 @@ export function stepMatchMinute(
 
     if (isOnTarget) {
       state.stats.shotsOnTarget[sideIdx] += 1;
-      const gkSaveBonus = Math.max(-0.06, Math.min(0.06, (defR.gk - attR.atk) * 0.0022));
+      const gkSaveBonus = Math.max(
+        -0.055,
+        Math.min(0.055, dampenRatingDiff(defR.gk - attR.atk) * 0.0018)
+      );
       const goalProb = Math.max(0.08, Math.min(0.54, xg / onTargetProb - gkSaveBonus));
 
       if (nextRand(state) < goalProb) {

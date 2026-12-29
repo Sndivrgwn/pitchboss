@@ -52,7 +52,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
         const abs = Math.abs(e.amountEur);
         if (e.category === 'WAGES') wagesOut += abs;
         else if (e.category === 'TRANSFER_OUT') transferOut += abs;
-        else if (e.category === 'FACILITY') facilityOut += abs;
+        else if (e.category === 'FACILITY' || e.category === 'OPERATIONS') facilityOut += abs;
         else loanFineOut += abs;
       }
     }

@@ -40,17 +40,22 @@ function buildPlayerFinanceTimeline(
   const startYear = parseInt(currentSeason.split('/')[0], 10) || 2025;
   const points: { season: string; ovr: number; mvEur: number; wageEur: number }[] = [];
 
-  // Recorded real career seasons (oldest -> newest)
+  // Recorded real career seasons (oldest -> newest), deduplicated by season (keeps latest stint per season for charts)
+  const recordedBySeason = new Map<string, { season: string; ovr: number; mvEur: number; wageEur: number }>();
   const recorded = [...history].reverse();
   for (const h of recorded) {
+    if (h.season === currentSeason) continue; // Current season is appended as the live endpoint below
     if (h.marketValueEur && h.wageEur) {
-      points.push({
+      recordedBySeason.set(h.season, {
         season: h.season,
         ovr: h.overall ?? player.overall,
         mvEur: h.marketValueEur,
         wageEur: h.wageEur,
       });
     }
+  }
+  for (const pt of recordedBySeason.values()) {
+    points.push(pt);
   }
 
   // If fewer than 4 historical points exist (e.g. Season 1), synthesize realistic prior curve from age & OVR
@@ -151,6 +156,49 @@ export function PlayerProfileView() {
     () => (player ? playerHistory[player.id] ?? [] : []),
     [player, playerHistory]
   );
+
+  // Display career history ordered by season (newest -> oldest),
+  // and WITHIN the same season ordered chronologically: Club 1 first, then Club 2!
+  // If the player moved mid-season in the current ongoing season, also show their ongoing Club 2 stint right after Club 1.
+  const displayCareerHistory = useMemo(() => {
+    if (!player) return [] as (PlayerClubHistoryEntry & { isOngoing?: boolean })[];
+    const hasCurrentSeasonMidStint = history.some((h) => h.season === season);
+    const currentClubName = player.clubId
+      ? clubs.find((c) => c.id === player.clubId)?.name ?? 'Klub'
+      : 'Free Agent';
+
+    const bySeason = new Map<string, (PlayerClubHistoryEntry & { isOngoing?: boolean })[]>();
+    // `history` is stored newest-first, so iterating in reverse restores chronological order (Club 1 -> Club 2) within each season
+    for (const h of [...history].reverse()) {
+      const list = bySeason.get(h.season) ?? [];
+      list.push(h);
+      bySeason.set(h.season, list);
+    }
+
+    if (hasCurrentSeasonMidStint) {
+      const list = bySeason.get(season) ?? [];
+      list.push({
+        season,
+        clubName: currentClubName,
+        overall: player.overall,
+        appearances: player.seasonStats.appearances,
+        goals: player.seasonStats.goals,
+        assists: player.seasonStats.assists,
+        avgRating: player.seasonStats.avgRating,
+        marketValueEur: player.marketValue,
+        wageEur: player.wage,
+        isOngoing: true,
+      });
+      bySeason.set(season, list);
+    }
+
+    const sortedSeasons = Array.from(bySeason.keys()).sort((a, b) => b.localeCompare(a));
+    const flattened: (PlayerClubHistoryEntry & { isOngoing?: boolean })[] = [];
+    for (const s of sortedSeasons) {
+      flattened.push(...(bySeason.get(s) ?? []));
+    }
+    return flattened;
+  }, [player, history, season, clubs]);
 
   const chartData = useMemo(() => {
     if (!player) return [];
@@ -807,9 +855,9 @@ export function PlayerProfileView() {
             <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
               Riwayat Karier per Musim
             </h2>
-            {history.length === 0 ? (
+            {displayCareerHistory.length === 0 ? (
               <p className="text-xs text-zinc-500">
-                Riwayat musim akan tercatat otomatis setelah musim berjalan berakhir.
+                Riwayat musim akan tercatat otomatis setelah musim berjalan berakhir atau saat pemain pindah klub di tengah musim.
               </p>
             ) : (
               <div className="overflow-x-auto">
@@ -826,26 +874,33 @@ export function PlayerProfileView() {
                     </tr>
                   </thead>
                   <tbody>
-                    {history.map((h, i) => {
+                    {displayCareerHistory.map((h, i) => {
                       const histClub = clubByName.get(h.clubName);
                       return (
                         <tr
-                          key={`${h.season}-${i}`}
+                          key={`${h.season}-${h.clubName}-${i}`}
                           className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
                         >
                           <td className="py-2 font-mono">{h.season}</td>
                           <td className="py-2 font-semibold">
-                            {histClub ? (
-                              <button
-                                onClick={() => openClubProfile(histClub.id)}
-                                className="inline-flex items-center gap-1.5 hover:underline cursor-pointer text-left"
-                              >
-                                <ClubBadge club={histClub} size="xs" />
+                            <div className="inline-flex items-center gap-1.5 flex-wrap">
+                              {histClub ? (
+                                <button
+                                  onClick={() => openClubProfile(histClub.id)}
+                                  className="inline-flex items-center gap-1.5 hover:underline cursor-pointer text-left"
+                                >
+                                  <ClubBadge club={histClub} size="xs" />
+                                  <span>{h.clubName}</span>
+                                </button>
+                              ) : (
                                 <span>{h.clubName}</span>
-                              </button>
-                            ) : (
-                              <span>{h.clubName}</span>
-                            )}
+                              )}
+                              {h.isOngoing && (
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                                  Aktif
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2 text-right font-mono font-black text-amber-600 dark:text-amber-400">
                             {h.overall ?? '–'}

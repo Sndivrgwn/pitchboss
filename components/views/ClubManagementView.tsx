@@ -31,8 +31,10 @@ import {
   getFacilityUpgradeCost,
   getSponsorSlotLabel,
   getWeeklyBroadcastIncome,
+  getWeeklyClubOperationsCost,
   getWeeklyFacilityUpkeep,
   getWeeklyMerchandiseIncome,
+  MAX_ACADEMY_SIZE,
   MAX_FACILITY_LEVEL,
   MAX_STADIUM_CAPACITY,
   SPONSOR_SLOTS_META,
@@ -157,6 +159,7 @@ export function ClubManagementView() {
   const weeklyWages = squad.reduce((s, p) => s + p.wage, 0);
   const weeklyLoanPay = bankLoans.reduce((s, l) => s + l.weeklyInstallmentEur, 0);
   const weeklyFacilityUpkeep = getWeeklyFacilityUpkeep(userClub);
+  const weeklyClubOps = getWeeklyClubOperationsCost(userClub, squad.length, youthProspects.length);
   const activeSponsorsList = Object.values(sponsorContracts).filter(
     (sc): sc is SponsorContract => Boolean(sc)
   );
@@ -183,7 +186,8 @@ export function ClubManagementView() {
   const avgWeeklyTicketEst = Math.round(attendance.ticketRevenueEur * 0.5);
   const estWeeklyIncome =
     weeklySponsorTotal + weeklyBroadcast + weeklyMerchandise + avgWeeklyTicketEst;
-  const estWeeklyExpense = weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep + weeklyScoutWages;
+  const estWeeklyExpense =
+    weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep + weeklyClubOps + weeklyScoutWages;
   const estWeeklyNet = estWeeklyIncome - estWeeklyExpense;
   const emptySponsorCount = ALL_SPONSOR_SLOTS.filter((slot) => !sponsorContracts[slot]).length;
   const wageUsagePct = userClub.wageBudget > 0 ? Math.round((weeklyWages / userClub.wageBudget) * 100) : 0;
@@ -423,9 +427,15 @@ export function ClubManagementView() {
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
-                  <span>Operasional &amp; Perawatan Fasilitas</span>
+                  <span>Perawatan Fasilitas &amp; Stadion</span>
                   <span className="font-mono font-bold">
                     -{formatMoney(weeklyFacilityUpkeep, currency)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                  <span>Staf Pelatih, Medis, Akademi &amp; Operasional</span>
+                  <span className="font-mono font-bold">
+                    -{formatMoney(weeklyClubOps, currency)}
                   </span>
                 </div>
                 {weeklyScoutWages > 0 && (
@@ -1107,14 +1117,17 @@ export function ClubManagementView() {
           </section>
 
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-                Akademi Pemain Muda ({youthProspects.length} Prospek)
+                Akademi Pemain Muda ({youthProspects.length} / {MAX_ACADEMY_SIZE} Prospek)
               </h2>
+              <span className="text-[11px] font-mono text-zinc-500">
+                +4 prospek/musim • Usia 22 otomatis promosi ke tim utama
+              </span>
             </div>
             {youthProspects.length === 0 ? (
               <div className="p-6 text-center text-xs text-zinc-400">
-                Angkatan akademi baru akan hadir pada awal musim berikutnya.
+                Angkatan akademi baru (+4 pemain) akan hadir pada awal musim berikutnya.
               </div>
             ) : (
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
@@ -1124,12 +1137,17 @@ export function ClubManagementView() {
                     className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
                   >
                     <div>
-                      <div className="font-bold flex items-center gap-2">
+                      <div className="font-bold flex flex-wrap items-center gap-2">
                         <span>{y.name}</span>
                         <span className="font-mono text-[11px] px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800">
                           {y.position}
                         </span>
                         <span className="font-mono text-zinc-400">{y.age} th</span>
+                        {y.age >= 21 && (
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                            Otomatis promosi musim depan
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] font-mono text-zinc-500">
                         OVR <strong>{y.overall}</strong> • Potensi{' '}
@@ -1148,9 +1166,10 @@ export function ClubManagementView() {
                       </button>
                       <button
                         onClick={() => releaseYouthProspect(y.id)}
-                        className="p-1.5 border border-zinc-200 dark:border-zinc-700 text-zinc-400 hover:text-red-600 cursor-pointer"
+                        title="Buang pemain dari akademi"
+                        className="px-2.5 py-1.5 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:border-red-300 dark:hover:border-red-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" /> Buang
                       </button>
                     </div>
                   </div>
