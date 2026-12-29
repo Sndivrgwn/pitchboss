@@ -32,13 +32,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     clubs,
     newsItems,
     incomingOffers,
+    jobOffers,
   } = useGameStore();
   const t = getT(language);
   const userClub = clubs.find((c) => c.id === userClubId);
 
   const unreadNewsCount = newsItems.filter((n) => !n.read).length;
   const pendingOfferCount = incomingOffers.filter((o) => o.status === 'PENDING').length;
-  const inboxBadgeCount = unreadNewsCount + pendingOfferCount;
+  const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffers.length;
 
   const primaryNav: { id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
     { id: 'dashboard', label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },

@@ -26,6 +26,7 @@ import {
   countForeignPlayers,
   EXTERNAL_CLUB_ID,
   generateAvailableScouts,
+  getScoutRemainingSeasons,
   getForeignPlayerLimit,
   isForeignPlayer,
   isTransferWindowOpen,
@@ -64,15 +65,19 @@ export function TransferView() {
     hiredScouts,
     scoutAssignments,
     scoutReports,
+    scoutHistory,
     transferNews,
     sellUserPlayer,
     toggleTransferList,
     hireScout,
     fireScout,
     assignScoutToSearch,
+    openClubProfile,
   } = useGameStore();
 
   const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>('market');
+  const [newsFilter, setNewsFilter] = useState<'ALL' | 'LOCAL' | 'OWN' | 'PAID' | 'FREE_AGENT'>('ALL');
+  const [newsLeagueFilter, setNewsLeagueFilter] = useState<string>('ALL');
   const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>('ALL');
   const [scoutMaxAge, setScoutMaxAge] = useState<number>(23);
   const [scoutMinOvr, setScoutMinOvr] = useState<number>(65);
@@ -1258,15 +1263,112 @@ export function TransferView() {
             </div>
           </section>
 
-          {/* Scout Reports Archive */}
+          {/* Per-Mission Scout History Archive (Valid 2 Seasons) */}
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Laporan Hasil Pemantauan ({Object.keys(scoutReports).length} Pemain)
-            </h2>
-            {Object.keys(scoutReports).length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Riwayat Misi Scouting ({scoutHistory.length} Misi • Berlaku 2 Musim)
+                </h2>
+                <p className="text-[11px] text-zinc-400">
+                  Setiap hasil pencarian/pemantauan dipisah per misi dan otomatis kedaluwarsa setelah 2 musim.
+                </p>
+              </div>
+            </div>
+
+            {scoutHistory.length === 0 && Object.keys(scoutReports).length === 0 ? (
               <p className="text-xs text-zinc-400">
                 Belum ada laporan pencari bakat. Kirim pencari bakat dari profil pemain atau misi pencarian di atas.
               </p>
+            ) : scoutHistory.length > 0 ? (
+              <div className="space-y-3">
+                {scoutHistory.map((mission) => {
+                  const remSeasons = getScoutRemainingSeasons(mission.season, season);
+                  return (
+                    <div
+                      key={mission.id}
+                      className="border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none overflow-hidden"
+                    >
+                      <div className="px-3.5 py-2.5 bg-zinc-50 dark:bg-[#0F1216] border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-bold flex flex-wrap items-center gap-1.5">
+                            <span>{mission.criteriaLabel}</span>
+                            <span className="text-[10px] font-mono text-zinc-500 font-normal">
+                              • {mission.scoutName} ({mission.scoutStars}★)
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-400">
+                            Musim {mission.season} • Pekan {mission.matchday} • {mission.reports.length} Pemain
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-mono font-bold shrink-0 ${
+                            remSeasons >= 2
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
+                          Valid {remSeasons} musim (s/d {mission.expiresAfterSeason})
+                        </span>
+                      </div>
+
+                      {mission.reports.length === 0 ? (
+                        <div className="p-3 text-xs text-zinc-400">
+                          Tidak ada pemain ditemukan pada misi ini.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80 px-3.5">
+                          {[...mission.reports]
+                            .sort((a, b) => b.estimatedPotMid - a.estimatedPotMid)
+                            .map((rep) => {
+                              const pl = players.find((x) => x.id === rep.playerId);
+                              if (!pl) return null;
+                              const c = pl.clubId ? clubMap.get(pl.clubId) : undefined;
+                              return (
+                                <div
+                                  key={`${mission.id}-${rep.playerId}`}
+                                  onClick={() => setInspectPlayerId(pl.id)}
+                                  className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white font-mono font-black flex items-center justify-center shrink-0">
+                                      {rep.grade}
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1.5 font-bold">
+                                        <CountryFlag code={pl.nationality} size="xs" />
+                                        <span className="truncate">{pl.name}</span>
+                                        <span className="font-mono text-[10px] text-zinc-500">
+                                          {pl.position} • {pl.age}th • OVR {pl.overall}
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] text-zinc-500 truncate">
+                                        {c ? c.name : 'Free Agent'} • Est. Potensi{' '}
+                                        <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                                          {rep.estimatedPotMin}–{rep.estimatedPotMax}
+                                        </strong>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setNegoTarget({ mode: 'buy', playerId: pl.id });
+                                    }}
+                                    disabled={!windowOpen && pl.clubId !== null}
+                                    className="px-2.5 py-1 rounded-lg sm:rounded-none bg-zinc-950 dark:bg-emerald-600 text-white disabled:opacity-35 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Negosiasi
+                                  </button>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                 {Object.values(scoutReports)
@@ -1298,7 +1400,7 @@ export function TransferView() {
                               <strong className="font-mono text-emerald-600 dark:text-emerald-400">
                                 {rep.estimatedPotMin}–{rep.estimatedPotMax}
                               </strong>{' '}
-                              ({rep.scoutName} {rep.scoutStars}★)
+                              ({rep.scoutName} {rep.scoutStars}★ • Valid {getScoutRemainingSeasons(rep.season, season)} musim)
                             </div>
                           </div>
                         </div>
@@ -1322,36 +1424,160 @@ export function TransferView() {
       )}
 
       {/* Transfer News Tab */}
-      {tab === 'news' && (
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-          {transferNews.length === 0 ? (
-            <div className="p-8 text-center text-xs text-zinc-400">
-              Belum ada aktivitas transfer musim ini.
+      {tab === 'news' && (() => {
+        const clubByName = new Map(clubs.map((c) => [c.name, c]));
+        const userCountryCode = getCountryByLeagueId(userClub.leagueId).code;
+        const filteredTransferNews = transferNews.filter((item) => {
+          const fromC = clubByName.get(item.fromClubName);
+          const toC = clubByName.get(item.toClubName);
+          if (newsFilter === 'OWN') {
+            if (item.toClubName !== userClub.name && item.fromClubName !== userClub.name) {
+              return false;
+            }
+          } else if (newsFilter === 'LOCAL') {
+            const fromLocal = fromC && getCountryByLeagueId(fromC.leagueId).code === userCountryCode;
+            const toLocal = toC && getCountryByLeagueId(toC.leagueId).code === userCountryCode;
+            if (!fromLocal && !toLocal) return false;
+          } else if (newsFilter === 'PAID') {
+            if (item.feeEur <= 0) return false;
+          } else if (newsFilter === 'FREE_AGENT') {
+            if (item.feeEur > 0 && item.type !== 'FREE_AGENT') return false;
+          }
+          if (newsLeagueFilter !== 'ALL') {
+            if (fromC?.leagueId !== newsLeagueFilter && toC?.leagueId !== newsLeagueFilter) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+        const activeNewsLeagues = leagues.filter((lg) =>
+          transferNews.some((item) => {
+            const fc = clubByName.get(item.fromClubName);
+            const tc = clubByName.get(item.toClubName);
+            return fc?.leagueId === lg.id || tc?.leagueId === lg.id;
+          })
+        );
+
+        return (
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+            <div className="p-3.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['ALL', `Semua (${transferNews.length})`],
+                    ['LOCAL', 'Liga Lokal'],
+                    ['OWN', 'Klub Saya'],
+                    ['PAID', 'Transfer Berbayar'],
+                    ['FREE_AGENT', 'Free Agent'],
+                  ] as const
+                ).map(([fk, label]) => (
+                  <button
+                    key={fk}
+                    onClick={() => setNewsFilter(fk)}
+                    className={`px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
+                      newsFilter === fk
+                        ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
+                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {activeNewsLeagues.length > 0 && (
+                <select
+                  value={newsLeagueFilter}
+                  onChange={(e) => setNewsLeagueFilter(e.target.value)}
+                  className="px-2.5 py-1 text-xs font-mono bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                >
+                  <option value="ALL">Semua Liga</option>
+                  {activeNewsLeagues.map((lg) => (
+                    <option key={lg.id} value={lg.id}>
+                      {lg.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-          ) : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-              {transferNews.map((item) => (
-                <div key={item.id} className="px-4 py-3 flex items-center justify-between gap-3 text-xs">
-                  <div>
-                    <span className="font-mono text-[10px] text-zinc-400 mr-2">
-                      Pekan {item.matchday}
-                    </span>
-                    <strong>{item.playerName}</strong>{' '}
-                    <span className="font-mono text-[10px] text-zinc-500">({item.position})</span>{' '}
-                    pindah dari <span className="text-zinc-500">{item.fromClubName}</span> ke{' '}
-                    <strong className="text-emerald-600 dark:text-emerald-400">
-                      {item.toClubName}
-                    </strong>
-                  </div>
-                  <span className="font-mono font-bold shrink-0">
-                    {item.feeEur > 0 ? formatMoney(item.feeEur, currency) : 'Gratis'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
+
+            {filteredTransferNews.length === 0 ? (
+              <div className="p-8 text-center text-xs text-zinc-400">
+                Tidak ada aktivitas transfer yang cocok dengan filter ini.
+              </div>
+            ) : (
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                {filteredTransferNews.map((item) => {
+                  const fromC = clubByName.get(item.fromClubName);
+                  const toC = clubByName.get(item.toClubName);
+                  const matchedPlayer =
+                    players.find(
+                      (p) =>
+                        p.name === item.playerName &&
+                        p.position === item.position &&
+                        (toC ? p.clubId === toC.id : true)
+                    ) ??
+                    players.find((p) => p.name === item.playerName && p.position === item.position) ??
+                    players.find((p) => p.name === item.playerName);
+                  return (
+                    <div
+                      key={item.id}
+                      className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <span className="font-mono text-[10px] text-zinc-400 mr-2">
+                          {item.matchday === 0 ? 'Pra-Musim' : `Pekan ${item.matchday}`}
+                        </span>
+                        {matchedPlayer ? (
+                          <button
+                            type="button"
+                            onClick={() => setInspectPlayerId(matchedPlayer.id)}
+                            className="font-bold hover:underline cursor-pointer text-left"
+                          >
+                            {item.playerName}
+                          </button>
+                        ) : (
+                          <strong>{item.playerName}</strong>
+                        )}{' '}
+                        <span className="font-mono text-[10px] text-zinc-500">({item.position})</span>{' '}
+                        pindah dari{' '}
+                        {fromC ? (
+                          <button
+                            type="button"
+                            onClick={() => openClubProfile(fromC.id)}
+                            className="text-zinc-500 hover:underline cursor-pointer"
+                          >
+                            {item.fromClubName}
+                          </button>
+                        ) : (
+                          <span className="text-zinc-500">{item.fromClubName}</span>
+                        )}{' '}
+                        ke{' '}
+                        {toC ? (
+                          <button
+                            type="button"
+                            onClick={() => openClubProfile(toC.id)}
+                            className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            {item.toClubName}
+                          </button>
+                        ) : (
+                          <strong className="text-emerald-600 dark:text-emerald-400">
+                            {item.toClubName}
+                          </strong>
+                        )}
+                      </div>
+                      <span className="font-mono font-bold shrink-0">
+                        {item.feeEur > 0 ? formatMoney(item.feeEur, currency) : 'Gratis'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

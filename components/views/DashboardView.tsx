@@ -89,16 +89,22 @@ export function DashboardView() {
     fixtures,
     cupMatches,
     afcTournaments,
+    friendlyMatches,
     clubRankings,
     lastSeasonResolution,
     jobOffers,
     autoPickMode,
+    autoRenewConfig,
     newsItems,
     incomingOffers,
     setActiveTab,
     setAutoPickMode,
+    setAutoRenewConfig,
+    runAutoRenewExpiringContracts,
     autoPickUserLineup,
     advanceMatchday,
+    completeFriendlyMatch,
+    skipAllFriendlies,
     startNextSeason,
   } = useGameStore();
   const t = getT(language);
@@ -109,6 +115,7 @@ export function DashboardView() {
   const [autoPickedFlash, setAutoPickedFlash] = useState(false);
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
   const [renewPlayerId, setRenewPlayerId] = useState<string | null>(null);
+  const [autoRenewMsg, setAutoRenewMsg] = useState<string | null>(null);
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
@@ -156,9 +163,23 @@ export function DashboardView() {
   const userRank = standings.findIndex((r) => r.clubId === userClubId) + 1;
   const userClubPowerRank = clubRankings.find((r) => r.clubId === userClubId);
 
-  // Next playable match on currentMatchday: Priority 1 = AFC (Tue), Priority 2 = Domestic Cup (Wed), Priority 3 = League (Sat)
+  // Next playable match on currentMatchday:
+  // Priority 0 = Pre-Season Friendly (MD 1), Priority 1 = AFC, Priority 2 = Domestic Cup, Priority 3 = League
   const nextMatch = useMemo(() => {
     if (!userClubId) return null;
+    if (currentMatchday === 1) {
+      const fm = friendlyMatches.find((m) => !m.played);
+      if (fm) {
+        return {
+          kind: 'FRIENDLY' as const,
+          id: fm.id,
+          homeClubId: fm.homeClubId,
+          awayClubId: fm.awayClubId,
+          badge: `Uji Coba • ${fm.roundName}`,
+          buttonLabel: `Mainkan ${fm.roundName}`,
+        };
+      }
+    }
     for (const tourn of afcTournaments) {
       const am = tourn.matches.find(
         (m) =>
@@ -210,7 +231,7 @@ export function DashboardView() {
       };
     }
     return null;
-  }, [afcTournaments, cupMatches, fixtures, currentMatchday, userClubId, t.common.playMatch]);
+  }, [friendlyMatches, afcTournaments, cupMatches, fixtures, currentMatchday, userClubId, t.common.playMatch]);
 
   const injuredCount = squad.filter((p) => p.injuryWeeks > 0).length;
   const suspendedCount = squad.filter((p) => p.suspendedMatches > 0).length;
@@ -247,8 +268,46 @@ export function DashboardView() {
     );
   }, [awayClub, players]);
 
-  const homeForm = homeClub ? standingsByClubId.get(homeClub.id)?.form ?? [] : [];
-  const awayForm = awayClub ? standingsByClubId.get(awayClub.id)?.form ?? [] : [];
+  const getClubRecentForm = (clubId: string | undefined): ('W' | 'D' | 'L')[] => {
+    if (!clubId) return [];
+    const results: { md: number; order: number; res: 'W' | 'D' | 'L' }[] = [];
+    for (const f of fixtures) {
+      if (!f.played || (f.homeClubId !== clubId && f.awayClubId !== clubId)) continue;
+      const isH = f.homeClubId === clubId;
+      const gf = isH ? f.homeGoals ?? 0 : f.awayGoals ?? 0;
+      const ga = isH ? f.awayGoals ?? 0 : f.homeGoals ?? 0;
+      results.push({ md: f.matchday, order: 3, res: gf > ga ? 'W' : gf < ga ? 'L' : 'D' });
+    }
+    for (const cm of cupMatches) {
+      if (!cm.played || (cm.homeClubId !== clubId && cm.awayClubId !== clubId)) continue;
+      const isH = cm.homeClubId === clubId;
+      const gf = isH ? cm.homeGoals ?? 0 : cm.awayGoals ?? 0;
+      const ga = isH ? cm.awayGoals ?? 0 : cm.homeGoals ?? 0;
+      results.push({ md: cm.matchdayTrigger, order: 2, res: gf > ga ? 'W' : gf < ga ? 'L' : 'D' });
+    }
+    for (const tourn of afcTournaments) {
+      for (const am of tourn.matches) {
+        if (!am.played || (am.homeClubId !== clubId && am.awayClubId !== clubId)) continue;
+        const isH = am.homeClubId === clubId;
+        const gf = isH ? am.homeGoals ?? 0 : am.awayGoals ?? 0;
+        const ga = isH ? am.awayGoals ?? 0 : am.homeGoals ?? 0;
+        results.push({ md: am.matchdayTrigger, order: 1, res: gf > ga ? 'W' : gf < ga ? 'L' : 'D' });
+      }
+    }
+    return results
+      .sort((a, b) => a.md - b.md || a.order - b.order)
+      .slice(-5)
+      .map((r) => r.res);
+  };
+
+  const homeForm = useMemo(
+    () => getClubRecentForm(homeClub?.id),
+    [homeClub?.id, fixtures, cupMatches, afcTournaments]
+  );
+  const awayForm = useMemo(
+    () => getClubRecentForm(awayClub?.id),
+    [awayClub?.id, fixtures, cupMatches, afcTournaments]
+  );
 
   const topScorers = useMemo(
     () =>
@@ -362,6 +421,85 @@ export function DashboardView() {
         </button>
       )}
 
+      {/* Pre-Season Friendly Matches Schedule Strip (Matchday 1 before league starts) */}
+      {currentMatchday === 1 && friendlyMatches.length > 0 && friendlyMatches.some((m) => !m.played) && !lastSeasonResolution && (
+        <section className="bg-white dark:bg-[#13161B] border border-sky-400/70 dark:border-sky-700 rounded-2xl sm:rounded-none p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[10px] font-mono uppercase font-bold text-sky-600 dark:text-sky-400">
+                Tur Uji Coba Pra-Musim {season}
+              </div>
+              <div className="text-xs text-zinc-500">
+                Mainkan laga persahabatan untuk membangun form skuad, menguji taktik, dan meraih pemasukan tiket awal musim.
+              </div>
+            </div>
+            <button
+              onClick={skipAllFriendlies}
+              className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold cursor-pointer"
+            >
+              Sim Cepat Semua Uji Coba
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            {friendlyMatches.map((fm) => {
+              const isH = fm.homeClubId === userClubId;
+              const opp = clubMap.get(isH ? fm.awayClubId : fm.homeClubId);
+              if (!opp) return null;
+              return (
+                <div
+                  key={fm.id}
+                  className={`border p-2.5 flex items-center justify-between gap-2 ${
+                    fm.played
+                      ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0F1216]'
+                      : 'border-sky-300 dark:border-sky-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono text-zinc-400">
+                      {fm.roundName} • {isH ? 'Kandang' : 'Tandang'}
+                    </div>
+                    <div className="font-bold truncate flex items-center gap-1.5 mt-0.5">
+                      <ClubBadge club={opp} size="xs" />
+                      <span className="truncate">{opp.name}</span>
+                    </div>
+                  </div>
+                  {fm.played ? (
+                    (() => {
+                      const gf = isH ? fm.homeGoals ?? 0 : fm.awayGoals ?? 0;
+                      const ga = isH ? fm.awayGoals ?? 0 : fm.homeGoals ?? 0;
+                      const resCls =
+                        gf > ga
+                          ? 'bg-emerald-600 text-white'
+                          : gf < ga
+                          ? 'bg-red-600 text-white'
+                          : 'bg-amber-500 text-zinc-950';
+                      const resCode = gf > ga ? 'M' : gf < ga ? 'K' : 'S';
+                      return (
+                        <span
+                          className={`font-mono font-black px-2 py-0.5 text-[11px] shrink-0 inline-flex items-center gap-1 ${resCls}`}
+                        >
+                          <span className="text-[9px] opacity-90">{resCode}</span>
+                          <span>
+                            {fm.homeGoals}–{fm.awayGoals}
+                          </span>
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <button
+                      onClick={() => completeFriendlyMatch(fm.id)}
+                      className="px-2 py-1 bg-sky-600 hover:bg-sky-700 text-white text-[10px] font-bold shrink-0 cursor-pointer"
+                    >
+                      Sim
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Minimum 21-Player Squad Warning */}
       {squadBelowMin && !lastSeasonResolution && (
         <div className="bg-red-50 dark:bg-red-950/50 border-l-4 border-l-red-600 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -452,16 +590,108 @@ export function DashboardView() {
           {/* Comprehensive End-of-Season Finance, Transfer & Squad Statistics */}
           <SeasonRecapReport userRank={userRank} userStandingRow={userStandingRow} />
 
-          {/* Expiring Contracts Before Starting New Season */}
-          <div className="pt-4 border-t border-white/15 space-y-2.5">
+          {/* Expiring Contracts Before Starting New Season + Auto-Renew Controls */}
+          <div className="pt-4 border-t border-white/15 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">
-                Pemain Habis Kontrak Musim Ini ({expiringPlayers.length})
+              <div>
+                <div className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">
+                  Pemain Habis Kontrak Musim Ini ({expiringPlayers.length})
+                </div>
+                <span className="text-[11px] text-zinc-400">
+                  Perpanjang manual atau gunakan Auto-Renew yang selaras dengan Anggaran Gaji ({formatMoney(userClub.wageBudget, currency)}/mgg).
+                </span>
               </div>
-              <span className="text-[11px] text-zinc-400">
-                Perpanjang sebelum klik Mulai Musim Baru agar mereka tidak dilepas jadi Free Agent!
-              </span>
+              {expiringPlayers.length > 0 && (
+                <button
+                  onClick={() => {
+                    const res = runAutoRenewExpiringContracts();
+                    setAutoRenewMsg(res.message);
+                  }}
+                  className="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs uppercase tracking-wider cursor-pointer"
+                >
+                  Perpanjang Semua Otomatis ({autoRenewConfig.contractYears} Thn)
+                </button>
+              )}
             </div>
+
+            {expiringPlayers.length > 0 && (
+              <div className="bg-white/5 border border-white/15 p-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-[11px]">
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-zinc-400 block">Durasi</span>
+                  <select
+                    value={autoRenewConfig.contractYears}
+                    onChange={(e) => setAutoRenewConfig({ contractYears: Number(e.target.value) })}
+                    className="w-full px-2 py-1 bg-zinc-900 border border-white/20 text-white font-mono"
+                  >
+                    {[1, 2, 3, 4, 5].map((y) => (
+                      <option key={y} value={y}>
+                        {y} Tahun
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-zinc-400 block">Usia Maks</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={40}
+                    value={autoRenewConfig.maxAge}
+                    onChange={(e) => setAutoRenewConfig({ maxAge: Number(e.target.value) || 33 })}
+                    className="w-full px-2 py-1 bg-zinc-900 border border-white/20 text-white font-mono"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-zinc-400 block">OVR Min</span>
+                  <input
+                    type="number"
+                    min={40}
+                    max={95}
+                    value={autoRenewConfig.minOverall}
+                    onChange={(e) => setAutoRenewConfig({ minOverall: Number(e.target.value) || 55 })}
+                    className="w-full px-2 py-1 bg-zinc-900 border border-white/20 text-white font-mono"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] font-mono uppercase text-zinc-400 block">Naik Gaji Maks</span>
+                  <select
+                    value={autoRenewConfig.maxWageIncreasePct}
+                    onChange={(e) => setAutoRenewConfig({ maxWageIncreasePct: Number(e.target.value) })}
+                    className="w-full px-2 py-1 bg-zinc-900 border border-white/20 text-white font-mono"
+                  >
+                    {[15, 25, 35, 50, 100].map((pct) => (
+                      <option key={pct} value={pct}>
+                        +{pct}%
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoRenewConfig.skipTransferListed}
+                    onChange={(e) => setAutoRenewConfig({ skipTransferListed: e.target.checked })}
+                    className="accent-emerald-500"
+                  />
+                  <span className="text-zinc-300">Lewati Daftar Jual</span>
+                </label>
+                <label className="flex items-center gap-1.5 pt-4 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoRenewConfig.respectWageBudget}
+                    onChange={(e) => setAutoRenewConfig({ respectWageBudget: e.target.checked })}
+                    className="accent-emerald-500"
+                  />
+                  <span className="text-zinc-300">Ikuti Batas Gaji</span>
+                </label>
+              </div>
+            )}
+
+            {autoRenewMsg && (
+              <div className="px-3 py-2 bg-emerald-500/20 border border-emerald-400/50 text-xs font-mono text-emerald-200">
+                {autoRenewMsg}
+              </div>
+            )}
             {expiringPlayers.length === 0 ? (
               <div className="text-xs text-emerald-300 font-mono">
                 Semua pemain sudah terikat kontrak untuk musim depan.
@@ -722,6 +952,7 @@ export function DashboardView() {
                         <option value="FRESHNESS">Auto: Segar</option>
                         <option value="YOUTH">Auto: Muda</option>
                         <option value="FORM">Auto: Form</option>
+                        <option value="LEAST_PLAYED">Auto: Main Sedikit</option>
                         <option value="BALANCED">Auto: Seimbang</option>
                       </select>
                       <button

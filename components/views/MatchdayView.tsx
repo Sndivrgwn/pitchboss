@@ -13,10 +13,16 @@ import {
   Zap,
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import { MiniPitchHighlight } from '@/components/MiniPitchHighlight';
 import { FORMATIONS } from '@/lib/constants/formations';
-import { getForeignQuotaRules, MIN_SQUAD_SIZE } from '@/lib/engine/managementEngine';
+import {
+  estimateMatchAttendance,
+  getForeignQuotaRules,
+  MIN_SQUAD_SIZE,
+  type TicketCompetitionType,
+} from '@/lib/engine/managementEngine';
 import {
   applySubstitution,
   applyTacticChange,
@@ -48,21 +54,41 @@ export function MatchdayView() {
     currency,
     currentMatchday,
     userClubId,
+    leagues,
     clubs,
     players,
     fixtures,
     cupMatches,
     afcTournaments,
+    friendlyMatches,
+    ticketPrices,
+    seasonHistory,
     advanceMatchday,
     completeUserAfcMatch,
     completeUserCupMatch,
+    completeFriendlyMatch,
     setActiveTab,
   } = useGameStore();
   const t = getT(language);
 
-  // Unified active match resolver: Priority 1 = AFC (Tue), Priority 2 = Domestic Cup (Wed), Priority 3 = League (Sat)
+  // Unified active match resolver:
+  // Priority 0 = Pre-Season Friendly (MD 1), Priority 1 = AFC, Priority 2 = Domestic Cup, Priority 3 = League
   const activeMatch = useMemo(() => {
     if (!userClubId) return null;
+    if (currentMatchday === 1) {
+      const fm = friendlyMatches.find((m) => !m.played);
+      if (fm) {
+        return {
+          kind: 'FRIENDLY' as const,
+          id: fm.id,
+          homeClubId: fm.homeClubId,
+          awayClubId: fm.awayClubId,
+          stageLabel: `Uji Coba • ${fm.roundName}`,
+          neutralVenue: false,
+          allowPenalties: false,
+        };
+      }
+    }
     for (const tourn of afcTournaments) {
       const am = tourn.matches.find(
         (m) =>
@@ -124,7 +150,7 @@ export function MatchdayView() {
       };
     }
     return null;
-  }, [afcTournaments, cupMatches, fixtures, currentMatchday, userClubId]);
+  }, [friendlyMatches, afcTournaments, cupMatches, fixtures, currentMatchday, userClubId]);
 
   const homeClub = clubs.find((c) => c.id === activeMatch?.homeClubId);
   const awayClub = clubs.find((c) => c.id === activeMatch?.awayClubId);
@@ -163,7 +189,7 @@ export function MatchdayView() {
     const initial = createLiveMatch(homeClub, awayClub, homeSquad, awaySquad, {
       neutralVenue: isNeutral,
       allowPenalties: isPlayoff,
-      unlimitedForeign: activeMatch.kind === 'AFC',
+      unlimitedForeign: activeMatch.kind === 'AFC' || activeMatch.kind === 'FRIENDLY',
     });
 
     // Dynamically adapt the AI opponent's formation & mentality to the matchup!
@@ -273,7 +299,9 @@ export function MatchdayView() {
     if (!activeMatch || !matchState || !matchState.finished || saving) return;
     setSaving(true);
     const summary = extractMatchSummary(matchState);
-    if (activeMatch.kind === 'AFC') {
+    if (activeMatch.kind === 'FRIENDLY') {
+      await completeFriendlyMatch(activeMatch.id, summary);
+    } else if (activeMatch.kind === 'AFC') {
       await completeUserAfcMatch(activeMatch.tournamentId, activeMatch.id, summary);
     } else if (activeMatch.kind === 'CUP') {
       await completeUserCupMatch(activeMatch.id, summary);
@@ -288,6 +316,36 @@ export function MatchdayView() {
     () => players.filter((p) => p.clubId === userClubId).length,
     [players, userClubId]
   );
+
+  // Home team attendance calculation (must stay before early returns per Rules of Hooks)
+  const homeAttendance = useMemo(() => {
+    if (!homeClub || !activeMatch) return null;
+    const compType: TicketCompetitionType =
+      activeMatch.kind === 'AFC'
+        ? 'INTERNATIONAL'
+        : activeMatch.kind === 'CUP'
+        ? 'CUP'
+        : activeMatch.kind === 'FRIENDLY'
+        ? 'FRIENDLY'
+        : 'LEAGUE';
+    const price =
+      homeClub.id === userClubId
+        ? compType === 'INTERNATIONAL'
+          ? ticketPrices.international
+          : compType === 'CUP'
+          ? ticketPrices.cup
+          : compType === 'FRIENDLY'
+          ? Math.max(3.0, Number((ticketPrices.league * 0.55).toFixed(2)))
+          : ticketPrices.league
+        : homeClub.leagueId.endsWith('-liga-1')
+        ? 8.0
+        : 6.0;
+    const tCount =
+      homeClub.id === userClubId
+        ? seasonHistory.reduce((s, h) => s + h.trophies.length, 0)
+        : 0;
+    return estimateMatchAttendance(homeClub, price, [], tCount, compType);
+  }, [homeClub, activeMatch, userClubId, ticketPrices, seasonHistory]);
 
   if (!activeMatch || !homeClub || !awayClub) {
     return (
@@ -363,25 +421,69 @@ export function MatchdayView() {
   const oppGoals = userSide === 'HOME' ? matchState.away.goals : matchState.home.goals;
   const userReds = userTeam.sentOff.length;
   const leagueTier = userTeam.club.leagueId.endsWith('-liga-1') ? 1 : 2;
+
   const rewardPreview = matchState.finished
-    ? computeMatchRewards(
-        userTeam.club,
-        userSide === 'HOME',
-        userGoals,
-        oppGoals,
-        userReds,
-        leagueTier
-      )
+    ? (() => {
+        const base = computeMatchRewards(
+          userTeam.club,
+          userSide === 'HOME' && !isNeutral,
+          userGoals,
+          oppGoals,
+          userReds,
+          leagueTier
+        );
+        if (activeMatch.kind === 'FRIENDLY') {
+          const tkt = userSide === 'HOME' && homeAttendance ? homeAttendance.ticketRevenueEur : 0;
+          return {
+            ...base,
+            winBonusEur: 0,
+            cleanSheetBonusEur: 0,
+            ticketIncomeEur: tkt,
+            redCardFineEur: 0,
+            netCashEur: tkt,
+          };
+        }
+        if (userSide === 'HOME' && !isNeutral && homeAttendance) {
+          const diff = homeAttendance.ticketRevenueEur - base.ticketIncomeEur;
+          return {
+            ...base,
+            ticketIncomeEur: homeAttendance.ticketRevenueEur,
+            netCashEur: base.netCashEur + diff,
+          };
+        }
+        return base;
+      })()
     : null;
 
   return (
     <div className="space-y-5">
       {/* Broadcast TV Scoreboard */}
       <section className="bg-zinc-950 text-white border border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
-        <div className="px-3.5 sm:px-4 py-2 border-b border-zinc-800 flex items-center justify-between text-[11px] font-mono text-zinc-400">
-          <span className="truncate">
-            {t.common.matchday} {currentMatchday} • {activeMatch.stageLabel}
-          </span>
+        <div className="px-3.5 sm:px-4 py-2 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-zinc-400">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            {(() => {
+              const compLogo =
+                activeMatch.kind === 'AFC'
+                  ? `/logos/competitions/${activeMatch.tournamentId.toLowerCase()}.png`
+                  : activeMatch.kind === 'LEAGUE'
+                  ? leagues.find((l) => l.id === homeClub.leagueId)?.logoUrl
+                  : undefined;
+              return compLogo ? (
+                <CompetitionLogo logoUrl={compLogo} name={activeMatch.stageLabel} size="xs" />
+              ) : null;
+            })()}
+            <span className="truncate">
+              {activeMatch.kind === 'FRIENDLY'
+                ? activeMatch.stageLabel
+                : `${t.common.matchday} ${currentMatchday} • ${activeMatch.stageLabel}`}
+            </span>
+            {homeAttendance && !isNeutral && (
+              <span className="px-2 py-0.5 bg-zinc-800 text-zinc-200 text-[10px] shrink-0">
+                Penonton: {homeAttendance.expectedFans.toLocaleString('id-ID')} /{' '}
+                {homeAttendance.capacity.toLocaleString('id-ID')} ({homeAttendance.occupancyPct}%)
+              </span>
+            )}
+          </div>
           <span className="flex items-center gap-1.5 shrink-0">
             {running && <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />}
             {matchState.finished

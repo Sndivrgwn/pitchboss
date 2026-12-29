@@ -41,7 +41,7 @@ export function ensurePlayerPotentialMetadata(player: Player): void {
 export type TrainingFocus = 'BALANCED' | 'PHYSICAL' | 'ATTACK' | 'DEFENSE' | 'TACTICS';
 export type FacilityKey = 'stadium' | 'training' | 'academy';
 export type SponsorTierId = 'SAFE' | 'BALANCED' | 'AMBITIOUS';
-export type AutoPickMode = 'OVR' | 'FRESHNESS' | 'YOUTH' | 'FORM' | 'BALANCED';
+export type AutoPickMode = 'OVR' | 'FRESHNESS' | 'YOUTH' | 'FORM' | 'BALANCED' | 'LEAST_PLAYED';
 export type SquadRole = 'KEY' | 'FIRST_TEAM' | 'ROTATION' | 'PROSPECT';
 
 export const SQUAD_ROLE_LABELS: Record<SquadRole, string> = {
@@ -135,11 +135,45 @@ export interface ScoutReport {
   scoutStars: number;
   matchday: number;
   season: string;
+  expiresAfterSeason?: string; // Valid for 2 seasons (current + next)
   estimatedPotMin: number;
   estimatedPotMax: number;
   estimatedPotMid: number;
   grade: 'S' | 'A' | 'B' | 'C' | 'D';
   summary: string;
+}
+
+export interface ScoutMissionRecord {
+  id: string;
+  type: 'PLAYER' | 'SEARCH';
+  scoutName: string;
+  scoutStars: number;
+  season: string;
+  matchday: number;
+  expiresAfterSeason: string;
+  criteriaLabel: string;
+  reports: ScoutReport[];
+}
+
+export function getSeasonStartYear(season: string): number {
+  const y = parseInt(season.split('/')[0], 10);
+  return Number.isNaN(y) ? 2025 : y;
+}
+
+export function getScoutExpirySeason(scoutedSeason: string): string {
+  const y = getSeasonStartYear(scoutedSeason);
+  // Valid for 2 seasons: scoutedSeason (year y) and next season (year y+1)
+  return `${y + 1}/${y + 2}`;
+}
+
+export function isScoutSeasonStillValid(scoutedSeason: string, currentSeason: string): boolean {
+  const diff = getSeasonStartYear(currentSeason) - getSeasonStartYear(scoutedSeason);
+  return diff < 2;
+}
+
+export function getScoutRemainingSeasons(scoutedSeason: string, currentSeason: string): number {
+  const diff = getSeasonStartYear(currentSeason) - getSeasonStartYear(scoutedSeason);
+  return Math.max(0, 2 - Math.max(0, diff));
 }
 
 export function generateAvailableScouts(): Scout[] {
@@ -259,6 +293,7 @@ export function evaluateScoutReportForPlayer(
     scoutStars: scout.stars,
     matchday,
     season,
+    expiresAfterSeason: getScoutExpirySeason(season),
     estimatedPotMin,
     estimatedPotMax,
     estimatedPotMid,
@@ -522,6 +557,44 @@ export function countForeignPlayers(
     .length;
 }
 
+export type TicketCompetitionType = 'LEAGUE' | 'CUP' | 'INTERNATIONAL' | 'FRIENDLY';
+
+export interface TicketPrices {
+  league: number;
+  cup: number;
+  international: number;
+}
+
+export function getDefaultTicketPrices(leagueId: string): TicketPrices {
+  const isTier1 = leagueId.endsWith('-liga-1');
+  return {
+    league: isTier1 ? 7.0 : 5.75,
+    cup: isTier1 ? 8.0 : 6.5,
+    international: isTier1 ? 14.0 : 10.0,
+  };
+}
+
+export function getIdealTicketPrice(
+  club: Club,
+  competition: TicketCompetitionType = 'LEAGUE'
+): number {
+  const isTier1 = club.leagueId.endsWith('-liga-1');
+  // Base league ideal price scales gently with club reputation (Liga 2 ~€5.75, Liga 1 ~€7-12, Elite Asia ~€14-20)
+  const repBoost = Math.max(0, (club.reputation - 68) * 0.28);
+  const leagueIdeal = (isTier1 ? 7.0 : 5.75) + repBoost;
+  switch (competition) {
+    case 'CUP':
+      return Number((leagueIdeal * 1.12).toFixed(2));
+    case 'INTERNATIONAL':
+      return Number((leagueIdeal * 1.8).toFixed(2));
+    case 'FRIENDLY':
+      return Number((leagueIdeal * 0.55).toFixed(2));
+    case 'LEAGUE':
+    default:
+      return Number(leagueIdeal.toFixed(2));
+  }
+}
+
 export interface AttendanceEstimate {
   expectedFans: number;
   capacity: number;
@@ -530,12 +603,14 @@ export interface AttendanceEstimate {
   formFactor: number;
   historyFactor: number;
   priceFactor: number;
+  idealPriceEur: number;
 }
 
 /**
  * Computes realistic matchday attendance & ticket revenue driven by:
  * - Stadium capacity & facility level
- * - User-configured ticket price (base EUR)
+ * - Competition type (League / Domestic Cup / International AFC / Friendly)
+ * - Non-linear price elasticity (overpricing collapses attendance -> realistic sweet spot!)
  * - Recent 5-match form (W/D/L)
  * - Club reputation & trophy history
  */
@@ -543,11 +618,15 @@ export function estimateMatchAttendance(
   club: Club,
   ticketPriceEur: number,
   recentForm: ('W' | 'D' | 'L')[],
-  trophyCount: number
+  trophyCount: number,
+  competition: TicketCompetitionType = 'LEAGUE'
 ): AttendanceEstimate {
   const capacity = club.stadiumCapacity ?? 15000;
   // Base occupancy from reputation & stadium comfort (scales cleanly across Lv 1..20)
-  const baseOcc = 0.34 + (club.reputation / 100) * 0.28 + club.facilities.stadium * 0.008;
+  let baseOcc = 0.36 + (club.reputation / 100) * 0.28 + club.facilities.stadium * 0.008;
+  if (competition === 'INTERNATIONAL') baseOcc *= 1.16;
+  else if (competition === 'CUP') baseOcc *= 1.04;
+  else if (competition === 'FRIENDLY') baseOcc *= 0.52;
 
   // Form factor (-12% to +16%)
   const formScore = recentForm.reduce((acc, r) => acc + (r === 'W' ? 1 : r === 'L' ? -1 : 0), 0);
@@ -556,15 +635,17 @@ export function estimateMatchAttendance(
   // History/Trophy factor (+3.5% per trophy won, capped at +25%)
   const historyFactor = 1 + Math.min(0.25, trophyCount * 0.035);
 
-  // Price elasticity: realistic Indonesian stadium ticket baseline (~Rp 122rb Liga 1 / ~Rp 100rb Liga 2)
-  const idealPrice = club.leagueId.endsWith('-liga-1') ? 7.0 : 5.75;
-  const priceRatio = ticketPriceEur / idealPrice;
+  // True non-linear price elasticity:
+  // - Below ideal price: attracts more fans (capped at +25%)
+  // - Above ideal price: exponential drop-off so maxing price empties the stadium and loses revenue!
+  const idealPrice = getIdealTicketPrice(club, competition);
+  const priceRatio = Math.max(0.2, ticketPriceEur / Math.max(1, idealPrice));
   const priceFactor =
     priceRatio <= 1
-      ? Math.min(1.22, 1 + (1 - priceRatio) * 0.45)
-      : Math.max(0.35, 1 - (priceRatio - 1) * 0.55);
+      ? Math.min(1.25, 1 + (1 - priceRatio) * 0.45)
+      : Math.exp(-1.55 * Math.pow(priceRatio - 1, 1.35));
 
-  const occupancy = Math.max(0.18, Math.min(0.98, baseOcc * formFactor * historyFactor * priceFactor));
+  const occupancy = Math.max(0.02, Math.min(0.99, baseOcc * formFactor * historyFactor * priceFactor));
   const expectedFans = Math.round(capacity * occupancy);
   const ticketRevenueEur = Math.round(expectedFans * ticketPriceEur);
 
@@ -576,7 +657,107 @@ export function estimateMatchAttendance(
     formFactor: Number(formFactor.toFixed(2)),
     historyFactor: Number(historyFactor.toFixed(2)),
     priceFactor: Number(priceFactor.toFixed(2)),
+    idealPriceEur: idealPrice,
   };
+}
+
+/**
+ * Dynamic Weekly Wage Budget computed from Club Cash * Allocation % (spread across 52 weeks)
+ * plus operating weekly revenue buffer so wageBudget scales smoothly with club wealth.
+ */
+export function computeDynamicWageBudget(
+  cashEur: number,
+  wageAllocationPct: number,
+  estWeeklyIncomeEur = 0
+): number {
+  const pct = Math.max(10, Math.min(80, wageAllocationPct)) / 100;
+  const fromCashWeekly = Math.max(0, cashEur) * pct / 52;
+  const fromIncomeWeekly = Math.max(0, estWeeklyIncomeEur) * pct;
+  const raw = Math.max(5_000, fromCashWeekly + fromIncomeWeekly);
+  return Math.round(raw / 500) * 500;
+}
+
+export interface AutoRenewConfig {
+  enabled: boolean;
+  contractYears: number; // 1..5
+  maxAge: number; // e.g. 33
+  minOverall: number; // e.g. 55
+  maxWageIncreasePct: number; // e.g. 30
+  skipTransferListed: boolean;
+  respectWageBudget: boolean;
+}
+
+export const DEFAULT_AUTO_RENEW_CONFIG: AutoRenewConfig = {
+  enabled: true,
+  contractYears: 3,
+  maxAge: 33,
+  minOverall: 55,
+  maxWageIncreasePct: 30,
+  skipTransferListed: true,
+  respectWageBudget: true,
+};
+
+export interface FriendlyMatch {
+  id: string;
+  matchIndex: number; // 1, 2, 3
+  roundName: string;
+  homeClubId: string;
+  awayClubId: string;
+  played: boolean;
+  homeGoals?: number;
+  awayGoals?: number;
+  attendance?: number;
+  ticketIncomeEur?: number;
+}
+
+export function generatePreSeasonFriendlies(
+  userClub: Club,
+  allClubs: Club[],
+  season: string
+): FriendlyMatch[] {
+  const userCountry = getCountryByLeagueId(userClub.leagueId).code;
+  const others = allClubs.filter((c) => c.id !== userClub.id);
+
+  // Pick 1 local club & 2 overseas AFC clubs with comparable reputation
+  const localPool = others
+    .filter((c) => getCountryByLeagueId(c.leagueId).code === userCountry)
+    .sort((a, b) => Math.abs(a.reputation - userClub.reputation) - Math.abs(b.reputation - userClub.reputation))
+    .slice(0, 12)
+    .sort(() => Math.random() - 0.5);
+
+  const abroadPool = others
+    .filter((c) => getCountryByLeagueId(c.leagueId).code !== userCountry)
+    .sort((a, b) => Math.abs(a.reputation - userClub.reputation) - Math.abs(b.reputation - userClub.reputation))
+    .slice(0, 24)
+    .sort(() => Math.random() - 0.5);
+
+  const opponents: Club[] = [];
+  if (localPool[0]) opponents.push(localPool[0]);
+  if (abroadPool[0]) opponents.push(abroadPool[0]);
+  if (abroadPool[1]) opponents.push(abroadPool[1]);
+  while (opponents.length < 3 && others.length > opponents.length) {
+    const pick = others[Math.floor(Math.random() * others.length)];
+    if (!opponents.some((o) => o.id === pick.id)) opponents.push(pick);
+  }
+
+  return opponents.slice(0, 3).map((opp, idx) => {
+    const isHome = idx !== 1; // Match 1 Home, Match 2 Away, Match 3 Home
+    return {
+      id: `friendly-${season.replace('/', '-')}-${idx + 1}`,
+      matchIndex: idx + 1,
+      roundName: `Pra-Musim #${idx + 1}`,
+      homeClubId: isHome ? userClub.id : opp.id,
+      awayClubId: isHome ? opp.id : userClub.id,
+      played: false,
+    };
+  });
+}
+
+export interface ClubSeasonSpend {
+  transferSpentEur: number;
+  transferReceivedEur: number;
+  facilitySpentEur: number;
+  wageSpentEur: number;
 }
 
 export interface SponsorPackage {
@@ -621,7 +802,134 @@ export function getSponsorPackages(club: Club, trophyCount: number): SponsorPack
   ];
 }
 
-export type SponsorSlotType = 'MAIN_JERSEY' | 'APPAREL' | 'OFFICIAL_PARTNER';
+export type SponsorCategory = 'JERSEY' | 'COMMERCIAL' | 'MEDIA';
+
+export type SponsorSlotType =
+  | 'MAIN_JERSEY'
+  | 'APPAREL'
+  | 'SLEEVE'
+  | 'BACK_SHORTS'
+  | 'TRAINING_KIT'
+  | 'STADIUM_NAMING'
+  | 'OFFICIAL_PARTNER'
+  | 'REGIONAL_ASIA'
+  | 'REGIONAL_GLOBAL'
+  | 'MEDIA_BACKDROP'
+  | 'DIGITAL_CONTENT'
+  | 'OFFICIAL_SUPPLIER';
+
+export interface SponsorSlotMeta {
+  slot: SponsorSlotType;
+  category: SponsorCategory;
+  label: string;
+  shortDesc: string;
+  weight: number;
+  brands: [string, string, string];
+}
+
+export const SPONSOR_SLOTS_META: SponsorSlotMeta[] = [
+  // 1. Jersey & Kit (5 slots)
+  {
+    slot: 'MAIN_JERSEY',
+    category: 'JERSEY',
+    label: 'Sponsor Utama Dada',
+    shortDesc: 'Slot utama di bagian depan jersey pertandingan',
+    weight: 1.0,
+    brands: ['Bank Nusantara', 'Garuda Telecom', 'IndoEnergy Corp'],
+  },
+  {
+    slot: 'APPAREL',
+    category: 'JERSEY',
+    label: 'Apparel & Kit Supplier',
+    shortDesc: 'Pemasok resmi jersey tanding & perlengkapan tim',
+    weight: 0.65,
+    brands: ['Mills Sport', 'Specs Pro', 'Apex Athletics'],
+  },
+  {
+    slot: 'SLEEVE',
+    category: 'JERSEY',
+    label: 'Sponsor Lengan (Sleeve)',
+    shortDesc: 'Logo eksklusif di lengan kiri jersey pertandingan',
+    weight: 0.42,
+    brands: ['NusaPay Digital', 'AeroAsia Express', 'Kopi Prima'],
+  },
+  {
+    slot: 'BACK_SHORTS',
+    category: 'JERSEY',
+    label: 'Punggung & Celana',
+    shortDesc: 'Penempatan logo di punggung bawah & celana tanding',
+    weight: 0.35,
+    brands: ['OtoFast Motor', 'Semen Sakti', 'Bintang Logistik'],
+  },
+  {
+    slot: 'TRAINING_KIT',
+    category: 'JERSEY',
+    label: 'Jersey Latihan (Training Kit)',
+    shortDesc: 'Sponsor khusus jersey latihan & jaket pemanasan',
+    weight: 0.38,
+    brands: ['VitaBoost Sport', 'FitCore Gym', 'HydraMax'],
+  },
+  // 2. Komersial & Stadion (4 slots)
+  {
+    slot: 'STADIUM_NAMING',
+    category: 'COMMERCIAL',
+    label: 'Hak Penamaan Stadion',
+    shortDesc: 'Naming rights stadion kandang & branding arena',
+    weight: 0.72,
+    brands: ['Mandala Arena Group', 'Pacific Capital', 'Horizon Airways'],
+  },
+  {
+    slot: 'OFFICIAL_PARTNER',
+    category: 'COMMERCIAL',
+    label: 'Mitra Resmi (Maskapai/Bank)',
+    shortDesc: 'Kemitraan komersial Tier 2 & papan LED stadion',
+    weight: 0.48,
+    brands: ['SkyLink Airlines', 'MegaBank Asia', 'Astra Drive'],
+  },
+  {
+    slot: 'REGIONAL_ASIA',
+    category: 'COMMERCIAL',
+    label: 'Mitra Regional Asia',
+    shortDesc: 'Hak pemasaran eksklusif klub di kawasan Asia',
+    weight: 0.44,
+    brands: ['Sakura Tech', 'Dragon Telecom', 'ASEAN Pay'],
+  },
+  {
+    slot: 'REGIONAL_GLOBAL',
+    category: 'COMMERCIAL',
+    label: 'Mitra Regional Global',
+    shortDesc: 'Kemitraan pemasaran internasional lintas benua',
+    weight: 0.56,
+    brands: ['GlobalFin Corp', 'Veloce Watch', 'EuroCloud Systems'],
+  },
+  // 3. Media, Digital & Supplier (3 slots)
+  {
+    slot: 'MEDIA_BACKDROP',
+    category: 'MEDIA',
+    label: 'Backdrop & Konferensi Pers',
+    shortDesc: 'Logo papan wawancara, mixed zone & siaran TV',
+    weight: 0.28,
+    brands: ['Cahaya Media', 'MetroStream', 'Vision Broadcast'],
+  },
+  {
+    slot: 'DIGITAL_CONTENT',
+    category: 'MEDIA',
+    label: 'Sponsor Konten Digital & YouTube',
+    shortDesc: 'Title sponsor Highlights, Starting XI & aplikasi klub',
+    weight: 0.30,
+    brands: ['HyperNet 5G', 'PlayZone Gaming', 'StreamID'],
+  },
+  {
+    slot: 'OFFICIAL_SUPPLIER',
+    category: 'MEDIA',
+    label: 'Official Supplier',
+    shortDesc: 'Pemasok resmi air mineral, nutrisi, medis & bus tim',
+    weight: 0.24,
+    brands: ['Aqua Vitalis', 'NutriPro Lab', 'Royal Tailor'],
+  },
+];
+
+export const ALL_SPONSOR_SLOTS: SponsorSlotType[] = SPONSOR_SLOTS_META.map((m) => m.slot);
 export type SponsorTargetType =
   | 'AVOID_RELEGATION'
   | 'TOP_12'
@@ -695,6 +1003,7 @@ export interface LeagueChampionRecord {
 export interface PlayerClubHistoryEntry {
   season: string;
   clubName: string;
+  overall?: number;
   appearances: number;
   goals: number;
   assists: number;
@@ -704,14 +1013,7 @@ export interface PlayerClubHistoryEntry {
 }
 
 export function getSponsorSlotLabel(slot: SponsorSlotType): string {
-  switch (slot) {
-    case 'MAIN_JERSEY':
-      return 'Sponsor Utama Jersey';
-    case 'APPAREL':
-      return 'Sponsor Apparel & Kit';
-    case 'OFFICIAL_PARTNER':
-      return 'Mitra Resmi Klub';
-  }
+  return SPONSOR_SLOTS_META.find((m) => m.slot === slot)?.label ?? slot;
 }
 
 export function generateSponsorOffersForSlot(
@@ -724,20 +1026,15 @@ export function generateSponsorOffersForSlot(
 ): SponsorContract[] {
   const isL1 = club.leagueId.endsWith('-liga-1');
   // Progressive economy: +6% commercial growth per season + Club Power Ranking tier multiplier + trophy cabinet
-  const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.06);
+  const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
   const repScale =
-    (0.75 + (club.reputation / 100) * 0.45 + Math.min(0.35, trophyCount * 0.05)) *
+    (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.4, trophyCount * 0.05)) *
     clubRankMultiplier *
     progScale;
-  const slotWeight = slot === 'MAIN_JERSEY' ? 1.0 : slot === 'APPAREL' ? 0.6 : 0.4;
-  const baseWeekly = (isL1 ? 26_000 : 12_000) * repScale * slotWeight;
-
-  const brands: Record<SponsorSlotType, [string, string, string]> = {
-    MAIN_JERSEY: ['Bank Nusantara', 'Garuda Telecom', 'IndoEnergy Corp'],
-    APPAREL: ['Mills Sport', 'Specs Indonesia', 'Erspo Pro'],
-    OFFICIAL_PARTNER: ['Kopi Kapal Prima', 'Aqua Vitalis', 'OtoFast Indonesia'],
-  };
-  const [b1, b2, b3] = brands[slot];
+  const meta = SPONSOR_SLOTS_META.find((m) => m.slot === slot) ?? SPONSOR_SLOTS_META[0];
+  const slotWeight = meta.weight;
+  const baseWeekly = (isL1 ? 24_000 : 11_000) * repScale * slotWeight;
+  const [b1, b2, b3] = meta.brands;
 
   // Realistic targets tailored to club stature & league tier!
   type TargetSpec = { type: SponsorTargetType; label: string };
@@ -1006,32 +1303,55 @@ export function generateManagerJobOffers(
   clubs: Club[],
   leagues: { id: string; name: string }[],
   currentClubId: string,
-  managerRep: number
+  managerRep: number,
+  currentLeagueId?: string
 ): JobOffer[] {
   const leagueNameMap = new Map(leagues.map((l) => [l.id, l.name]));
-  const candidates = clubs
-    .filter(
-      (c) =>
-        c.id !== currentClubId &&
-        c.reputation <= managerRep + 12 &&
-        c.reputation >= Math.max(55, managerRep - 12)
-    )
-    .sort(() => Math.random() - 0.5)
-    .slice(0, 3);
+  const currentCountry = currentLeagueId ? getCountryByLeagueId(currentLeagueId).code : '';
 
-  return candidates.map((c) => ({
-    id: `job-${c.id}-${Date.now()}`,
-    clubId: c.id,
-    clubName: c.name,
-    leagueId: c.leagueId,
-    leagueName: leagueNameMap.get(c.leagueId) ?? 'Liga Indonesia',
-    budgetEur: c.budget,
-    reputation: c.reputation,
-    reason:
-      c.leagueId === 'idn-liga-1'
+  const eligible = clubs.filter(
+    (c) =>
+      c.id !== currentClubId &&
+      c.reputation <= managerRep + 15 &&
+      c.reputation >= Math.max(52, managerRep - 14)
+  );
+
+  // Mix of domestic & overseas AFC clubs so managers can receive international offers across Asia!
+  const domestic = eligible
+    .filter((c) => getCountryByLeagueId(c.leagueId).code === currentCountry)
+    .sort(() => Math.random() - 0.5);
+  const abroad = eligible
+    .filter((c) => getCountryByLeagueId(c.leagueId).code !== currentCountry)
+    .sort(() => Math.random() - 0.5);
+
+  const picked: Club[] = [];
+  if (domestic[0]) picked.push(domestic[0]);
+  if (abroad[0]) picked.push(abroad[0]);
+  if (abroad[1]) picked.push(abroad[1]);
+  if (domestic[1] && picked.length < 4) picked.push(domestic[1]);
+  for (const c of [...abroad, ...domestic]) {
+    if (picked.length >= 4) break;
+    if (!picked.some((p) => p.id === c.id)) picked.push(c);
+  }
+
+  return picked.map((c) => {
+    const isAbroad = currentCountry && getCountryByLeagueId(c.leagueId).code !== currentCountry;
+    const isTier1 = c.leagueId.endsWith('-liga-1');
+    return {
+      id: `job-${c.id}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      clubId: c.id,
+      clubName: c.name,
+      leagueId: c.leagueId,
+      leagueName: leagueNameMap.get(c.leagueId) ?? 'Liga AFC',
+      budgetEur: c.budget,
+      reputation: c.reputation,
+      reason: isAbroad
+        ? `Klub luar negeri (${leagueNameMap.get(c.leagueId) ?? 'AFC'}) tertarik dengan reputasi internasional Anda dan siap merekrut segera.`
+        : isTier1
         ? 'Manajemen terkesan dengan reputasi Anda dan menawarkan kursi pelatih di kasta tertinggi.'
-        : 'Klub mencari manajer ambisius untuk membawa mereka promosi ke Super League.',
-  }));
+        : 'Klub mencari manajer ambisius untuk membawa mereka promosi ke kasta utama.',
+    };
+  });
 }
 
 export interface TransferNewsItem {
@@ -2279,10 +2599,29 @@ export function runAIClubManagement(
   season: string,
   matchday: number,
   recentlySignedPlayers?: Record<string, { season: string; matchday: number }>,
-  activeLeagueIds?: Set<string>
+  activeLeagueIds?: Set<string>,
+  clubSpendBySeason?: Record<string, Record<string, ClubSeasonSpend>>
 ): TransferNewsItem[] {
   const news: TransferNewsItem[] = [];
   const windowOpen = isTransferWindowOpen(matchday);
+
+  const recordSpend = (
+    clubId: string,
+    field: keyof ClubSeasonSpend,
+    amountEur: number
+  ) => {
+    if (!clubSpendBySeason || amountEur <= 0) return;
+    if (!clubSpendBySeason[clubId]) clubSpendBySeason[clubId] = {};
+    if (!clubSpendBySeason[clubId][season]) {
+      clubSpendBySeason[clubId][season] = {
+        transferSpentEur: 0,
+        transferReceivedEur: 0,
+        facilitySpentEur: 0,
+        wageSpentEur: 0,
+      };
+    }
+    clubSpendBySeason[clubId][season][field] += amountEur;
+  };
 
   const playersByClub = new Map<string, Player[]>();
   const freeAgents: Player[] = [];
@@ -2338,13 +2677,20 @@ export function runAIClubManagement(
 
   let clubToClubTransfersCount = 0;
   let freeAgentSigningsCount = 0;
-  const MAX_CLUB_TO_CLUB_PER_MD = 6;
-  const MAX_FA_SIGNINGS_PER_MD = 5;
+  const MAX_CLUB_TO_CLUB_PER_MD = 48;
+  const MAX_FA_SIGNINGS_PER_MD = 28;
 
   for (const club of shuffledClubs) {
     if (club.id === userClubId) continue;
     const squad = playersByClub.get(club.id) ?? [];
     if (!playersByClub.has(club.id)) playersByClub.set(club.id, squad);
+
+    // Dynamically align AI club's wageBudget with its current cash & squad baseline
+    // so clubs that receive large cash injections can immediately afford top upgrades!
+    const currentWages = squad.reduce((s, p) => s + p.wage, 0);
+    const dynamicWageCap = computeDynamicWageBudget(club.budget, 42, Math.max(12_000, currentWages * 0.85));
+    club.wageBudget = Math.max(Math.round((currentWages * 1.15) / 500) * 500, dynamicWageCap);
+    recordSpend(club.id, 'wageSpentEur', currentWages);
 
     // 0) Enforce MIN_SQUAD_SIZE (23) for AI clubs as well!
     while (squad.length < MIN_SQUAD_SIZE) {
@@ -2387,6 +2733,7 @@ export function runAIClubManagement(
       if (candidate) {
         const fee = Math.round((candidate.marketValue * 0.85) / 5000) * 5000;
         club.budget += fee;
+        recordSpend(club.id, 'transferReceivedEur', fee);
         removeFromClubSquad(club.id, candidate.id);
         candidate.clubId = null;
         candidate.contractYears = 0;
@@ -2406,8 +2753,24 @@ export function runAIClubManagement(
       }
     }
 
-    // 2) Smart reinvestment during Transfer Window when AI club has healthy budget (from AFC prizes, merit, sales)
-    if (windowOpen && club.budget > 350_000 && squad.length < 28 && Math.random() < 0.16) {
+    // 2) Active Transfer Window Management:
+    // Every club actively reinforces its squad AND works to fill its league's foreign player quota!
+    const isRichClub = club.budget >= 2_500_000;
+    const isUltraRich = club.budget >= 8_000_000;
+    const foreignLimit = getForeignPlayerLimit(club.leagueId);
+    const currentForeignCount = squad.filter((p) =>
+      isForeignPlayer(p.nationality, club.leagueId)
+    ).length;
+    const needsForeign = currentForeignCount < foreignLimit;
+    const activityChance = isUltraRich
+      ? 0.95
+      : isRichClub
+      ? 0.8
+      : needsForeign
+      ? 0.72
+      : 0.48;
+
+    if (windowOpen && club.budget > 120_000 && Math.random() < activityChance) {
       const avgTop11 =
         squad.length > 0
           ? [...squad]
@@ -2416,13 +2779,25 @@ export function runAIClubManagement(
               .reduce((s, p) => s + p.overall, 0) / Math.min(11, squad.length)
           : 60;
 
-      // 2a) High-budget AI clubs actively buy upgrades from other AI clubs to stay competitive!
+      // Prefer a foreign signing when the club still has open foreign quota slots!
+      const seekForeignNow = needsForeign && Math.random() < 0.72;
+
+      // 2a) Active Club-to-Club Transfers (for ALL tiers with >= €120K budget, not just rich clubs!)
       if (
         clubToClubTransfersCount < MAX_CLUB_TO_CLUB_PER_MD &&
-        club.budget > 900_000 &&
-        Math.random() < 0.5
+        club.budget > 120_000 &&
+        Math.random() < (isRichClub ? 0.85 : 0.68)
       ) {
         const buyerCountry = getCountryByLeagueId(club.leagueId).code;
+        const maxRepReach = isUltraRich
+          ? club.reputation + 22
+          : isRichClub
+          ? club.reputation + 15
+          : club.reputation + 10;
+        const maxBudgetShare = isUltraRich ? 0.55 : isRichClub ? 0.48 : 0.42;
+        const maxWageShare = isUltraRich ? 0.25 : isRichClub ? 0.18 : 0.15;
+        const minTargetOvr = Math.max(54, Math.round(avgTop11) - (seekForeignNow ? 1 : 0));
+
         const candidates: Player[] = [];
         for (const p of players) {
           if (
@@ -2434,34 +2809,61 @@ export function runAIClubManagement(
           ) {
             continue;
           }
+          const playerIsForeign = isForeignPlayer(p.nationality, club.leagueId);
+          // Respect league foreign quota cap; prioritize foreign players when actively filling quota
+          if (playerIsForeign && !needsForeign) continue;
+          if (seekForeignNow && !playerIsForeign) continue;
+
           if (
-            p.overall < Math.round(avgTop11) + 1 ||
-            p.overall > club.reputation + 10 ||
-            p.marketValue > club.budget * 0.45 ||
-            p.wage > club.wageBudget * 0.14
+            p.overall < minTargetOvr ||
+            p.overall > maxRepReach ||
+            p.marketValue > club.budget * maxBudgetShare ||
+            p.wage > club.wageBudget * maxWageShare
           ) {
             continue;
           }
           const sellerClub = clubById.get(p.clubId);
           const sellerSquad = playersByClub.get(p.clubId);
           if (!sellerClub || !sellerSquad || sellerSquad.length <= MIN_SQUAD_SIZE) continue;
-          // Prefer domestic / same-country targets (85% domestic, 15% cross-league)
+
+          // Cross-league scouting: high probability when hunting foreign quota players or rich clubs
           const sellerCountry = getCountryByLeagueId(sellerClub.leagueId).code;
-          if (sellerCountry !== buyerCountry && Math.random() > 0.15) continue;
+          const crossLeagueChance = seekForeignNow
+            ? 0.9
+            : isUltraRich
+            ? 0.7
+            : isRichClub
+            ? 0.45
+            : 0.25;
+          if (sellerCountry !== buyerCountry && Math.random() > crossLeagueChance) continue;
           candidates.push(p);
         }
 
         if (candidates.length > 0) {
-          // Pick randomly among up to 8 good candidates instead of always picking index 0!
+          // If squad is already full (>= 28), release weakest non-GK surplus player to make room for upgrade!
+          if (squad.length >= 28) {
+            const weakest = [...squad]
+              .filter((p) => p.position !== 'GK' && !isOnCooldown(p.id))
+              .sort((a, b) => a.overall - b.overall)[0];
+            if (weakest) {
+              removeFromClubSquad(club.id, weakest.id);
+              weakest.clubId = null;
+              weakest.contractYears = 0;
+              freeAgents.push(weakest);
+            }
+          }
+
           candidates.sort((a, b) => b.overall - a.overall);
-          const pool = candidates.slice(0, Math.min(8, candidates.length));
+          const pool = candidates.slice(0, Math.min(10, candidates.length));
           const target = pool[Math.floor(Math.random() * pool.length)];
           const sellerClubId = target.clubId;
           const sellerClub = sellerClubId ? clubById.get(sellerClubId) : undefined;
-          if (sellerClub && sellerClubId) {
+          if (sellerClub && sellerClubId && squad.length < 30) {
             const fee = Math.round((target.marketValue * 1.05) / 5_000) * 5_000;
             club.budget -= fee;
             sellerClub.budget += fee;
+            recordSpend(club.id, 'transferSpentEur', fee);
+            recordSpend(sellerClubId, 'transferReceivedEur', fee);
             removeFromClubSquad(sellerClubId, target.id);
             target.clubId = club.id;
             target.contractYears = 3;
@@ -2482,28 +2884,32 @@ export function runAIClubManagement(
             });
           }
         }
-      } else if (freeAgentSigningsCount < MAX_FA_SIGNINGS_PER_MD) {
-        // 2b) Sign a quality Free Agent matching club tier
+      } else if (freeAgentSigningsCount < MAX_FA_SIGNINGS_PER_MD && squad.length < 28) {
+        // 2b) Sign a quality Free Agent matching club tier & foreign quota
         const affordableFAs = freeAgents
-          .filter(
-            (fa) =>
-              fa.clubId === null &&
-              !isOnCooldown(fa.id) &&
-              fa.wage <= club.wageBudget * 0.1 &&
-              fa.overall >= Math.max(57, Math.round(avgTop11) - 1) &&
-              fa.overall <= club.reputation + 12
-          )
+          .filter((fa) => {
+            if (fa.clubId !== null || isOnCooldown(fa.id)) return false;
+            const faIsForeign = isForeignPlayer(fa.nationality, club.leagueId);
+            if (faIsForeign && !needsForeign) return false;
+            if (seekForeignNow && !faIsForeign) return false;
+            return (
+              fa.wage <= club.wageBudget * 0.15 &&
+              fa.overall >= Math.max(55, Math.round(avgTop11) - 2) &&
+              fa.overall <= club.reputation + (isRichClub ? 16 : 12)
+            );
+          })
           .sort((a, b) => b.overall - a.overall);
 
         if (affordableFAs.length > 0) {
-          const topPool = affordableFAs.slice(0, Math.min(5, affordableFAs.length));
+          const topPool = affordableFAs.slice(0, Math.min(6, affordableFAs.length));
           const affordableFA = topPool[Math.floor(Math.random() * topPool.length)];
           const signFee = getFreeAgentSigningBonusEur(affordableFA);
-          if (club.budget > signFee * 1.5) {
+          if (club.budget > signFee * 1.4) {
             removeFromFreeAgents(affordableFA.id);
             affordableFA.clubId = club.id;
             affordableFA.contractYears = 2;
             club.budget -= signFee;
+            recordSpend(club.id, 'transferSpentEur', signFee);
             squad.push(affordableFA);
             playersByClub.set(club.id, squad);
             markMoved(affordableFA.id);
@@ -2525,12 +2931,13 @@ export function runAIClubManagement(
     }
 
     // 3) Smart Facility Reinvestment (up to Lv 20!) when AI club has comfortable surplus from AFC/league prizes
-    if (matchday % 5 === 0 && club.budget > 850_000 && Math.random() < 0.35) {
+    if ((matchday % 5 === 0 || isUltraRich) && club.budget > 850_000 && Math.random() < (isUltraRich ? 0.6 : 0.35)) {
       const keys: FacilityKey[] = ['training', 'stadium', 'academy'];
       for (const fk of keys) {
         const cost = getFacilityUpgradeCost(fk, club.facilities[fk]);
         if (cost && club.budget - cost > 400_000) {
           club.budget -= cost;
+          recordSpend(club.id, 'facilitySpentEur', cost);
           if (fk === 'stadium') {
             club.stadiumCapacity = computeNextStadiumCapacity(
               club.stadiumCapacity ?? 15000,

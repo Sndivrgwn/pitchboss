@@ -126,6 +126,7 @@ export interface MatchSimulationOptions {
 export interface PlayerMatchDelta {
   playerId: string;
   played: boolean;
+  started?: boolean;
   staminaAfter: number;
   goals: number;
   assists: number;
@@ -824,7 +825,11 @@ export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
 
   const collectTeam = (team: LiveTeamState, side: MatchSide, scored: number, conceded: number) => {
     const activeSet = new Set(Object.values(team.lineup));
+    const subbedInIds = new Set<string>();
     for (const ev of state.events) {
+      if (ev.team === side && ev.type === 'SUBSTITUTION' && ev.playerId) {
+        subbedInIds.add(ev.playerId);
+      }
       if (ev.team === side && ev.subOutPlayerId) activeSet.add(ev.subOutPlayerId);
       if (ev.team === side && ev.playerId) activeSet.add(ev.playerId);
     }
@@ -841,30 +846,22 @@ export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
       const reds = team.sentOff.includes(pid) ? 1 : 0;
       const injured = team.injured.includes(pid) ? 1 + (Math.abs(state._rngState) % 4) : 0;
 
-      // Higher OVR gives higher probability/mean, while matchday variance lets lower-OVR players shine on great days
-      const classEdge = Math.max(-0.35, Math.min(0.95, (p.overall - matchAvgOvr) * 0.045));
-      const eliteFloorBonus =
-        p.overall >= 90
-          ? 0.45
-          : p.overall >= 85
-          ? 0.3
-          : p.overall >= 80
-          ? 0.18
-          : p.overall >= 75
-          ? 0.08
-          : 0;
+      // Smooth OVR quality scaling + relative match dominance so 85+ OVR stars consistently average 7.3-8.2+
+      // even when facing other top clubs, while matchday variance still lets lower-OVR players shine on great days
+      const ovrQualityBonus = Math.max(-0.2, Math.min(1.25, (p.overall - 67) * 0.045));
+      const classEdge = Math.max(-0.3, Math.min(0.65, (p.overall - matchAvgOvr) * 0.035));
       const formEdge = ((p.form - 70) / 30) * 0.22;
       const matchDayRoll = playerMatchVariance(state._rngState, pid);
-      const resultBonus = teamWon ? 0.32 : teamLost ? -0.25 : 0.06;
+      const resultBonus = teamWon ? 0.34 : teamLost ? -0.22 : 0.08;
       const possBonus =
         poss >= 56 && (POSITION_ZONE[p.position] === 'MID' || POSITION_ZONE[p.position] === 'ATK')
-          ? 0.15
+          ? 0.16
           : 0;
 
       let rating =
         6.35 +
+        ovrQualityBonus +
         classEdge +
-        eliteFloorBonus +
         formEdge +
         matchDayRoll +
         resultBonus +
@@ -884,6 +881,7 @@ export function extractMatchSummary(state: LiveMatchState): MatchResultSummary {
       playerDeltas[pid] = {
         playerId: pid,
         played: true,
+        started: !subbedInIds.has(pid),
         staminaAfter: Math.round(team.liveStamina[pid] ?? p.stamina),
         goals,
         assists,
@@ -1039,23 +1037,14 @@ export function getLivePlayerRatings(state: LiveMatchState, side: MatchSide): Li
 
     let rating = 6.0;
     if (state.minute > 0) {
-      const classEdge = Math.max(-0.35, Math.min(0.95, (p.overall - matchAvgOvr) * 0.045));
-      const eliteFloorBonus =
-        p.overall >= 90
-          ? 0.45
-          : p.overall >= 85
-          ? 0.3
-          : p.overall >= 80
-          ? 0.18
-          : p.overall >= 75
-          ? 0.08
-          : 0;
+      const ovrQualityBonus = Math.max(-0.2, Math.min(1.25, (p.overall - 67) * 0.045));
+      const classEdge = Math.max(-0.3, Math.min(0.65, (p.overall - matchAvgOvr) * 0.035));
       const formEdge = ((p.form - 70) / 30) * 0.22;
       const matchDayRoll = playerMatchVariance(state._rngState, pid);
 
       rating =
         6.0 +
-        (0.35 + classEdge + eliteFloorBonus + formEdge + matchDayRoll) * progress +
+        (0.35 + ovrQualityBonus + classEdge + formEdge + matchDayRoll) * progress +
         goals * 1.05 +
         assists * 0.65 -
         yellows * 0.28 -

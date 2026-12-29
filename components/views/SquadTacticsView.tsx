@@ -48,6 +48,7 @@ type SortKey =
   | 'overall'
   | 'adaptability'
   | 'stamina'
+  | 'appearances'
   | 'marketValue'
   | 'contractYears'
   | 'wage'
@@ -72,6 +73,7 @@ const AUTO_PICK_OPTIONS: { id: AutoPickMode; label: string; short: string }[] = 
   { id: 'FRESHNESS', label: 'Kesegaran (Stamina)', short: 'Segar' },
   { id: 'YOUTH', label: 'Usia Muda (Potensi)', short: 'Muda' },
   { id: 'FORM', label: 'Performa & Rating', short: 'Form' },
+  { id: 'LEAST_PLAYED', label: 'Main Paling Sedikit', short: 'Rotasi' },
   { id: 'BALANCED', label: 'Seimbang', short: 'Seimbang' },
 ];
 
@@ -216,6 +218,8 @@ export function SquadTacticsView() {
           return (a.adaptability - b.adaptability) * mult;
         case 'stamina':
           return (a.stamina - b.stamina) * mult;
+        case 'appearances':
+          return (a.seasonStats.appearances - b.seasonStats.appearances) * mult;
         case 'marketValue':
           return (a.marketValue - b.marketValue) * mult;
         case 'contractYears':
@@ -688,6 +692,47 @@ export function SquadTacticsView() {
                 {t.squad.selectedSlot}: {selectedSlotDef.position} ({selectedSlotDef.slotKey})
               </div>
             )}
+
+            {/* Mobile Sort-By Bar */}
+            <div className="md:hidden flex items-center gap-2 pt-1">
+              <div className="flex items-center gap-1.5 flex-1">
+                <span className="text-[10px] font-mono uppercase text-zinc-500 shrink-0">
+                  Urutkan:
+                </span>
+                <select
+                  value={sortKey}
+                  onChange={(e) => {
+                    const next = e.target.value as SortKey;
+                    setSortKey(next);
+                    setSortDir(next === 'name' || next === 'position' ? 'asc' : 'desc');
+                  }}
+                  aria-label="Urutkan daftar skuad"
+                  className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                >
+                  <option value="default">Default (XI → Cadangan)</option>
+                  <option value="overall">OVR</option>
+                  <option value="stamina">Stamina</option>
+                  <option value="appearances">Main (Starter/Cadangan)</option>
+                  <option value="position">Posisi</option>
+                  <option value="name">Nama</option>
+                  <option value="marketValue">Market Value</option>
+                  <option value="wage">Gaji</option>
+                  <option value="contractYears">Sisa Kontrak</option>
+                  <option value="rating">Rating Musim</option>
+                  <option value="adaptability">Adaptabilitas</option>
+                </select>
+              </div>
+              {sortKey !== 'default' && (
+                <button
+                  type="button"
+                  onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                  className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B0D10] text-xs font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <ArrowUpDown className="w-3 h-3" />
+                  {sortDir === 'desc' ? 'Tinggi ↓' : 'Rendah ↑'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Mobile Game-Style Player Cards */}
@@ -750,6 +795,13 @@ export function SquadTacticsView() {
                         <span className={p.contractYears <= 1 ? 'text-red-600 font-bold' : ''}>
                           {p.contractYears}thn
                         </span>
+                        <span
+                          title="Starter / Dari Cadangan"
+                          className="text-zinc-700 dark:text-zinc-300 font-semibold"
+                        >
+                          {p.seasonStats.starts ?? p.seasonStats.appearances}/
+                          {p.seasonStats.subAppearances ?? 0}
+                        </span>
                       </div>
                     </div>
                   </button>
@@ -805,6 +857,7 @@ export function SquadTacticsView() {
                   <th className="py-2 px-1.5 text-left hidden xl:table-cell">{t.squad.secPos}</th>
                   <SortHeader label={t.squad.ovr} k="overall" />
                   <SortHeader label={t.squad.stamina} k="stamina" />
+                  <SortHeader label="Main" k="appearances" />
                   <SortHeader label="Kontrak" k="contractYears" />
                   <SortHeader label={t.squad.value} k="marketValue" extraCls="hidden sm:table-cell" />
                   <SortHeader label="Rtg" k="rating" extraCls="hidden md:table-cell" />
@@ -881,6 +934,17 @@ export function SquadTacticsView() {
                           }
                         >
                           {Math.round(p.stamina)}%
+                        </span>
+                      </td>
+                      <td
+                        title="Starter / Dari Cadangan"
+                        className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-700 dark:text-zinc-300"
+                      >
+                        <span className="font-bold">
+                          {p.seasonStats.starts ?? p.seasonStats.appearances}
+                        </span>
+                        <span className="text-zinc-400">
+                          /{p.seasonStats.subAppearances ?? 0}
                         </span>
                       </td>
                       <td className="py-2 px-1.5 text-right font-mono tabular-nums">

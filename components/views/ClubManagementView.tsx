@@ -20,9 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { ClubAnalyticsCharts } from '@/components/ClubAnalyticsCharts';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { computeAfcCoefficientRankings } from '@/lib/competition/afcCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
+  ALL_SPONSOR_SLOTS,
   computeNextStadiumCapacity,
   estimateMatchAttendance,
   generateSponsorOffersForSlot,
@@ -33,7 +35,9 @@ import {
   getWeeklyMerchandiseIncome,
   MAX_FACILITY_LEVEL,
   MAX_STADIUM_CAPACITY,
+  SPONSOR_SLOTS_META,
   type FacilityKey,
+  type SponsorCategory,
   type SponsorContract,
   type SponsorSlotType,
   type TrainingFocus,
@@ -74,12 +78,14 @@ export function ClubManagementView() {
     currency,
     season,
     userClubId,
+    leagues,
     clubs,
     players,
     fixtures,
     trainingFocus,
     youthProspects,
-    ticketPriceEur,
+    ticketPrices,
+    wageAllocationPct,
     sponsorContracts,
     bankLoans,
     financeLedger,
@@ -94,8 +100,10 @@ export function ClubManagementView() {
     upgradeFacility,
     promoteYouthProspect,
     releaseYouthProspect,
-    setTicketPriceEur,
+    setTicketPriceForComp,
+    setWageAllocationPct,
     signSponsorContract,
+    autoFillEmptySponsors,
     takeBankLoan,
     repayLoanEarly,
   } = useGameStore();
@@ -103,6 +111,7 @@ export function ClubManagementView() {
   const [tab, setTab] = useState<'finance' | 'operations' | 'history'>('finance');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [browsingSlot, setBrowsingSlot] = useState<SponsorSlotType | null>(null);
+  const [sponsorCat, setSponsorCat] = useState<SponsorCategory>('JERSEY');
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const squad = useMemo(
@@ -138,6 +147,11 @@ export function ClubManagementView() {
     return { income, expense, net: income - expense };
   }, [financeLedger]);
 
+  const afcRankings = useMemo(
+    () => computeAfcCoefficientRankings(afcCoefficients, afcTournaments, clubs),
+    [afcCoefficients, afcTournaments, clubs]
+  );
+
   if (!userClub) return null;
 
   const weeklyWages = squad.reduce((s, p) => s + p.wage, 0);
@@ -151,10 +165,6 @@ export function ClubManagementView() {
   const clubRankMult = userClubRanking?.sponsorMultiplier ?? 1.0;
 
   const weeklySponsorTotal = activeSponsorsList.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
-  const afcRankings = useMemo(
-    () => computeAfcCoefficientRankings(afcCoefficients, afcTournaments, clubs),
-    [afcCoefficients, afcTournaments, clubs]
-  );
   const userCountry = getCountryByLeagueId(userClub.leagueId);
   const afcRow = afcRankings.find((r) => r.countryCode === userCountry.code);
   const afcRank = afcRow?.overallRank ?? 8;
@@ -167,13 +177,16 @@ export function ClubManagementView() {
   const weeklyBroadcast = getWeeklyBroadcastIncome(userClub, seasonNumber, afcRank, avgLeagueRep);
   const weeklyMerchandise = getWeeklyMerchandiseIncome(userClub, squad, trophyCount);
   const weeklyScoutWages = hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
-  const attendance = estimateMatchAttendance(userClub, ticketPriceEur, recentForm, trophyCount);
+  const attendance = estimateMatchAttendance(userClub, ticketPrices.league, recentForm, trophyCount, 'LEAGUE');
+  const cupAttendance = estimateMatchAttendance(userClub, ticketPrices.cup, recentForm, trophyCount, 'CUP');
+  const intlAttendance = estimateMatchAttendance(userClub, ticketPrices.international, recentForm, trophyCount, 'INTERNATIONAL');
   const avgWeeklyTicketEst = Math.round(attendance.ticketRevenueEur * 0.5);
   const estWeeklyIncome =
     weeklySponsorTotal + weeklyBroadcast + weeklyMerchandise + avgWeeklyTicketEst;
   const estWeeklyExpense = weeklyWages + weeklyLoanPay + weeklyFacilityUpkeep + weeklyScoutWages;
   const estWeeklyNet = estWeeklyIncome - estWeeklyExpense;
-  const SPONSOR_SLOTS: SponsorSlotType[] = ['MAIN_JERSEY', 'APPAREL', 'OFFICIAL_PARTNER'];
+  const emptySponsorCount = ALL_SPONSOR_SLOTS.filter((slot) => !sponsorContracts[slot]).length;
+  const wageUsagePct = userClub.wageBudget > 0 ? Math.round((weeklyWages / userClub.wageBudget) * 100) : 0;
 
   const flash = (msg: string) => {
     setFeedbackMsg(msg);
@@ -366,7 +379,7 @@ export function ClubManagementView() {
                   Estimasi Pemasukan / Minggu
                 </div>
                 <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
-                  <span>Sponsor Aktif ({activeSponsorsList.length}/3 slot)</span>
+                  <span>Sponsor Aktif ({activeSponsorsList.length}/{ALL_SPONSOR_SLOTS.length} slot)</span>
                   <span className="font-mono font-bold">
                     +{formatMoney(weeklySponsorTotal, currency)}
                   </span>
@@ -431,61 +444,153 @@ export function ClubManagementView() {
             </div>
           </section>
 
-          {/* Ticket Pricing & Dynamic Attendance + Bank Loans */}
+          {/* Dynamic Wage Budget Allocation from Cash % */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Alokasi Anggaran Gaji Otomatis dari Kas Klub
+                </h3>
+                <p className="text-[11px] text-zinc-500">
+                  Atur persentase kas &amp; pemasukan yang dialokasikan ke anggaran gaji mingguan (selaras dengan Auto-Renew kontrak).
+                </p>
+              </div>
+              <span className="font-mono font-black text-sm px-2.5 py-1 bg-zinc-100 dark:bg-zinc-800">
+                {wageAllocationPct}% → {formatMoney(userClub.wageBudget, currency)} / mgg
+              </span>
+            </div>
+
+            <input
+              type="range"
+              min={10}
+              max={80}
+              step={5}
+              value={wageAllocationPct}
+              onChange={(e) => setWageAllocationPct(Number(e.target.value))}
+              className="w-full accent-emerald-600"
+            />
+
+            <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+              <div className="border border-zinc-200 dark:border-zinc-800 p-2.5">
+                <div className="text-[10px] text-zinc-500 uppercase">Gaji Skuad Aktif</div>
+                <div className="font-black mt-0.5">{formatMoney(weeklyWages, currency)}/mgg</div>
+              </div>
+              <div className="border border-zinc-200 dark:border-zinc-800 p-2.5">
+                <div className="text-[10px] text-zinc-500 uppercase">Batas Anggaran Gaji</div>
+                <div className="font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                  {formatMoney(userClub.wageBudget, currency)}/mgg
+                </div>
+              </div>
+              <div className="border border-zinc-200 dark:border-zinc-800 p-2.5">
+                <div className="text-[10px] text-zinc-500 uppercase">Pemakaian Gaji</div>
+                <div
+                  className={`font-black mt-0.5 ${
+                    wageUsagePct > 100
+                      ? 'text-red-600'
+                      : wageUsagePct > 85
+                      ? 'text-amber-600'
+                      : 'text-emerald-600'
+                  }`}
+                >
+                  {wageUsagePct}% ({userClub.wageBudget - weeklyWages >= 0 ? 'Sisa ' : 'Over '}
+                  {formatMoney(Math.abs(userClub.wageBudget - weeklyWages), currency)})
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Ticket Pricing per Competition & Dynamic Attendance + Bank Loans */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Ticket Pricing */}
-            <section className="lg:col-span-6 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+            {/* Competition-Specific Ticket Pricing */}
+            <section className="lg:col-span-7 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
-                  <Ticket className="w-4 h-4 text-emerald-600" /> Harga Tiket &amp; Estimasi Penonton
+                  <Ticket className="w-4 h-4 text-emerald-600" /> Harga Tiket per Kompetisi &amp; Estimasi Penonton
                 </div>
-                <span className="font-mono font-black text-sm">
-                  {formatMoney(ticketPriceEur, currency, false)} / tiket
+                <span className="text-[10px] font-mono text-zinc-400">
+                  Kapasitas {attendance.capacity.toLocaleString('id-ID')}
                 </span>
               </div>
 
-              <input
-                type="range"
-                min={5.7}
-                max={25.0}
-                step={0.25}
-                value={Math.max(5.7, ticketPriceEur)}
-                onChange={(e) => setTicketPriceEur(Number(e.target.value))}
-                className="w-full accent-emerald-600"
-              />
+              {(
+                [
+                  {
+                    key: 'league' as const,
+                    label: 'Liga Domestik',
+                    price: ticketPrices.league,
+                    min: 3.0,
+                    max: 35.0,
+                    est: attendance,
+                  },
+                  {
+                    key: 'cup' as const,
+                    label: 'Piala Domestik',
+                    price: ticketPrices.cup,
+                    min: 3.0,
+                    max: 40.0,
+                    est: cupAttendance,
+                  },
+                  {
+                    key: 'international' as const,
+                    label: 'Kompetisi Internasional (AFC)',
+                    price: ticketPrices.international,
+                    min: 4.0,
+                    max: 60.0,
+                    est: intlAttendance,
+                  },
+                ]
+              ).map((row) => (
+                <div
+                  key={row.key}
+                  className="border border-zinc-200 dark:border-zinc-800 p-3 space-y-2"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold">{row.label}</span>
+                    <span className="font-mono font-black">
+                      {formatMoney(row.price, currency, false)}{' '}
+                      <span className="text-[10px] font-normal text-zinc-400">
+                        (Ideal ~{formatMoney(row.est.idealPriceEur, currency, false)})
+                      </span>
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={row.min}
+                    max={row.max}
+                    step={0.5}
+                    value={row.price}
+                    onChange={(e) => setTicketPriceForComp(row.key, Number(e.target.value))}
+                    className="w-full accent-emerald-600"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                    <span className="text-zinc-500">
+                      Est. Penonton:{' '}
+                      <strong
+                        className={
+                          row.est.occupancyPct < 25
+                            ? 'text-red-600'
+                            : row.est.occupancyPct >= 75
+                            ? 'text-emerald-600'
+                            : 'text-zinc-900 dark:text-zinc-100'
+                        }
+                      >
+                        {row.est.expectedFans.toLocaleString('id-ID')} ({row.est.occupancyPct}%)
+                      </strong>
+                    </span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                      +{formatMoney(row.est.ticketRevenueEur, currency)} / laga
+                    </span>
+                  </div>
+                </div>
+              ))}
 
-              <div className="grid grid-cols-3 gap-2 text-center text-xs border-y border-zinc-200 dark:border-zinc-800 py-3">
-                <div>
-                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Est. Penonton</div>
-                  <div className="font-mono font-black text-sm mt-0.5">
-                    {attendance.expectedFans.toLocaleString('id-ID')}
-                  </div>
-                  <div className="text-[10px] font-mono text-zinc-400">
-                    dari {attendance.capacity.toLocaleString('id-ID')} ({attendance.occupancyPct}%)
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Pendapatan Tiket</div>
-                  <div className="font-mono font-black text-sm text-emerald-600 dark:text-emerald-400 mt-0.5">
-                    +{formatMoney(attendance.ticketRevenueEur, currency)}
-                  </div>
-                  <div className="text-[10px] font-mono text-zinc-400">per laga kandang</div>
-                </div>
-                <div>
-                  <div className="text-[10px] font-mono text-zinc-500 uppercase">Faktor Animo</div>
-                  <div className="font-mono text-[10px] mt-1 space-y-0.5 text-zinc-500">
-                    <div>Form: x{attendance.formFactor}</div>
-                    <div>Sejarah: x{attendance.historyFactor}</div>
-                  </div>
-                </div>
-              </div>
               <p className="text-[11px] text-zinc-500">
-                Harga tiket lebih murah menarik lebih banyak suporter; performa menang dan koleksi trofi klub meningkatkan okupansi stadion.
+                Elastisitas realistis: memasang harga terlalu mahal di atas harga ideal membuat stadion sepi dan menurunkan total pendapatan tiket. Laga AFC memiliki daya tarik &amp; harga ideal lebih tinggi!
               </p>
             </section>
 
             {/* Bank Loans */}
-            <section className="lg:col-span-6 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
+            <section className="lg:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
                   <Landmark className="w-4 h-4 text-amber-500" /> Pinjaman Bank (Bunga 10%)
@@ -547,26 +652,81 @@ export function ClubManagementView() {
             </section>
           </div>
 
-          {/* Compact 3-Column Locked Sponsor Contracts Grid */}
+          {/* Tiered 12-Slot Sponsor Contracts Grid */}
           <section className="space-y-3">
-            <div>
-              <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                Kontrak Sponsor Klub (3 Slot — Terkunci Selama Durasi Kontrak)
-              </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Kontrak Sponsor Klub ({activeSponsorsList.length}/{ALL_SPONSOR_SLOTS.length} Slot Aktif • +{formatMoney(weeklySponsorTotal, currency)}/mgg)
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  Slot terbagi menjadi Jersey &amp; Kit (5), Komersial &amp; Stadion (4), serta Media &amp; Supplier (3).
+                </p>
+              </div>
+              {emptySponsorCount > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-mono uppercase text-zinc-500">
+                    Isi {emptySponsorCount} Slot Kosong:
+                  </span>
+                  {(
+                    [
+                      ['SAFE', 'Aman'],
+                      ['BALANCED', 'Seimbang'],
+                      ['AMBITIOUS', 'Ambisius'],
+                    ] as const
+                  ).map(([strat, lbl]) => (
+                    <button
+                      key={strat}
+                      onClick={() => flash(autoFillEmptySponsors(strat).message)}
+                      className="px-2.5 py-1 text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                    >
+                      Auto {lbl}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {SPONSOR_SLOTS.map((slot) => {
+            {/* Category Tabs */}
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'JERSEY' as const, label: 'Jersey & Kit (5)' },
+                  { id: 'COMMERCIAL' as const, label: 'Komersial & Stadion (4)' },
+                  { id: 'MEDIA' as const, label: 'Media & Supplier (3)' },
+                ]
+              ).map((c) => {
+                const catSlots = SPONSOR_SLOTS_META.filter((m) => m.category === c.id);
+                const filled = catSlots.filter((m) => Boolean(sponsorContracts[m.slot])).length;
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => setSponsorCat(c.id)}
+                    className={`px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+                      sponsorCat === c.id
+                        ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                        : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-700'
+                    }`}
+                  >
+                    {c.label} • {filled}/{catSlots.length}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {SPONSOR_SLOTS_META.filter((m) => m.category === sponsorCat).map((meta) => {
+                const slot = meta.slot;
                 const signed = sponsorContracts[slot];
                 return (
                   <div
                     key={slot}
                     className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-3"
                   >
-                    <div className="space-y-2.5">
+                    <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2 border-b border-zinc-100 dark:border-zinc-800 pb-2">
                         <span className="text-[11px] font-mono font-bold uppercase">
-                          {getSponsorSlotLabel(slot)}
+                          {meta.label}
                         </span>
                         {signed ? (
                           <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-zinc-950 text-white dark:bg-emerald-600 inline-flex items-center gap-1 shrink-0">
@@ -598,8 +758,8 @@ export function ClubManagementView() {
                           </div>
                         </div>
                       ) : (
-                        <p className="text-xs text-zinc-500 py-2 leading-relaxed">
-                          Slot sponsor ini belum terisi. Cari tawaran untuk mendapatkan pemasukan mingguan &amp; bonus target musim.
+                        <p className="text-xs text-zinc-500 py-1 leading-relaxed">
+                          {meta.shortDesc}
                         </p>
                       )}
                     </div>
@@ -709,6 +869,35 @@ export function ClubManagementView() {
           )}
 
           {/* Finance Ledger History */}
+          {/* Trophy Cabinet (All Competitions: League, Domestic Cup & AFC International) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Lemari Trofi Manajer (Liga, Piala Domestik &amp; Internasional)
+              </span>
+              <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                {managerProfile.trophies.length} Trofi
+              </span>
+            </div>
+            {managerProfile.trophies.length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {managerProfile.trophies.map((tr, i) => (
+                  <span
+                    key={`${tr}-${i}`}
+                    className="px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                    {tr}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-mono font-bold uppercase text-zinc-500">
@@ -858,6 +1047,35 @@ export function ClubManagementView() {
             })}
           </section>
 
+          {/* Trophy Cabinet (All Competitions: League, Domestic Cup & AFC International) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Lemari Trofi Manajer (Liga, Piala Domestik &amp; Internasional)
+              </span>
+              <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                {managerProfile.trophies.length} Trofi
+              </span>
+            </div>
+            {managerProfile.trophies.length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {managerProfile.trophies.map((tr, i) => (
+                  <span
+                    key={`${tr}-${i}`}
+                    className="px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                    {tr}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800">
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
@@ -955,6 +1173,35 @@ export function ClubManagementView() {
             </div>
           </section>
 
+          {/* Trophy Cabinet (All Competitions: League, Domestic Cup & AFC International) */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Lemari Trofi Manajer (Liga, Piala Domestik &amp; Internasional)
+              </span>
+              <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
+                {managerProfile.trophies.length} Trofi
+              </span>
+            </div>
+            {managerProfile.trophies.length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {managerProfile.trophies.map((tr, i) => (
+                  <span
+                    key={`${tr}-${i}`}
+                    className="px-2.5 py-1 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                    {tr}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
           <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
             <span className="text-xs font-mono font-bold uppercase text-zinc-500">
@@ -990,7 +1237,16 @@ export function ClubManagementView() {
                       className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
                     >
                       <td className="py-2.5 pl-4 pr-1 font-mono font-bold">{h.season}</td>
-                      <td className="py-2.5 px-1.5">{h.leagueName}</td>
+                      <td className="py-2.5 px-1.5">
+                        <div className="inline-flex items-center gap-1.5">
+                          <CompetitionLogo
+                            logoUrl={leagues.find((l) => l.id === h.leagueId)?.logoUrl}
+                            name={h.leagueName}
+                            size="xs"
+                          />
+                          <span>{h.leagueName}</span>
+                        </div>
+                      </td>
                       <td className="py-2.5 px-1.5 text-right font-mono font-black">
                         #{h.position}
                       </td>

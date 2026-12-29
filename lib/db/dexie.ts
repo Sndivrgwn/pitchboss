@@ -8,10 +8,13 @@ import type { ClubRankingRow } from '@/lib/competition/clubRankingEngine';
 import type { SeasonResolution } from '@/lib/competition/competitionEngine';
 import type {
   AutoPickMode,
+  AutoRenewConfig,
   BankLoan,
   ClubNewsItem,
+  ClubSeasonSpend,
   CupMatch,
   FinanceLedgerEntry,
+  FriendlyMatch,
   IncomingTransferOffer,
   JobOffer,
   LeagueChampionRecord,
@@ -20,11 +23,13 @@ import type {
   PlayerClubHistoryEntry,
   Scout,
   ScoutAssignment,
+  ScoutMissionRecord,
   ScoutReport,
   SeasonHistoryEntry,
   SponsorContract,
   SponsorSlotType,
   SponsorTierId,
+  TicketPrices,
   TrainingFocus,
   TransferNewsItem,
   YouthProspect,
@@ -64,7 +69,13 @@ export interface SaveSlotRecord {
   hiredScouts?: Scout[];
   scoutAssignments?: ScoutAssignment[];
   scoutReports?: Record<string, ScoutReport>;
+  scoutHistory?: ScoutMissionRecord[];
   ticketPriceEur?: number;
+  ticketPrices?: TicketPrices;
+  wageAllocationPct?: number;
+  autoRenewConfig?: AutoRenewConfig;
+  friendlyMatches?: FriendlyMatch[];
+  clubSpendBySeason?: Record<string, Record<string, ClubSeasonSpend>>;
   sponsorTier?: SponsorTierId;
   sponsorContracts?: Partial<Record<SponsorSlotType, SponsorContract>>;
   bankLoans?: BankLoan[];

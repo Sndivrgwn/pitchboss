@@ -1,4 +1,5 @@
 import { computeStandings } from '@/lib/competition/competitionEngine';
+import { getCountryByLeagueId } from '@/lib/constants/countries';
 import type { Club, Fixture, StandingRow } from '@/lib/types/game';
 
 export type AfcCompetitionId = 'ACLE' | 'ACL2' | 'ACGL';
@@ -108,21 +109,154 @@ const ACGL_GROUP_TRIGGERS = [5, 8, 11]; // 3 matchdays centralized single-leg
 
 /**
  * Generates an exact 8-match Swiss/League-Stage schedule for 12 teams (4 Home, 4 Away each,
- * against 8 distinct opponents) using circle-method rounds 0..7.
+ * against 8 distinct opponents) with strict COUNTRY PROTECTION:
+ * clubs from the same country NEVER face each other in the League Stage.
  */
-function generateAcleLeagueStageMatches(group: AfcGroup): AfcMatch[] {
-  const ids = [...group.clubIds];
+function generateAcleLeagueStageMatches(
+  group: AfcGroup,
+  clubMap: Map<string, Club>
+): AfcMatch[] {
+  const ids = [...group.clubIds].slice(0, 12);
   if (ids.length < 12) return [];
   const n = 12;
-  const arr = ids.slice(0, n);
+
+  const getCountry = (cid: string) => {
+    const c = clubMap.get(cid);
+    return c ? getCountryByLeagueId(c.leagueId).code : cid;
+  };
+  const countryOf = ids.map(getCountry);
+
+  // Build 8 disjoint perfect matchings where no edge connects same-country clubs
+  const findCountryProtectedRounds = (): [number, number][][] | null => {
+    const usedEdge = Array.from({ length: n }, () => new Array<boolean>(n).fill(false));
+    const rounds: [number, number][][] = [];
+
+    // Pre-mark same-country edges as forbidden
+    for (let i = 0; i < n; i++) {
+      usedEdge[i][i] = true;
+      for (let j = i + 1; j < n; j++) {
+        if (countryOf[i] === countryOf[j]) {
+          usedEdge[i][j] = true;
+          usedEdge[j][i] = true;
+        }
+      }
+    }
+
+    const availableDegree = (u: number, inRound: boolean[]) => {
+      let d = 0;
+      for (let v = 0; v < n; v++) {
+        if (!inRound[v] && !usedEdge[u][v]) d++;
+      }
+      return d;
+    };
+
+    const solveMatching = (
+      inRound: boolean[],
+      pairs: [number, number][],
+      attemptSeed: number
+    ): boolean => {
+      if (pairs.length === n / 2) return true;
+      // Pick unmatched vertex with minimum available degree (MRV heuristic)
+      let pick = -1;
+      let bestDeg = 999;
+      for (let u = 0; u < n; u++) {
+        if (inRound[u]) continue;
+        const d = availableDegree(u, inRound);
+        if (d === 0) return false;
+        if (d < bestDeg) {
+          bestDeg = d;
+          pick = u;
+        }
+      }
+      if (pick < 0) return false;
+
+      // Collect candidate partners sorted by remaining degree (with slight deterministic variety)
+      const cands: number[] = [];
+      for (let v = 0; v < n; v++) {
+        if (!inRound[v] && !usedEdge[pick][v]) cands.push(v);
+      }
+      cands.sort((a, b) => {
+        const da = availableDegree(a, inRound);
+        const db = availableDegree(b, inRound);
+        if (da !== db) return da - db;
+        return ((a * 7 + attemptSeed) % 13) - ((b * 7 + attemptSeed) % 13);
+      });
+
+      inRound[pick] = true;
+      for (const v of cands) {
+        inRound[v] = true;
+        pairs.push([pick, v]);
+        if (solveMatching(inRound, pairs, attemptSeed)) return true;
+        pairs.pop();
+        inRound[v] = false;
+      }
+      inRound[pick] = false;
+      return false;
+    };
+
+    for (let attempt = 0; attempt < 24; attempt++) {
+      // Reset allowed edges
+      for (let i = 0; i < n; i++) {
+        for (let j = 0; j < n; j++) {
+          usedEdge[i][j] = i === j || countryOf[i] === countryOf[j];
+        }
+      }
+      rounds.length = 0;
+      let ok = true;
+      for (let r = 0; r < 8; r++) {
+        const inRound = new Array<boolean>(n).fill(false);
+        const pairs: [number, number][] = [];
+        if (!solveMatching(inRound, pairs, attempt * 17 + r * 5)) {
+          ok = false;
+          break;
+        }
+        for (const [u, v] of pairs) {
+          usedEdge[u][v] = true;
+          usedEdge[v][u] = true;
+        }
+        rounds.push(pairs);
+      }
+      if (ok) return rounds;
+    }
+    return null;
+  };
+
+  const protectedRounds = findCountryProtectedRounds();
   const matches: AfcMatch[] = [];
 
+  if (protectedRounds) {
+    const homeCount = new Array<number>(n).fill(0);
+    protectedRounds.forEach((pairs, round) => {
+      const trigger = ACLE_LEAGUE_TRIGGERS[round];
+      pairs.forEach(([u, v], i) => {
+        // Balance 4 Home / 4 Away per team
+        const swap = homeCount[u] > homeCount[v] || (homeCount[u] === homeCount[v] && (round + i) % 2 === 1);
+        const hIdx = swap ? v : u;
+        const aIdx = swap ? u : v;
+        homeCount[hIdx] += 1;
+        matches.push({
+          id: `acle-${group.id.toLowerCase()}-md${round + 1}-${i + 1}`,
+          competitionId: 'ACLE',
+          stage: 'LEAGUE',
+          groupId: group.id,
+          roundName: `League Stage MD ${round + 1}`,
+          matchdayTrigger: trigger,
+          homeClubId: ids[hIdx],
+          awayClubId: ids[aIdx],
+          played: false,
+        });
+      });
+    });
+    return matches;
+  }
+
+  // Fallback circle method if mathematically impossible (e.g. >4 clubs from same country)
+  const arr = [...ids];
   for (let round = 0; round < 8; round++) {
     const trigger = ACLE_LEAGUE_TRIGGERS[round];
     for (let i = 0; i < n / 2; i++) {
       const t1 = arr[i];
       const t2 = arr[n - 1 - i];
-      // Alternate home/away each round so every team gets balanced 4H / 4A
       const swap = (round + i) % 2 === 1;
       matches.push({
         id: `acle-${group.id.toLowerCase()}-md${round + 1}-${i + 1}`,
@@ -136,7 +270,6 @@ function generateAcleLeagueStageMatches(group: AfcGroup): AfcMatch[] {
         played: false,
       });
     }
-    // Circle rotation keeping arr[0] fixed
     const last = arr.pop()!;
     arr.splice(1, 0, last);
   }
@@ -277,13 +410,63 @@ function createTwoLegTie(
   ];
 }
 
-function serpentineSplit(clubIds: string[], groupCount: number): string[][] {
-  const buckets: string[][] = Array.from({ length: groupCount }, () => []);
-  clubIds.forEach((id, i) => {
-    const block = Math.floor(i / groupCount);
-    const pos = block % 2 === 0 ? i % groupCount : groupCount - 1 - (i % groupCount);
-    buckets[pos].push(id);
+/**
+ * Country-protected group draw for ACL2 & ACGL:
+ * Distributes clubs into `groupCount` equal-sized groups so no two clubs from the same country
+ * are placed in the same group (whenever mathematically possible).
+ */
+function countryProtectedGroupSplit(
+  clubIds: string[],
+  groupCount: number,
+  clubMap: Map<string, Club>
+): string[][] {
+  const maxSize = Math.ceil(clubIds.length / groupCount);
+  const getCountry = (cid: string) => {
+    const c = clubMap.get(cid);
+    return c ? getCountryByLeagueId(c.leagueId).code : cid;
+  };
+
+  // Count clubs per country; assign most-represented countries first for guaranteed feasibility
+  const counts = new Map<string, number>();
+  for (const cid of clubIds) {
+    const ct = getCountry(cid);
+    counts.set(ct, (counts.get(ct) ?? 0) + 1);
+  }
+  const ordered = [...clubIds].sort((a, b) => {
+    const ca = counts.get(getCountry(a)) ?? 0;
+    const cb = counts.get(getCountry(b)) ?? 0;
+    if (cb !== ca) return cb - ca;
+    return 0;
   });
+
+  const buckets: string[][] = Array.from({ length: groupCount }, () => []);
+  const bucketCountries: Set<string>[] = Array.from({ length: groupCount }, () => new Set<string>());
+
+  for (const cid of ordered) {
+    const ct = getCountry(cid);
+    // Find bucket with smallest size that doesn't already contain this country
+    let bestIdx = -1;
+    let bestSize = 999;
+    for (let g = 0; g < groupCount; g++) {
+      if (buckets[g].length >= maxSize) continue;
+      if (bucketCountries[g].has(ct)) continue;
+      if (buckets[g].length < bestSize) {
+        bestSize = buckets[g].length;
+        bestIdx = g;
+      }
+    }
+    // Fallback if a country somehow has more clubs than groupCount
+    if (bestIdx === -1) {
+      for (let g = 0; g < groupCount; g++) {
+        if (buckets[g].length < bestSize) {
+          bestSize = buckets[g].length;
+          bestIdx = g;
+        }
+      }
+    }
+    buckets[bestIdx].push(cid);
+    bucketCountries[bestIdx].add(ct);
+  }
   return buckets;
 }
 
@@ -567,7 +750,10 @@ export function generateAfcTournaments(
         qualifyTop: 8,
       },
     ];
-    const matches = [...aclePlayoffMatches, ...groups.flatMap((g) => generateAcleLeagueStageMatches(g))];
+    const matches = [
+      ...aclePlayoffMatches,
+      ...groups.flatMap((g) => generateAcleLeagueStageMatches(g, clubMap)),
+    ];
     tournaments.push({
       id: 'ACLE',
       name: 'AFC Champions League Elite',
@@ -591,10 +777,10 @@ export function generateAfcTournaments(
     });
   }
 
-  // 2. ACL2 (32 teams -> 8 Groups: A-D West, E-H East)
+  // 2. ACL2 (32 teams -> 8 Groups: A-D West, E-H East) with Country Protection
   if (acl2West.length >= 16 && acl2East.length >= 16) {
-    const wBuckets = serpentineSplit(acl2West.slice(0, 16), 4);
-    const eBuckets = serpentineSplit(acl2East.slice(0, 16), 4);
+    const wBuckets = countryProtectedGroupSplit(acl2West.slice(0, 16), 4, clubMap);
+    const eBuckets = countryProtectedGroupSplit(acl2East.slice(0, 16), 4, clubMap);
     const lettersW = ['A', 'B', 'C', 'D'];
     const lettersE = ['E', 'F', 'G', 'H'];
     const groups: AfcGroup[] = [
@@ -637,10 +823,10 @@ export function generateAfcTournaments(
     });
   }
 
-  // 3. ACGL (18 teams -> 3 West groups of 4 + 2 East groups of 3, centralized 1-leg)
+  // 3. ACGL (18 teams -> 3 West groups of 4 + 2 East groups of 3, centralized 1-leg) with Country Protection
   if (acglWest.length >= 12 && acglEast.length >= 6) {
-    const wBuckets = serpentineSplit(acglWest.slice(0, 12), 3);
-    const eBuckets = serpentineSplit(acglEast.slice(0, 6), 2);
+    const wBuckets = countryProtectedGroupSplit(acglWest.slice(0, 12), 3, clubMap);
+    const eBuckets = countryProtectedGroupSplit(acglEast.slice(0, 6), 2, clubMap);
     const lettersW = ['A', 'B', 'C'];
     const lettersE = ['D', 'E'];
     const groups: AfcGroup[] = [

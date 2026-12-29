@@ -1,10 +1,12 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { AfcContinentalPanel } from '@/components/AfcContinentalPanel';
 import { ClubBadge } from '@/components/ClubBadge';
 import { ClubProfileModal } from '@/components/ClubProfileModal';
 import { ClubRankingPanel } from '@/components/ClubRankingPanel';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   buildDynamicSlotsByLeague,
@@ -52,6 +54,7 @@ export function CompetitionsView() {
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>(
     userClub?.leagueId ?? 'idn-liga-1'
   );
+  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
   const [showCup, setShowCup] = useState(false);
   const [showAfc, setShowAfc] = useState(false);
   const [showRankings, setShowRankings] = useState(false);
@@ -136,8 +139,15 @@ export function CompetitionsView() {
       key={title}
       className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
     >
-      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-        <h3 className="text-xs font-mono font-bold uppercase tracking-wider">{title}</h3>
+      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <CompetitionLogo
+            logoUrl={selectedLeague?.logoUrl}
+            name={selectedLeague?.name ?? title}
+            size="sm"
+          />
+          <h3 className="text-xs font-mono font-bold uppercase tracking-wider">{title}</h3>
+        </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -301,43 +311,93 @@ export function CompetitionsView() {
           {/* Country Dropdown + Tier Switcher (only in Domestic League mode) */}
           {!showAfc && !showCup && !showRankings && (
             <>
-              <div className="flex items-center gap-1.5 pl-2 border-l border-zinc-200 dark:border-zinc-800">
-                <CountryFlag
-                  code={
-                    AFC_COUNTRIES.find((c) => c.code === selectedCountryCode)?.fifaCode ?? 'IDN'
-                  }
-                  size="sm"
-                />
-                <select
-                  value={selectedCountryCode}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    const ct = AFC_COUNTRIES.find((c) => c.code === code);
-                    setSelectedCountryCode(code);
-                    if (ct) {
-                      setSelectedLeagueId(ct.tier1LeagueId);
-                      setFixtureMd(Math.min(currentMatchday, 34));
-                    }
-                  }}
-                  className="px-2.5 py-1.5 text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-                >
-                  {AFC_ZONES_ORDER.map((zone) => {
-                    const zoneCountries = AFC_COUNTRIES.filter(
-                      (ct) =>
-                        ct.zone === zone && leagues.some((l) => l.id.startsWith(`${ct.code}-`))
-                    );
-                    if (zoneCountries.length === 0) return null;
-                    return (
-                      <optgroup key={zone} label={AFC_ZONE_LABELS[zone]}>
-                        {zoneCountries.map((ct) => (
-                          <option key={ct.code} value={ct.code}>
-                            {ct.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    );
-                  })}
-                </select>
+              <div className="relative flex items-center gap-1.5 pl-2 border-l border-zinc-200 dark:border-zinc-800">
+                {(() => {
+                  const selCt = AFC_COUNTRIES.find((c) => c.code === selectedCountryCode);
+                  const selT1 = selCt ? leagues.find((l) => l.id === selCt.tier1LeagueId) : undefined;
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setCountryDropdownOpen((o) => !o)}
+                        className="px-2.5 py-1.5 text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <CountryFlag code={selCt?.fifaCode ?? 'IDN'} size="sm" />
+                        <CompetitionLogo
+                          logoUrl={selT1?.logoUrl}
+                          name={selT1?.name ?? selCt?.name ?? 'Liga'}
+                          size="xs"
+                        />
+                        <span>{selCt?.name ?? 'Indonesia'}</span>
+                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                      </button>
+
+                      {countryDropdownOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-30"
+                            onClick={() => setCountryDropdownOpen(false)}
+                          />
+                          <div className="absolute left-2 top-full mt-1 z-40 w-72 max-h-96 overflow-y-auto bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 shadow-xl py-1">
+                            {AFC_ZONES_ORDER.map((zone) => {
+                              const zoneCountries = AFC_COUNTRIES.filter(
+                                (ct) =>
+                                  ct.zone === zone &&
+                                  leagues.some((l) => l.id.startsWith(`${ct.code}-`))
+                              );
+                              if (zoneCountries.length === 0) return null;
+                              return (
+                                <div key={zone} className="py-1">
+                                  <div className="px-3 py-1 text-[10px] font-mono font-bold uppercase text-zinc-400 bg-zinc-50 dark:bg-zinc-900/70">
+                                    {AFC_ZONE_LABELS[zone]}
+                                  </div>
+                                  {zoneCountries.map((ct) => {
+                                    const t1Lg = leagues.find((l) => l.id === ct.tier1LeagueId);
+                                    const isSel = ct.code === selectedCountryCode;
+                                    return (
+                                      <button
+                                        key={ct.code}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedCountryCode(ct.code);
+                                          setSelectedLeagueId(ct.tier1LeagueId);
+                                          setFixtureMd(Math.min(currentMatchday, 34));
+                                          setCountryDropdownOpen(false);
+                                        }}
+                                        className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer ${
+                                          isSel
+                                            ? 'bg-emerald-600 text-white font-bold'
+                                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                                        }`}
+                                      >
+                                        <CountryFlag code={ct.fifaCode} size="xs" />
+                                        <CompetitionLogo
+                                          logoUrl={t1Lg?.logoUrl}
+                                          name={t1Lg?.name ?? ct.name}
+                                          size="xs"
+                                        />
+                                        <span className="truncate flex-1">{ct.name}</span>
+                                        {t1Lg && (
+                                          <span
+                                            className={`text-[10px] font-mono truncate max-w-[110px] ${
+                                              isSel ? 'text-emerald-100' : 'text-zinc-400'
+                                            }`}
+                                          >
+                                            {t1Lg.name}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="flex flex-wrap gap-1">
@@ -348,13 +408,14 @@ export function CompetitionsView() {
                       setSelectedLeagueId(lg.id);
                       setFixtureMd(Math.min(currentMatchday, lg.tier === 1 ? 34 : 19));
                     }}
-                    className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+                    className={`px-3 py-1.5 text-xs font-bold border transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
                       selectedLeague?.id === lg.id
                         ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
                         : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {lg.name}
+                    <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="xs" />
+                    <span>{lg.name}</span>
                   </button>
                 ))}
               </div>

@@ -14,10 +14,12 @@ import {
   YAxis,
 } from 'recharts';
 import { ClubBadge } from '@/components/ClubBadge';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import { computeStandings } from '@/lib/competition/competitionEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
+import { getForeignPlayerLimit, isForeignPlayer } from '@/lib/engine/managementEngine';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { POSITIONS } from '@/lib/types/game';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
@@ -27,25 +29,32 @@ export function ClubProfileView() {
   const {
     currency,
     season,
+    userClubId,
     leagues,
     clubs,
     players,
     fixtures,
+    cupMatches,
+    afcTournaments,
+    transferNews,
+    scoutReports,
+    clubSpendBySeason,
     inspectedClubId,
     goBack,
     openPlayerProfile,
     openClubProfile,
   } = useGameStore();
 
-  const [tab, setTab] = useState<'overview' | 'xi' | 'squad' | 'matches'>('overview');
+  const [tab, setTab] = useState<'overview' | 'xi' | 'squad' | 'matches' | 'transfers'>('overview');
+  const [transferSeasonFilter, setTransferSeasonFilter] = useState<string>(season);
   const [xiMode, setXiMode] = useState<'formation' | 'list'>('formation');
   const [squadSortBy, setSquadSortBy] = useState<
-    'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+    'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
   >('overall');
   const [squadSortDir, setSquadSortDir] = useState<'asc' | 'desc'>('desc');
 
   const toggleSquadSort = (
-    field: 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+    field: 'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
   ) => {
     if (squadSortBy === field) {
       setSquadSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -67,6 +76,14 @@ export function ClubProfileView() {
     return players
       .filter((p) => p.clubId === club.id)
       .sort((a, b) => {
+        if (squadSortBy === 'nationality') {
+          const aFor = isForeignPlayer(a.nationality, club.leagueId) ? 1 : 0;
+          const bFor = isForeignPlayer(b.nationality, club.leagueId) ? 1 : 0;
+          if (aFor !== bFor) return (aFor - bFor) * dir;
+          const natCmp = a.nationality.localeCompare(b.nationality);
+          if (natCmp !== 0) return natCmp;
+          return b.overall - a.overall;
+        }
         if (squadSortBy === 'name') return a.name.localeCompare(b.name) * dir;
         if (squadSortBy === 'position') {
           return (POSITIONS.indexOf(a.position) - POSITIONS.indexOf(b.position)) * dir;
@@ -99,13 +116,124 @@ export function ClubProfileView() {
 
   const clubMatches = useMemo(() => {
     if (!club) return [];
-    return fixtures
-      .filter((f) => f.homeClubId === club.id || f.awayClubId === club.id)
-      .sort((a, b) => a.matchday - b.matchday);
-  }, [club, fixtures]);
+    type UnifiedMatch = {
+      id: string;
+      matchday: number;
+      compLabel: string;
+      compBadgeCls: string;
+      homeClubId: string;
+      awayClubId: string;
+      played: boolean;
+      homeGoals?: number;
+      awayGoals?: number;
+    };
+    const list: UnifiedMatch[] = [];
+
+    for (const f of fixtures) {
+      if (f.homeClubId === club.id || f.awayClubId === club.id) {
+        list.push({
+          id: `lg-${f.id}`,
+          matchday: f.matchday,
+          compLabel: 'Liga',
+          compBadgeCls: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+          homeClubId: f.homeClubId,
+          awayClubId: f.awayClubId,
+          played: f.played,
+          homeGoals: f.homeGoals,
+          awayGoals: f.awayGoals,
+        });
+      }
+    }
+    for (const cm of cupMatches) {
+      if (cm.homeClubId === club.id || cm.awayClubId === club.id) {
+        list.push({
+          id: `cup-${cm.id}`,
+          matchday: cm.matchdayTrigger,
+          compLabel: `Piala • ${cm.roundName}`,
+          compBadgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+          homeClubId: cm.homeClubId,
+          awayClubId: cm.awayClubId,
+          played: cm.played,
+          homeGoals: cm.homeGoals,
+          awayGoals: cm.awayGoals,
+        });
+      }
+    }
+    for (const tourn of afcTournaments) {
+      for (const am of tourn.matches) {
+        if (am.homeClubId === club.id || am.awayClubId === club.id) {
+          list.push({
+            id: `afc-${tourn.id}-${am.id}`,
+            matchday: am.matchdayTrigger,
+            compLabel: `${tourn.shortName} • ${am.roundName}`,
+            compBadgeCls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+            homeClubId: am.homeClubId,
+            awayClubId: am.awayClubId,
+            played: am.played,
+            homeGoals: am.homeGoals,
+            awayGoals: am.awayGoals,
+          });
+        }
+      }
+    }
+
+    return list.sort((a, b) => a.matchday - b.matchday);
+  }, [club, fixtures, cupMatches, afcTournaments]);
+
+  const transferSeasons = useMemo(() => {
+    if (!club) return [season];
+    const set = new Set<string>([season]);
+    for (const tr of transferNews) {
+      if (tr.toClubName === club.name || tr.fromClubName === club.name) {
+        set.add(tr.season);
+      }
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [club, transferNews, season]);
+
+  const activeTransferSeason = transferSeasons.includes(transferSeasonFilter)
+    ? transferSeasonFilter
+    : transferSeasons[0] ?? season;
+
+  const clubTransfersForSeason = useMemo(() => {
+    if (!club) return { incoming: [], outgoing: [], totalInFee: 0, totalOutFee: 0 };
+    const filtered = transferNews.filter((tr) => tr.season === activeTransferSeason);
+    const incoming = filtered.filter((tr) => tr.toClubName === club.name);
+    const outgoing = filtered.filter((tr) => tr.fromClubName === club.name);
+    return {
+      incoming,
+      outgoing,
+      totalInFee: incoming.reduce((s, t) => s + t.feeEur, 0),
+      totalOutFee: outgoing.reduce((s, t) => s + t.feeEur, 0),
+    };
+  }, [club, transferNews, activeTransferSeason]);
+
+  const clubSpendCurrent = useMemo(() => {
+    if (!club) return { transferSpentEur: 0, transferReceivedEur: 0, facilitySpentEur: 0, wageSpentEur: 0 };
+    const tracked = clubSpendBySeason[club.id]?.[season];
+    const seasonIn = transferNews
+      .filter((t) => t.season === season && t.toClubName === club.name)
+      .reduce((s, t) => s + t.feeEur, 0);
+    const seasonOut = transferNews
+      .filter((t) => t.season === season && t.fromClubName === club.name)
+      .reduce((s, t) => s + t.feeEur, 0);
+    return {
+      transferSpentEur: Math.max(tracked?.transferSpentEur ?? 0, seasonIn),
+      transferReceivedEur: Math.max(tracked?.transferReceivedEur ?? 0, seasonOut),
+      facilitySpentEur: tracked?.facilitySpentEur ?? 0,
+      wageSpentEur: tracked?.wageSpentEur ?? 0,
+    };
+  }, [club, clubSpendBySeason, transferNews, season]);
+
+  const isOwnClub = club?.id === userClubId;
 
   const totalMV = useMemo(() => squad.reduce((s, p) => s + p.marketValue, 0), [squad]);
   const totalWage = useMemo(() => squad.reduce((s, p) => s + p.wage, 0), [squad]);
+  const foreignCount = useMemo(
+    () => (club ? squad.filter((p) => isForeignPlayer(p.nationality, club.leagueId)).length : 0),
+    [club, squad]
+  );
+  const foreignLimit = club ? getForeignPlayerLimit(club.leagueId) : 0;
 
   const financeStatus = useMemo(() => {
     if (!club) return { label: 'Stabil', cls: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' };
@@ -216,6 +344,7 @@ export function ClubProfileView() {
             <ClubBadge club={club} size="lg" />
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase text-zinc-500">
+                <CompetitionLogo logoUrl={league.logoUrl} name={league.name} size="xs" />
                 <CountryFlag code={country.fifaCode} size="xs" />
                 <span>{league.name}</span>
                 {standingInfo.rank > 0 && <span>• Peringkat #{standingInfo.rank}</span>}
@@ -229,10 +358,17 @@ export function ClubProfileView() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-right">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-right">
             <div>
               <div className="text-[10px] font-mono uppercase text-zinc-500">OVR XI</div>
               <div className="text-lg font-mono font-black">{xiOvr}</div>
+            </div>
+            <div>
+              <div className="text-[10px] font-mono uppercase text-zinc-500">Pemain Asing</div>
+              <div className="text-lg font-mono font-black text-amber-600 dark:text-amber-400">
+                {foreignCount}
+                <span className="text-xs font-normal text-zinc-400">/{foreignLimit}</span>
+              </div>
             </div>
             <div>
               <div className="text-[10px] font-mono uppercase text-zinc-500">Total MV</div>
@@ -260,7 +396,8 @@ export function ClubProfileView() {
               ['overview', 'Ringkasan & Grafik'],
               ['xi', `Starting XI (${club.tactics.formation})`],
               ['squad', `Skuad (${squad.length})`],
-              ['matches', 'Jadwal & Hasil'],
+              ['matches', `Jadwal & Hasil (${clubMatches.length})`],
+              ['transfers', 'Riwayat Transfer'],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -339,6 +476,39 @@ export function ClubProfileView() {
                   <div className="flex justify-between">
                     <span className="text-zinc-500">Akademi</span>
                     <span>Lv.{club.facilities.academy}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Season Spending Breakdown */}
+            <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
+              <div className="text-[10px] font-mono uppercase font-bold text-zinc-500">
+                Rincian Belanja &amp; Pengeluaran Musim {season}
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs font-mono">
+                <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 p-2.5">
+                  <div className="text-[10px] text-zinc-500 uppercase">Belanja Transfer</div>
+                  <div className="font-black text-red-600 dark:text-red-400 mt-0.5">
+                    -{formatMoney(clubSpendCurrent.transferSpentEur, currency)}
+                  </div>
+                </div>
+                <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 p-2.5">
+                  <div className="text-[10px] text-zinc-500 uppercase">Pemasukan Jual Pemain</div>
+                  <div className="font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    +{formatMoney(clubSpendCurrent.transferReceivedEur, currency)}
+                  </div>
+                </div>
+                <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 p-2.5">
+                  <div className="text-[10px] text-zinc-500 uppercase">Investasi Fasilitas</div>
+                  <div className="font-black text-amber-600 dark:text-amber-400 mt-0.5">
+                    -{formatMoney(clubSpendCurrent.facilitySpentEur, currency)}
+                  </div>
+                </div>
+                <div className="bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 p-2.5">
+                  <div className="text-[10px] text-zinc-500 uppercase">Akumulasi Gaji Musim</div>
+                  <div className="font-black text-sky-600 dark:text-sky-400 mt-0.5">
+                    -{formatMoney(clubSpendCurrent.wageSpentEur, currency)}
                   </div>
                 </div>
               </div>
@@ -546,8 +716,15 @@ export function ClubProfileView() {
             <thead>
               <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500 select-none">
                 <th
+                  onClick={() => toggleSquadSort('nationality')}
+                  className="py-2.5 pl-4 pr-1 text-left w-14 cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                  title="Urutkan berdasarkan bendera / negara (Asing ↔ Lokal)"
+                >
+                  Neg {squadSortBy === 'nationality' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
                   onClick={() => toggleSquadSort('name')}
-                  className="py-2.5 pl-4 pr-1 text-left cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                  className="py-2.5 px-1.5 text-left cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
                 >
                   Pemain {squadSortBy === 'name' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
                 </th>
@@ -567,7 +744,8 @@ export function ClubProfileView() {
                   onClick={() => toggleSquadSort('overall')}
                   className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
                 >
-                  OVR / POT {squadSortBy === 'overall' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                  {isOwnClub ? 'OVR / POT' : 'OVR'}{' '}
+                  {squadSortBy === 'overall' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th
                   onClick={() => toggleSquadSort('marketValue')}
@@ -591,15 +769,24 @@ export function ClubProfileView() {
                   className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
                 >
                   <td className="py-2 pl-4 pr-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1">
                       <CountryFlag code={p.nationality} size="xs" />
-                      <span className="font-bold hover:underline">{p.name}</span>
                     </div>
+                  </td>
+                  <td className="py-2 px-1.5">
+                    <span className="font-bold hover:underline">{p.name}</span>
                   </td>
                   <td className="py-2 px-1.5 font-mono">{p.position}</td>
                   <td className="py-2 px-1.5 text-right font-mono">{p.age}</td>
                   <td className="py-2 px-1.5 text-right font-mono font-black">
-                    {p.overall} <span className="text-zinc-400 font-normal">/ {p.potential}</span>
+                    {p.overall}{' '}
+                    {isOwnClub ? (
+                      <span className="text-zinc-400 font-normal">/ {p.potential}</span>
+                    ) : scoutReports[p.id] ? (
+                      <span className="text-emerald-600 dark:text-emerald-400 font-normal text-[10px]">
+                        (Pot {scoutReports[p.id].estimatedPotMin}–{scoutReports[p.id].estimatedPotMax})
+                      </span>
+                    ) : null}
                   </td>
                   <td className="py-2 px-1.5 text-right font-mono">
                     {formatMoney(p.marketValue, currency)}
@@ -614,54 +801,212 @@ export function ClubProfileView() {
         </section>
       )}
 
-      {/* TAB 4: MATCHES */}
+      {/* TAB 4: MATCHES (ALL COMPETITIONS: LEAGUE + DOMESTIC CUP + AFC) */}
       {tab === 'matches' && (
         <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-100 dark:divide-zinc-800/70">
-          {clubMatches.map((f) => {
-            const isHome = f.homeClubId === club.id;
-            const opp = clubMap.get(isHome ? f.awayClubId : f.homeClubId);
-            if (!opp) return null;
-            return (
-              <div
-                key={f.id}
-                className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
-              >
-                <span className="font-mono text-zinc-400 w-16">Pekan {f.matchday}</span>
-                <button
-                  onClick={() => openClubProfile(opp.id)}
-                  className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:underline"
+          {clubMatches.length === 0 ? (
+            <div className="p-8 text-center text-xs text-zinc-400">
+              Belum ada jadwal pertandingan tercatat untuk klub ini di musim {season}.
+            </div>
+          ) : (
+            clubMatches.map((f) => {
+              const isHome = f.homeClubId === club.id;
+              const opp = clubMap.get(isHome ? f.awayClubId : f.homeClubId);
+              if (!opp) return null;
+              return (
+                <div
+                  key={f.id}
+                  className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
                 >
-                  <span className="text-[10px] font-mono text-zinc-400 w-8">
-                    {isHome ? 'KDG' : 'TDG'}
-                  </span>
-                  <ClubBadge club={opp} size="xs" />
-                  <span className="font-semibold truncate">{opp.name}</span>
-                </button>
-                {f.played ? (
-                  (() => {
-                    const gf = isHome ? f.homeGoals ?? 0 : f.awayGoals ?? 0;
-                    const ga = isHome ? f.awayGoals ?? 0 : f.homeGoals ?? 0;
-                    const badgeCls =
-                      gf > ga
-                        ? 'bg-emerald-600 text-white'
-                        : gf < ga
-                        ? 'bg-red-600 text-white'
-                        : 'bg-zinc-500 text-white';
-                    return (
-                      <span className={`px-2 py-0.5 font-mono font-black text-[11px] min-w-[52px] text-center ${badgeCls}`}>
-                        {f.homeGoals} – {f.awayGoals}
-                      </span>
-                    );
-                  })()
-                ) : (
-                  <span className="font-mono text-zinc-400 text-[11px] min-w-[52px] text-center">
-                    vs
-                  </span>
-                )}
-              </div>
-            );
-          })}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-zinc-400 w-10">P{f.matchday}</span>
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-mono font-bold truncate max-w-[130px] ${f.compBadgeCls}`}
+                    >
+                      {f.compLabel}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => openClubProfile(opp.id)}
+                    className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:underline"
+                  >
+                    <span className="text-[10px] font-mono text-zinc-400 w-8 shrink-0">
+                      {isHome ? 'KDG' : 'TDG'}
+                    </span>
+                    <ClubBadge club={opp} size="xs" />
+                    <span className="font-semibold truncate">{opp.name}</span>
+                  </button>
+                  {f.played ? (
+                    (() => {
+                      const gf = isHome ? f.homeGoals ?? 0 : f.awayGoals ?? 0;
+                      const ga = isHome ? f.awayGoals ?? 0 : f.homeGoals ?? 0;
+                      const badgeCls =
+                        gf > ga
+                          ? 'bg-emerald-600 text-white'
+                          : gf < ga
+                          ? 'bg-red-600 text-white'
+                          : 'bg-zinc-500 text-white';
+                      return (
+                        <span className={`px-2 py-0.5 font-mono font-black text-[11px] min-w-[52px] text-center ${badgeCls}`}>
+                          {f.homeGoals} – {f.awayGoals}
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <span className="font-mono text-zinc-400 text-[11px] min-w-[52px] text-center">
+                      vs
+                    </span>
+                  )}
+                </div>
+              );
+            })
+          )}
         </section>
+      )}
+
+      {/* TAB 5: TRANSFER HISTORY PER SEASON (IN & OUT) */}
+      {tab === 'transfers' && (
+        <div className="space-y-4">
+          <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Riwayat Transfer {club.name} — Musim {activeTransferSeason}
+              </h2>
+              <p className="text-[11px] text-zinc-400">
+                Total Masuk: {clubTransfersForSeason.incoming.length} (-{formatMoney(clubTransfersForSeason.totalInFee, currency)}) • Total Keluar: {clubTransfersForSeason.outgoing.length} (+{formatMoney(clubTransfersForSeason.totalOutFee, currency)})
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-[10px] font-mono uppercase text-zinc-500">Musim:</span>
+              <select
+                value={activeTransferSeason}
+                onChange={(e) => setTransferSeasonFilter(e.target.value)}
+                className="px-2.5 py-1.5 text-xs font-mono font-bold bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+              >
+                {transferSeasons.map((sn) => (
+                  <option key={sn} value={sn}>
+                    {sn}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Transfer IN */}
+            <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+              <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-xs font-mono font-bold uppercase text-emerald-600 dark:text-emerald-400">
+                  Transfer Masuk ({clubTransfersForSeason.incoming.length})
+                </span>
+                <span className="text-xs font-mono font-bold text-red-600 dark:text-red-400">
+                  -{formatMoney(clubTransfersForSeason.totalInFee, currency)}
+                </span>
+              </div>
+              {clubTransfersForSeason.incoming.length === 0 ? (
+                <div className="p-6 text-center text-xs text-zinc-400">
+                  Tidak ada pemain masuk pada musim {activeTransferSeason}.
+                </div>
+              ) : (
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                  {clubTransfersForSeason.incoming.map((tr) => {
+                    const mp =
+                      players.find(
+                        (p) =>
+                          p.name === tr.playerName &&
+                          p.position === tr.position &&
+                          p.clubId === club.id
+                      ) ?? players.find((p) => p.name === tr.playerName);
+                    return (
+                      <div
+                        key={tr.id}
+                        className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">
+                            {mp ? (
+                              <button
+                                type="button"
+                                onClick={() => openPlayerProfile(mp.id)}
+                                className="hover:underline cursor-pointer text-left"
+                              >
+                                {tr.playerName}
+                              </button>
+                            ) : (
+                              tr.playerName
+                            )}{' '}
+                            <span className="text-[10px] font-mono text-zinc-400">({tr.position})</span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-500">
+                            Dari {tr.fromClubName} • {tr.matchday === 0 ? 'Pra-Musim' : `Pekan ${tr.matchday}`}
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-red-600 dark:text-red-400 shrink-0">
+                          {tr.feeEur > 0 ? `-${formatMoney(tr.feeEur, currency)}` : 'Gratis'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Transfer OUT */}
+            <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+              <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                <span className="text-xs font-mono font-bold uppercase text-amber-600 dark:text-amber-400">
+                  Transfer Keluar ({clubTransfersForSeason.outgoing.length})
+                </span>
+                <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  +{formatMoney(clubTransfersForSeason.totalOutFee, currency)}
+                </span>
+              </div>
+              {clubTransfersForSeason.outgoing.length === 0 ? (
+                <div className="p-6 text-center text-xs text-zinc-400">
+                  Tidak ada pemain keluar pada musim {activeTransferSeason}.
+                </div>
+              ) : (
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                  {clubTransfersForSeason.outgoing.map((tr) => {
+                    const mp =
+                      players.find(
+                        (p) => p.name === tr.playerName && p.position === tr.position
+                      ) ?? players.find((p) => p.name === tr.playerName);
+                    return (
+                      <div
+                        key={tr.id}
+                        className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold truncate">
+                            {mp ? (
+                              <button
+                                type="button"
+                                onClick={() => openPlayerProfile(mp.id)}
+                                className="hover:underline cursor-pointer text-left"
+                              >
+                                {tr.playerName}
+                              </button>
+                            ) : (
+                              tr.playerName
+                            )}{' '}
+                            <span className="text-[10px] font-mono text-zinc-400">({tr.position})</span>
+                          </div>
+                          <div className="text-[10px] font-mono text-zinc-500">
+                            Ke {tr.toClubName} • {tr.matchday === 0 ? 'Pra-Musim' : `Pekan ${tr.matchday}`}
+                          </div>
+                        </div>
+                        <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                          {tr.feeEur > 0 ? `+${formatMoney(tr.feeEur, currency)}` : 'Bebas'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
       )}
     </div>
   );

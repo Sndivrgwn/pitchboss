@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { ClubBadge } from '@/components/ClubBadge';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   computeAfcCoefficientRankings,
@@ -46,6 +47,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
   const [activeId, setActiveId] = useState<AfcCompetitionId>(userTourn?.id ?? 'ACLE');
   const [tab, setTab] = useState<'groups' | 'knockout' | 'fixtures' | 'coefficients' | 'info'>('groups');
   const [coeffRegionFilter, setCoeffRegionFilter] = useState<'ALL' | 'WEST' | 'EAST'>('ALL');
+  const [coeffViewMode, setCoeffViewMode] = useState<'compact' | 'full8'>('compact');
   const [selectedTrigger, setSelectedTrigger] = useState<number>(3);
 
   const activeTournament =
@@ -264,16 +266,18 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           <div className="flex flex-wrap gap-1.5">
             {afcTournaments.map((t) => {
               const isUserIn = t.groups.some((g) => g.clubIds.includes(userClubId ?? ''));
+              const compLogo = `/logos/competitions/${t.id.toLowerCase()}.png`;
               return (
                 <button
                   key={t.id}
                   onClick={() => setActiveId(t.id)}
-                  className={`px-3.5 py-2 text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`px-3.5 py-2 text-xs font-bold border inline-flex items-center gap-2 cursor-pointer ${
                     activeTournament.id === t.id
                       ? 'bg-sky-700 text-white border-sky-700'
                       : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
                   }`}
                 >
+                  <CompetitionLogo logoUrl={compLogo} name={t.name} size="xs" />
                   <span>{t.shortName}</span>
                   {isUserIn && (
                     <span className="px-1 py-0.5 text-[9px] font-mono bg-emerald-500 text-white">
@@ -311,9 +315,16 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 border-t border-zinc-100 dark:border-zinc-800 pt-2.5">
-          <div>
-            <strong className="text-zinc-900 dark:text-zinc-100">{activeTournament.name}</strong>{' '}
-            • Musim {activeTournament.season} • {activeTournament.formatLabel}
+          <div className="flex items-center gap-2.5">
+            <CompetitionLogo
+              logoUrl={`/logos/competitions/${activeTournament.id.toLowerCase()}.png`}
+              name={activeTournament.name}
+              size="md"
+            />
+            <div>
+              <strong className="text-zinc-900 dark:text-zinc-100">{activeTournament.name}</strong>{' '}
+              • Musim {activeTournament.season} • {activeTournament.formatLabel}
+            </div>
           </div>
           <div className="font-mono">
             Hadiah Juara:{' '}
@@ -577,7 +588,30 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                 Format Slot: Langsung + Play-off (Kalah Play-off ACLE → ACL2, Kalah Play-off ACL2 → ACGL) · Poin Play-off: 300/200/150 (M) & 150/100/75 (S) · Bobot 8 musim: 100%→30%.
               </p>
             </div>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex gap-1">
+                <button
+                  onClick={() => setCoeffViewMode('compact')}
+                  className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                    coeffViewMode === 'compact'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'border-zinc-200 dark:border-zinc-700'
+                  }`}
+                >
+                  Ringkas
+                </button>
+                <button
+                  onClick={() => setCoeffViewMode('full8')}
+                  className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                    coeffViewMode === 'full8'
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'border-zinc-200 dark:border-zinc-700'
+                  }`}
+                >
+                  Lengkap (8 Musim)
+                </button>
+              </div>
+              <div className="flex gap-1">
               {(
                 [
                   ['ALL', 'Semua (47)'],
@@ -597,6 +631,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                   {label}
                 </button>
               ))}
+              </div>
             </div>
           </div>
 
@@ -608,7 +643,15 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                   <th className="py-2 px-1.5 text-left w-12">Wil.</th>
                   <th className="py-2 px-1.5 text-left">Negara / Zona</th>
                   <th className="py-2 px-1.5 text-right">Wakil</th>
-                  <th className="py-2 px-1.5 text-right">Musim Ini</th>
+                  <th className="py-2 px-1.5 text-right">
+                    {coeffViewMode === 'full8' ? 'M-0 (100%)' : 'Musim Ini'}
+                  </th>
+                  {coeffViewMode === 'full8' &&
+                    [90, 80, 70, 60, 50, 40, 30].map((w, idx) => (
+                      <th key={w} className="py-2 px-1.5 text-right whitespace-nowrap">
+                        M-{idx + 1} ({w}%)
+                      </th>
+                    ))}
                   <th className="py-2 px-1.5 text-right">Total 8 Musim</th>
                   <th className="py-2 pl-1.5 pr-4 text-right">Slot Musim Depan</th>
                 </tr>
@@ -644,7 +687,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                             {r.region === 'WEST' ? 'B' : 'T'}#{r.regionRank}
                           </span>
                         </td>
-                        <td className="py-2 px-1.5">
+                        <td className="py-2 px-1.5 whitespace-nowrap">
                           <div className="flex items-center gap-2">
                             <CountryFlag code={r.fifaCode} size="xs" />
                             <span>{r.countryName}</span>
@@ -659,6 +702,18 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                             ? `+${r.currentSeasonPoints.toLocaleString('id-ID')}`
                             : '0'}
                         </td>
+                        {coeffViewMode === 'full8' &&
+                          Array.from({ length: 7 }).map((_, idx) => {
+                            const val = r.pastSeasons[idx] ?? 0;
+                            return (
+                              <td
+                                key={`past-${idx}`}
+                                className="py-2 px-1.5 text-right font-mono text-zinc-500"
+                              >
+                                {val > 0 ? val.toLocaleString('id-ID') : '–'}
+                              </td>
+                            );
+                          })}
                         <td className="py-2 px-1.5 text-right font-mono font-black">
                           {r.weightedTotal.toLocaleString('id-ID')}
                         </td>

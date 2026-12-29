@@ -49,6 +49,7 @@ export const LeagueSchema = z.object({
   groups: z.array(LeagueGroupSchema).optional(),
   promotionSpots: z.number().int().min(0),
   relegationSpots: z.number().int().min(0),
+  logoUrl: z.string().optional(),
 });
 export type League = z.infer<typeof LeagueSchema>;
 
@@ -97,6 +98,8 @@ export type PlayerStats = z.infer<typeof PlayerStatsSchema>;
 
 export const PlayerSeasonStatsSchema = z.object({
   appearances: z.number().int().min(0),
+  starts: z.number().int().min(0).optional(),
+  subAppearances: z.number().int().min(0).optional(),
   goals: z.number().int().min(0),
   assists: z.number().int().min(0),
   cleanSheets: z.number().int().min(0),

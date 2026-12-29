@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeft, Moon, Play, PlusCircle, Search, Sun, Trash2, Trophy, X } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   AFC_COUNTRIES,
@@ -277,19 +278,22 @@ export function ClubPicker() {
                       className="text-left bg-white dark:bg-[#13161B] border-2 border-zinc-200 dark:border-zinc-800 hover:border-zinc-950 dark:hover:border-emerald-400 p-6 transition-all cursor-pointer group space-y-4"
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-[11px] font-mono uppercase text-zinc-500">
-                            <CountryFlag code={ct.fifaCode} size="sm" />
-                            <span>
-                              {ct.name} • Tier {lg.tier} • {ct.domesticCupName}
-                            </span>
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="lg" />
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center gap-2 text-[11px] font-mono uppercase text-zinc-500">
+                              <CountryFlag code={ct.fifaCode} size="sm" />
+                              <span className="truncate">
+                                {ct.name} • Tier {lg.tier} • {ct.domesticCupName}
+                              </span>
+                            </div>
+                            <h3 className="text-xl font-black tracking-tight group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                              {lg.name}
+                            </h3>
                           </div>
-                          <h3 className="text-xl font-black tracking-tight group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                            {lg.name}
-                          </h3>
                         </div>
                         <span
-                          className={`px-2.5 py-1 text-xs font-mono font-black ${
+                          className={`px-2.5 py-1 text-xs font-mono font-black shrink-0 ${
                             isL1
                               ? 'bg-emerald-600 text-white'
                               : 'bg-amber-500 text-zinc-950'
@@ -418,8 +422,13 @@ export function ClubPicker() {
                   <div className="flex items-center gap-4">
                     <ClubBadge club={selectedClub} size="xl" />
                     <div>
-                      <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-                        {activeLeague?.name}
+                      <div className="text-[11px] font-mono uppercase tracking-wider text-zinc-500 dark:text-zinc-400 flex items-center gap-1.5">
+                        <CompetitionLogo
+                          logoUrl={activeLeague?.logoUrl}
+                          name={activeLeague?.name ?? 'Liga'}
+                          size="xs"
+                        />
+                        <span>{activeLeague?.name}</span>
                       </div>
                       <h3 className="text-xl font-bold tracking-tight leading-tight mt-0.5">
                         {selectedClub.name}
