@@ -1,4 +1,4 @@
-import { simulateMatchInstant } from '@/lib/engine/matchEngine';
+import { simulateMatchWeightedFast } from '@/lib/engine/matchEngine';
 import type { Club, Fixture, Player } from '@/lib/types/game';
 import type {
   WorkerFixtureOutcome,
@@ -96,7 +96,7 @@ export async function simulateFixturesOffThread(
         f.stage === 'FINAL' ||
         f.stage === 'PROMOTION_PLAYOFF' ||
         f.stage === 'RELEGATION_PLAYOFF';
-      const res = simulateMatchInstant(
+      const res = simulateMatchWeightedFast(
         homeClub,
         awayClub,
         squadsByClubId.get(homeClub.id) ?? [],

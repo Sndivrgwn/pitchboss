@@ -827,7 +827,8 @@ export function SquadTacticsView() {
               const slotKey = starterSlotByPlayerId.get(p.id);
               const isBench = benchSet.has(p.id);
               const isForeign = isForeignPlayer(p.nationality, userClub.leagueId);
-              const isRegistered = isNextMatchAfc || !isForeign || regForeignSet.has(p.id);
+              const isLeagueRegistered = !isForeign || regForeignSet.has(p.id);
+              const isRegistered = isNextMatchAfc || isLeagueRegistered;
               const canPlay = p.injuryWeeks === 0 && p.suspendedMatches === 0 && isRegistered;
               const previewFit = selectedSlotDef ? getPositionFit(p, selectedSlotDef.position) : null;
 
@@ -945,31 +946,45 @@ export function SquadTacticsView() {
                         <RefreshCw className="w-3 h-3" />
                         {Math.round((previewFit?.multiplier ?? 1) * 100)}%
                       </button>
-                    ) : p.injuryWeeks > 0 ? (
-                      <span className="text-[10px] font-mono px-2 py-1 rounded bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
-                        Cedera ({p.injuryWeeks}m)
-                      </span>
-                    ) : p.suspendedMatches > 0 ? (
-                      <span className="text-[10px] font-mono px-2 py-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
-                        Skors
-                      </span>
-                    ) : !isRegistered ? (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleReg(p.id)}
-                        disabled={!windowOpen}
-                        className="text-[10px] font-mono px-2 py-1 rounded border border-amber-500 text-amber-700 dark:text-amber-300 font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        {windowOpen ? '+ Daftar' : 'Non-Reg'}
-                      </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setInspectPlayerId(p.id)}
-                        className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold cursor-pointer"
-                      >
-                        Profil
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {p.injuryWeeks > 0 ? (
+                          <span className="text-[10px] font-mono px-1.5 py-1 rounded bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
+                            Cedera ({p.injuryWeeks}m)
+                          </span>
+                        ) : p.suspendedMatches > 0 ? (
+                          <span className="text-[10px] font-mono px-1.5 py-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
+                            Skors
+                          </span>
+                        ) : null}
+                        {isForeign && !isLeagueRegistered ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleReg(p.id)}
+                            disabled={!windowOpen}
+                            className="text-[10px] font-mono px-2 py-1 rounded border border-amber-500 text-amber-700 dark:text-amber-300 font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            {windowOpen ? '+ Daftar' : 'Non-Reg'}
+                          </button>
+                        ) : isForeign && isLeagueRegistered && windowOpen ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleReg(p.id)}
+                            className="text-[10px] font-mono px-2 py-1 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 active:bg-red-100 active:text-red-700 font-bold cursor-pointer"
+                            title="Ketuk untuk mencabut pendaftaran pemain asing ini"
+                          >
+                            ✓ Terdaftar
+                          </button>
+                        ) : p.injuryWeeks === 0 && p.suspendedMatches === 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setInspectPlayerId(p.id)}
+                            className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            Profil
+                          </button>
+                        ) : null}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -998,7 +1013,8 @@ export function SquadTacticsView() {
                   const slotKey = starterSlotByPlayerId.get(p.id);
                   const isBench = benchSet.has(p.id);
                   const isForeign = isForeignPlayer(p.nationality, userClub.leagueId);
-                  const isRegistered = isNextMatchAfc || !isForeign || regForeignSet.has(p.id);
+                  const isLeagueRegistered = !isForeign || regForeignSet.has(p.id);
+                  const isRegistered = isNextMatchAfc || isLeagueRegistered;
                   const canPlay = p.injuryWeeks === 0 && p.suspendedMatches === 0 && isRegistered;
                   const previewFit = selectedSlotDef
                     ? getPositionFit(p, selectedSlotDef.position)
@@ -1107,39 +1123,46 @@ export function SquadTacticsView() {
                             <RefreshCw className="w-2.5 h-2.5" />
                             {Math.round((previewFit?.multiplier ?? 1) * 100)}%
                           </button>
-                        ) : p.injuryWeeks > 0 ? (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
-                            {t.squad.injuredBadge} ({p.injuryWeeks}m)
-                          </span>
-                        ) : p.suspendedMatches > 0 ? (
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
-                            {t.squad.suspendedBadge}
-                          </span>
-                        ) : !isRegistered ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleReg(p.id)}
-                            disabled={!windowOpen}
-                            className="text-[10px] font-mono px-1.5 py-0.5 border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950 font-bold cursor-pointer disabled:opacity-50"
-                            title={
-                              windowOpen
-                                ? 'Klik untuk mendaftarkan pemain asing ini'
-                                : 'Pendaftaran terkunci di luar bursa transfer'
-                            }
-                          >
-                            {windowOpen ? '+ Daftarkan' : 'Tdk Terdaftar'}
-                          </button>
-                        ) : isForeign && windowOpen ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleReg(p.id)}
-                            className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 hover:bg-red-100 hover:text-red-700 font-bold cursor-pointer"
-                            title="Klik untuk mencabut pendaftaran pemain asing ini"
-                          >
-                            Terdaftar
-                          </button>
                         ) : (
-                          <span className="text-[10px] font-mono text-zinc-400">{t.squad.fitOk}</span>
+                          <div className="inline-flex items-center justify-end gap-1">
+                            {p.injuryWeeks > 0 ? (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
+                                {t.squad.injuredBadge} ({p.injuryWeeks}m)
+                              </span>
+                            ) : p.suspendedMatches > 0 ? (
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
+                                {t.squad.suspendedBadge}
+                              </span>
+                            ) : null}
+                            {isForeign && !isLeagueRegistered ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleReg(p.id)}
+                                disabled={!windowOpen}
+                                className="text-[10px] font-mono px-1.5 py-0.5 border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950 font-bold cursor-pointer disabled:opacity-50"
+                                title={
+                                  windowOpen
+                                    ? 'Klik untuk mendaftarkan pemain asing ini'
+                                    : 'Pendaftaran terkunci di luar bursa transfer'
+                                }
+                              >
+                                {windowOpen ? '+ Daftarkan' : 'Tdk Terdaftar'}
+                              </button>
+                            ) : isForeign && isLeagueRegistered && windowOpen ? (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleReg(p.id)}
+                                className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 hover:bg-red-100 hover:text-red-700 font-bold cursor-pointer"
+                                title="Klik untuk mencabut pendaftaran pemain asing ini"
+                              >
+                                Terdaftar
+                              </button>
+                            ) : p.injuryWeeks === 0 && p.suspendedMatches === 0 ? (
+                              <span className="text-[10px] font-mono text-zinc-400">
+                                {t.squad.fitOk}
+                              </span>
+                            ) : null}
+                          </div>
                         )}
                       </td>
                     </tr>

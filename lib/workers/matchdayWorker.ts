@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-import { simulateMatchInstant, type PlayerMatchDelta } from '@/lib/engine/matchEngine';
+import { simulateMatchWeightedFast, type PlayerMatchDelta } from '@/lib/engine/matchEngine';
 import type { Club, Fixture, Player } from '@/lib/types/game';
 
 export interface WorkerSimRequest {
@@ -36,7 +36,7 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       f.stage === 'PROMOTION_PLAYOFF' ||
       f.stage === 'RELEGATION_PLAYOFF';
 
-    const res = simulateMatchInstant(
+    const res = simulateMatchWeightedFast(
       homeClub,
       awayClub,
       squadsByClubId[homeClub.id] ?? [],

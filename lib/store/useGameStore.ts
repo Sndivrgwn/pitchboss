@@ -161,6 +161,7 @@ import {
   computeMatchRewards,
   pickClubNaturalFormation,
   simulateMatchInstant,
+  simulateMatchWeightedFast,
   type MatchResultSummary,
   type PlayerMatchDelta,
 } from '@/lib/engine/matchEngine';
@@ -649,11 +650,13 @@ function getSimulatedLeagueIds(
 function syncAllAIBestLineups(
   clubs: Club[],
   players: Player[],
-  userClubId?: string | null
+  userClubId?: string | null,
+  onlyClubIds?: Set<string>
 ): void {
   const byClub = new Map<string, Player[]>();
   for (const p of players) {
     if (!p.clubId) continue;
+    if (onlyClubIds && !onlyClubIds.has(p.clubId)) continue;
     let arr = byClub.get(p.clubId);
     if (!arr) {
       arr = [];
@@ -663,6 +666,7 @@ function syncAllAIBestLineups(
   }
   for (const c of clubs) {
     if (c.id === userClubId) continue;
+    if (onlyClubIds && !onlyClubIds.has(c.id)) continue;
     const sq = byClub.get(c.id) ?? [];
     if (sq.length === 0) continue;
     const { lineup, bench } = buildPureBestLineupForClub(c.tactics.formation, sq, c.leagueId);
@@ -3877,12 +3881,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const outcomeMap = new Map(workerOutcomes.map((o) => [o.fixtureId, o]));
 
     for (const f of dueFixtures) {
+      let matchDeltas: Record<string, PlayerMatchDelta>;
       if (f.id === userFixtureId && userResult) {
         f.played = true;
         f.homeGoals = userResult.homeGoals;
         f.awayGoals = userResult.awayGoals;
         f.penalties = userResult.penalties;
-        Object.assign(allDeltas, userResult.playerDeltas);
+        matchDeltas = userResult.playerDeltas;
+        Object.assign(allDeltas, matchDeltas);
       } else {
         const wo = outcomeMap.get(f.id);
         if (!wo) continue;
@@ -3890,7 +3896,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         f.homeGoals = wo.homeGoals;
         f.awayGoals = wo.awayGoals;
         f.penalties = wo.penalties;
-        Object.assign(allDeltas, wo.playerDeltas);
+        matchDeltas = wo.playerDeltas;
+        Object.assign(allDeltas, matchDeltas);
       }
 
       // Apply transparent match rewards (win/draw bonus, clean sheet, dynamic ticket income, red card fine, morale)
@@ -3900,10 +3907,17 @@ export const useGameStore = create<GameState>((set, get) => ({
       const hGoals = f.homeGoals ?? 0;
       const aGoals = f.awayGoals ?? 0;
 
+      // Count red cards from THIS fixture's deltas only (O(28) instead of O(N^2) over allDeltas!)
+      let hReds = 0;
+      let aReds = 0;
+      for (const d of Object.values(matchDeltas)) {
+        if (d.redCards <= 0) continue;
+        const cid = playersById.get(d.playerId)?.clubId;
+        if (hClub && cid === hClub.id) hReds += 1;
+        else if (aClub && cid === aClub.id) aReds += 1;
+      }
+
       if (hClub) {
-        const hReds = Object.values(allDeltas).filter(
-          (d) => d.redCards > 0 && playersById.get(d.playerId)?.clubId === hClub.id
-        ).length;
         const hReward = computeMatchRewards(hClub, true, hGoals, aGoals, hReds, leagueTier);
         // For user club at home, use dynamic attendance based on ticket price, form & history
         let ticketEur = hReward.ticketIncomeEur;
@@ -3958,9 +3972,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
 
       if (aClub) {
-        const aReds = Object.values(allDeltas).filter(
-          (d) => d.redCards > 0 && playersById.get(d.playerId)?.clubId === aClub.id
-        ).length;
         const aReward = computeMatchRewards(aClub, false, aGoals, hGoals, aReds, leagueTier);
         if (aClub.id === state.userClubId) {
           if (aReward.winBonusEur + aReward.cleanSheetBonusEur > 0) {
@@ -4375,7 +4386,26 @@ export const useGameStore = create<GameState>((set, get) => ({
           nextPlayerHistoryMd
         )
       : [];
-    syncAllAIBestLineups(aiClubsList, allPlayersList, state.userClubId);
+    // Only re-sync Best XI for AI clubs whose squad actually changed this matchday (or have incomplete lineups)
+    const dirtyAiClubIds = new Set<string>();
+    if (aiNews.length > 0) {
+      const clubIdByNameSync = new Map(aiClubsList.map((c) => [c.name, c.id]));
+      for (const tr of aiNews) {
+        const fromId = clubIdByNameSync.get(tr.fromClubName);
+        const toId = clubIdByNameSync.get(tr.toClubName);
+        if (fromId) dirtyAiClubIds.add(fromId);
+        if (toId) dirtyAiClubIds.add(toId);
+      }
+    }
+    for (const c of aiClubsList) {
+      if (c.id === state.userClubId) continue;
+      if (Object.keys(c.tactics.lineup).length < 11) {
+        dirtyAiClubIds.add(c.id);
+      }
+    }
+    if (dirtyAiClubIds.size > 0) {
+      syncAllAIBestLineups(aiClubsList, allPlayersList, state.userClubId, dirtyAiClubIds);
+    }
     // Dynamically sync user club's wageBudget with cash & wageAllocationPct
     if (userClubRef) {
       const userSq = getSquad(userClubRef.id);
@@ -4436,8 +4466,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Simulate Domestic Cup Round(s) if triggered on this matchday (supports 1 or 2 cups, 1-leg, 2-leg, and group+knockout!)
-    const nextCupMatches = structuredClone(state.cupMatches);
-    const dueCupMatches = nextCupMatches.filter((m) => !m.played && m.matchdayTrigger === md);
+    const hasDueCup = state.cupMatches.some((m) => !m.played && m.matchdayTrigger === md);
+    const nextCupMatches = hasDueCup ? structuredClone(state.cupMatches) : state.cupMatches;
+    const dueCupMatches = hasDueCup
+      ? nextCupMatches.filter((m) => !m.played && m.matchdayTrigger === md)
+      : [];
     let nextManager = structuredClone(state.managerProfile);
     if (dueCupMatches.length > 0) {
       for (const cm of dueCupMatches) {
@@ -4447,7 +4480,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         const isGroupMatch = cm.roundIndex === 0;
         const isLeg1 = cm.leg === 1;
         const isLeg2 = cm.leg === 2;
-        const res = simulateMatchInstant(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+        const res = simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
           neutralVenue: cm.roundIndex === 5,
           allowPenalties: !isGroupMatch && !isLeg1 && !isLeg2,
         });
@@ -4551,9 +4584,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Simulate AFC Continental Competitions (ACLE, ACL2, ACGL) triggered on this matchday
-    const nextAfcTournaments = structuredClone(state.afcTournaments);
+    const hasDueAfc = state.afcTournaments.some((t) =>
+      t.matches.some((m) => !m.played && m.matchdayTrigger === md)
+    );
+    const nextAfcTournaments = hasDueAfc
+      ? structuredClone(state.afcTournaments)
+      : state.afcTournaments;
     const nextAfcChampionsHistory = [...state.afcChampionsHistory];
-    for (const tourn of nextAfcTournaments) {
+    for (const tourn of hasDueAfc ? nextAfcTournaments : []) {
       const dueAfc = tourn.matches.filter((m) => !m.played && m.matchdayTrigger === md);
       if (dueAfc.length === 0) continue;
 
@@ -4563,7 +4601,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (!hClub || !aClub) continue;
         const isGroupOrLeague = am.stage === 'GROUP' || am.stage === 'LEAGUE';
         const isSingleLegKnockout = !isGroupOrLeague && !am.leg;
-        const res = simulateMatchInstant(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+        const res = simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
           neutralVenue: Boolean(am.neutralVenue),
           allowPenalties: isSingleLegKnockout,
         });
@@ -5162,7 +5200,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     const players = state.players.map(clonePlayerFast);
     const clubsById = new Map(clubs.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
-    const getSquad = (cid: string) => players.filter((p) => p.clubId === cid);
+    const squadsByClubId = new Map<string, Player[]>();
+    for (const p of players) {
+      if (!p.clubId) continue;
+      let list = squadsByClubId.get(p.clubId);
+      if (!list) {
+        list = [];
+        squadsByClubId.set(p.clubId, list);
+      }
+      list.push(p);
+    }
+    const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
 
     // Apply player match deltas (stamina, goals, assists, rating) for the user's live AFC match
     for (const [pid, delta] of Object.entries(userResult.playerDeltas)) {
@@ -5205,7 +5253,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
         const res = isUserMatch
           ? userResult
-          : simulateMatchInstant(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+          : simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
               neutralVenue: Boolean(am.neutralVenue),
               allowPenalties: isSingleLegKnockout,
               unlimitedForeign: true,
@@ -5416,7 +5464,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     const players = state.players.map(clonePlayerFast);
     const clubsById = new Map(clubs.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
-    const getSquad = (cid: string) => players.filter((p) => p.clubId === cid);
+    const squadsByClubId = new Map<string, Player[]>();
+    for (const p of players) {
+      if (!p.clubId) continue;
+      let list = squadsByClubId.get(p.clubId);
+      if (!list) {
+        list = [];
+        squadsByClubId.set(p.clubId, list);
+      }
+      list.push(p);
+    }
+    const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
 
     for (const [pid, delta] of Object.entries(userResult.playerDeltas)) {
       const p = playersById.get(pid);
@@ -5450,7 +5508,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       const isUserMatch = cm.id === cupMatchId;
       const res = isUserMatch
         ? userResult
-        : simulateMatchInstant(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+        : simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
             neutralVenue: cm.roundIndex === 5,
             allowPenalties: true,
           });

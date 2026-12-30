@@ -72,6 +72,7 @@ export function CompetitionsView() {
   );
   const [showCup, setShowCup] = useState(false);
   const [activeCupIdx, setActiveCupIdx] = useState(0);
+  const [cupGroupView, setCupGroupView] = useState<'standings' | 'fixtures'>('standings');
   const [showAfc, setShowAfc] = useState(false);
   const [showRankings, setShowRankings] = useState(false);
   const [subView, setSubView] = useState<'standings' | 'clubStats' | 'fixtures' | 'stats' | 'info'>('standings');
@@ -526,13 +527,306 @@ export function CompetitionsView() {
                 {[5, 4, 3, 2, 1, 0].map((rIdx) => {
                   const roundMatches = visibleCupMatches.filter((m) => m.roundIndex === rIdx);
                   if (roundMatches.length === 0) return null;
+
+                  // Dedicated Group Stage Standings + Fixtures view for GROUP_KNOCKOUT cups
+                  if (rIdx === 0) {
+                    const groupMap = new Map<string, typeof roundMatches>();
+                    for (const m of roundMatches) {
+                      const gKey = m.groupName ?? 'Grup A';
+                      const arr = groupMap.get(gKey) ?? [];
+                      arr.push(m);
+                      groupMap.set(gKey, arr);
+                    }
+                    const groupNames = Array.from(groupMap.keys()).sort();
+                    const triggerMds = Array.from(
+                      new Set(roundMatches.map((m) => m.matchdayTrigger))
+                    ).sort((a, b) => a - b);
+
+                    return (
+                      <section
+                        key={rIdx}
+                        className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
+                      >
+                        <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
+                            <span>Fase Grup ({groupNames.length} Grup)</span>
+                            <span className="text-zinc-400">•</span>
+                            <span>
+                              Pekan {triggerMds[0]}
+                              {triggerMds.length > 1 ? `–${triggerMds[triggerMds.length - 1]}` : ''}
+                            </span>
+                          </div>
+                          <div className="flex gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setCupGroupView('standings')}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                                cupGroupView === 'standings'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white dark:bg-[#0B0D10] border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              Klasemen Grup
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCupGroupView('fixtures')}
+                              className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                                cupGroupView === 'fixtures'
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-white dark:bg-[#0B0D10] border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300'
+                              }`}
+                            >
+                              Jadwal & Hasil
+                            </button>
+                          </div>
+                        </div>
+
+                        {cupGroupView === 'standings' ? (
+                          <div className="p-4 space-y-3">
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                              {groupNames.map((gName) => {
+                                const gms = groupMap.get(gName) ?? [];
+                                const tableMap = new Map<
+                                  string,
+                                  {
+                                    clubId: string;
+                                    played: number;
+                                    won: number;
+                                    drawn: number;
+                                    lost: number;
+                                    gf: number;
+                                    ga: number;
+                                    gd: number;
+                                    pts: number;
+                                  }
+                                >();
+                                const ensureRow = (cid: string) => {
+                                  let row = tableMap.get(cid);
+                                  if (!row) {
+                                    row = {
+                                      clubId: cid,
+                                      played: 0,
+                                      won: 0,
+                                      drawn: 0,
+                                      lost: 0,
+                                      gf: 0,
+                                      ga: 0,
+                                      gd: 0,
+                                      pts: 0,
+                                    };
+                                    tableMap.set(cid, row);
+                                  }
+                                  return row;
+                                };
+                                for (const m of gms) {
+                                  const hr = ensureRow(m.homeClubId);
+                                  const ar = ensureRow(m.awayClubId);
+                                  if (!m.played) continue;
+                                  const hg = m.homeGoals ?? 0;
+                                  const ag = m.awayGoals ?? 0;
+                                  hr.played += 1;
+                                  ar.played += 1;
+                                  hr.gf += hg;
+                                  hr.ga += ag;
+                                  hr.gd = hr.gf - hr.ga;
+                                  ar.gf += ag;
+                                  ar.ga += hg;
+                                  ar.gd = ar.gf - ar.ga;
+                                  if (hg > ag) {
+                                    hr.won += 1;
+                                    hr.pts += 3;
+                                    ar.lost += 1;
+                                  } else if (ag > hg) {
+                                    ar.won += 1;
+                                    ar.pts += 3;
+                                    hr.lost += 1;
+                                  } else {
+                                    hr.drawn += 1;
+                                    ar.drawn += 1;
+                                    hr.pts += 1;
+                                    ar.pts += 1;
+                                  }
+                                }
+                                const rows = Array.from(tableMap.values()).sort(
+                                  (a, b) =>
+                                    b.pts - a.pts ||
+                                    b.gd - a.gd ||
+                                    b.gf - a.gf ||
+                                    (clubMap.get(a.clubId)?.name ?? '').localeCompare(
+                                      clubMap.get(b.clubId)?.name ?? ''
+                                    )
+                                );
+
+                                return (
+                                  <div
+                                    key={gName}
+                                    className="border border-zinc-200 dark:border-zinc-800 overflow-hidden"
+                                  >
+                                    <div className="px-3 py-2 bg-zinc-50 dark:bg-[#0E1116] border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+                                      <span className="text-xs font-mono font-black uppercase tracking-wider">
+                                        {gName}
+                                      </span>
+                                      <span className="text-[10px] font-mono text-zinc-500">
+                                        {gms.filter((x) => x.played).length}/{gms.length} laga
+                                      </span>
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                      <table className="w-full text-xs">
+                                        <thead>
+                                          <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                                            <th className="py-1.5 pl-2.5 pr-1 text-left w-7">#</th>
+                                            <th className="py-1.5 px-1 text-left">Klub</th>
+                                            <th className="py-1.5 px-1.5 text-right">M</th>
+                                            <th className="py-1.5 px-1.5 text-right">Mn</th>
+                                            <th className="py-1.5 px-1.5 text-right">S</th>
+                                            <th className="py-1.5 px-1.5 text-right">K</th>
+                                            <th className="py-1.5 px-1.5 text-right">SG</th>
+                                            <th className="py-1.5 pl-1.5 pr-2.5 text-right">Poin</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                                          {rows.map((r, idx) => {
+                                            const c = clubMap.get(r.clubId);
+                                            if (!c) return null;
+                                            const isUser = c.id === userClubId;
+                                            const qualifies = idx < 2;
+                                            return (
+                                              <tr
+                                                key={c.id}
+                                                className={`${
+                                                  qualifies
+                                                    ? 'border-l-2 border-l-emerald-500'
+                                                    : 'border-l-2 border-l-transparent'
+                                                } ${
+                                                  isUser
+                                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
+                                                    : ''
+                                                }`}
+                                              >
+                                                <td className="py-1.5 pl-2 pr-1 font-mono text-zinc-500 tabular-nums">
+                                                  {idx + 1}
+                                                </td>
+                                                <td className="py-1.5 px-1">
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => setInspectClubId(c.id)}
+                                                    className="flex items-center gap-1.5 min-w-0 hover:underline cursor-pointer text-left"
+                                                  >
+                                                    <ClubBadge club={c} size="xs" />
+                                                    <span className="truncate max-w-[140px] sm:max-w-[190px]">
+                                                      {c.name}
+                                                    </span>
+                                                  </button>
+                                                </td>
+                                                <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                                                  {r.played}
+                                                </td>
+                                                <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                                                  {r.won}
+                                                </td>
+                                                <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                                                  {r.drawn}
+                                                </td>
+                                                <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                                                  {r.lost}
+                                                </td>
+                                                <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                                                  {r.gd > 0 ? `+${r.gd}` : r.gd}
+                                                </td>
+                                                <td className="py-1.5 pl-1.5 pr-2.5 text-right font-mono font-black tabular-nums">
+                                                  {r.pts}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center gap-2 text-[11px] font-mono text-zinc-500">
+                              <span className="inline-block w-2.5 h-2.5 bg-emerald-500" />
+                              <span>2 tim teratas tiap grup lolos ke Fase Gugur</span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="p-4 space-y-4">
+                            {groupNames.map((gName) => {
+                              const gms = [...(groupMap.get(gName) ?? [])].sort(
+                                (a, b) => a.matchdayTrigger - b.matchdayTrigger
+                              );
+                              return (
+                                <div
+                                  key={gName}
+                                  className="border border-zinc-200 dark:border-zinc-800"
+                                >
+                                  <div className="px-3 py-1.5 bg-zinc-50 dark:bg-[#0E1116] border-b border-zinc-200 dark:border-zinc-800 text-[11px] font-mono font-black uppercase">
+                                    {gName}
+                                  </div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
+                                    {gms.map((m) => {
+                                      const h = clubMap.get(m.homeClubId);
+                                      const a = clubMap.get(m.awayClubId);
+                                      if (!h || !a) return null;
+                                      const isUser = h.id === userClubId || a.id === userClubId;
+                                      return (
+                                        <div
+                                          key={m.id}
+                                          className={`px-3 py-2 bg-white dark:bg-[#13161B] flex items-center justify-between gap-2 text-xs ${
+                                            isUser
+                                              ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
+                                              : ''
+                                          }`}
+                                        >
+                                          <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                            P{m.matchdayTrigger}
+                                          </span>
+                                          <button
+                                            onClick={() => setInspectClubId(h.id)}
+                                            className="flex items-center gap-1.5 min-w-0 flex-1 justify-end cursor-pointer"
+                                          >
+                                            <span className="truncate">{h.name}</span>
+                                            <ClubBadge club={h} size="xs" />
+                                          </button>
+                                          <div className="font-mono font-black px-2 text-center shrink-0 tabular-nums">
+                                            {m.played ? (
+                                              <span>
+                                                {m.homeGoals}–{m.awayGoals}
+                                              </span>
+                                            ) : (
+                                              <span className="text-zinc-400">vs</span>
+                                            )}
+                                          </div>
+                                          <button
+                                            onClick={() => setInspectClubId(a.id)}
+                                            className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
+                                          >
+                                            <ClubBadge club={a} size="xs" />
+                                            <span className="truncate">{a.name}</span>
+                                          </button>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  }
+
                   return (
                     <section
                       key={rIdx}
                       className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
                     >
                       <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
-                        <span>{rIdx === 0 ? 'Fase Grup' : roundMatches[0].roundName}</span>
+                        <span>{roundMatches[0].roundName}</span>
                         <span>Pekan {roundMatches[0].matchdayTrigger}</span>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
