@@ -39,6 +39,7 @@ export function CompetitionLogo({ logoUrl, name, size = 'sm' }: CompetitionLogoP
         alt={name}
         className="w-full h-full object-contain"
         loading="lazy"
+        decoding="async"
       />
     </span>
   );

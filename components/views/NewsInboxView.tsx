@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeftRight,
   Bell,
@@ -15,13 +16,17 @@ import {
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
-import { NegotiationModal } from '@/components/NegotiationModal';
+const NegotiationModal = dynamic(
+  () => import('@/components/NegotiationModal').then((m) => m.NegotiationModal),
+  { ssr: false }
+);
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
   isTransferWindowOpen,
   type IncomingTransferOffer,
   type NewsCategory,
 } from '@/lib/engine/managementEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -60,7 +65,24 @@ export function NewsInboxView() {
     startNextSeason,
     openPlayerProfile,
     openClubProfile,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      currentMatchday: s.currentMatchday,
+      clubs: s.clubs,
+      newsItems: s.newsItems,
+      incomingOffers: s.incomingOffers,
+      jobOffers: s.jobOffers,
+      lastSeasonResolution: s.lastSeasonResolution,
+      markNewsRead: s.markNewsRead,
+      markAllNewsRead: s.markAllNewsRead,
+      rejectIncomingOffer: s.rejectIncomingOffer,
+      acceptMidSeasonJobOffer: s.acceptMidSeasonJobOffer,
+      startNextSeason: s.startNextSeason,
+      openPlayerProfile: s.openPlayerProfile,
+      openClubProfile: s.openClubProfile,
+    }))
+  );
 
   const pendingOffers = useMemo(
     () => incomingOffers.filter((o) => o.status === 'PENDING'),
@@ -85,13 +107,15 @@ export function NewsInboxView() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <NegotiationModal
-        open={activeOffer !== null}
-        mode="incoming_offer"
-        playerId={activeOffer?.playerId ?? null}
-        incomingOffer={activeOffer}
-        onClose={() => setActiveOffer(null)}
-      />
+      {activeOffer !== null && (
+        <NegotiationModal
+          open={true}
+          mode="incoming_offer"
+          playerId={activeOffer.playerId}
+          incomingOffer={activeOffer}
+          onClose={() => setActiveOffer(null)}
+        />
+      )}
 
       {/* Header Banner */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 flex flex-wrap items-center justify-between gap-3">

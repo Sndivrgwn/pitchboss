@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/cam-liga-1.png"
+      "logoUrl": "/logos/competitions/cam-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Svay Rieng",
       "stadiumName": "Svay Rieng Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/svay-rieng.png",
+      "logoUrl": "/logos/svay-rieng.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 65,
@@ -70,7 +70,7 @@
       "city": "Phnom Penh",
       "stadiumName": "Smart RSN Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/phnom-penh-crown.png",
+      "logoUrl": "/logos/phnom-penh-crown.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 65,
@@ -118,7 +118,7 @@
       "city": "Phnom Penh",
       "stadiumName": "Prince Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/visakha.png",
+      "logoUrl": "/logos/visakha.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#F4C430",
       "reputation": 63,
@@ -166,7 +166,7 @@
       "city": "Phnom Penh",
       "stadiumName": "Olympic Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/boeung-ket.png",
+      "logoUrl": "/logos/boeung-ket.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#F4C430",
       "reputation": 65,
@@ -214,7 +214,7 @@
       "city": "Phnom Penh",
       "stadiumName": "Kampong Speu Stadium",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/nagaworld.png",
+      "logoUrl": "/logos/nagaworld.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 64,
@@ -262,7 +262,7 @@
       "city": "Siem Reap",
       "stadiumName": "Hanuman Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/angkor-tiger.png",
+      "logoUrl": "/logos/angkor-tiger.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 64,
@@ -310,7 +310,7 @@
       "city": "Phnom Penh",
       "stadiumName": "Old Stadium",
       "stadiumCapacity": 8000,
-      "logoUrl": "/logos/tiffy-army.png",
+      "logoUrl": "/logos/tiffy-army.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#002366",
       "reputation": 64,
@@ -358,7 +358,7 @@
       "city": "Takeo",
       "stadiumName": "Takeo Stadium",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/kirivong.png",
+      "logoUrl": "/logos/kirivong.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 65,
@@ -406,7 +406,7 @@
       "city": "Phnom Penh",
       "stadiumName": "AIA Stadium",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/isi-dangkor.png",
+      "logoUrl": "/logos/isi-dangkor.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 64,
@@ -491,7 +491,8 @@
           "prey-veng-p14",
           "prey-veng-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/prey-veng.webp"
     }
   ],
   "players": [

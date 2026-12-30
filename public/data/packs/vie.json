@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/vie-liga-1.png"
+      "logoUrl": "/logos/competitions/vie-liga-1.webp"
     },
     {
       "id": "vie-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/vie-liga-2.png"
+      "logoUrl": "/logos/competitions/vie-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "nam-dinh-p17"
         ]
       },
-      "logoUrl": "/logos/nam-dinh.png"
+      "logoUrl": "/logos/nam-dinh.webp"
     },
     {
       "id": "cahn",
@@ -118,7 +118,7 @@
           "cahn-p21"
         ]
       },
-      "logoUrl": "/logos/cahn.png"
+      "logoUrl": "/logos/cahn.webp"
     },
     {
       "id": "hanoi-fc",
@@ -166,7 +166,7 @@
           "hanoi-fc-p20"
         ]
       },
-      "logoUrl": "/logos/hanoi-fc.png"
+      "logoUrl": "/logos/hanoi-fc.webp"
     },
     {
       "id": "viettel",
@@ -214,7 +214,7 @@
           "viettel-p21"
         ]
       },
-      "logoUrl": "/logos/viettel.png"
+      "logoUrl": "/logos/viettel.webp"
     },
     {
       "id": "thanh-hoa",
@@ -262,7 +262,7 @@
           "thanh-hoa-p20"
         ]
       },
-      "logoUrl": "/logos/thanh-hoa.png"
+      "logoUrl": "/logos/thanh-hoa.webp"
     },
     {
       "id": "binh-duong",
@@ -310,7 +310,7 @@
           "binh-duong-p21"
         ]
       },
-      "logoUrl": "/logos/binh-duong.png"
+      "logoUrl": "/logos/binh-duong.webp"
     },
     {
       "id": "hai-phong",
@@ -358,7 +358,7 @@
           "hai-phong-p23"
         ]
       },
-      "logoUrl": "/logos/hai-phong.png"
+      "logoUrl": "/logos/hai-phong.webp"
     },
     {
       "id": "ho-chi-minh",
@@ -406,7 +406,7 @@
           "ho-chi-minh-p18"
         ]
       },
-      "logoUrl": "/logos/ho-chi-minh.png"
+      "logoUrl": "/logos/ho-chi-minh.webp"
     },
     {
       "id": "hagl",
@@ -454,7 +454,7 @@
           "hagl-p15"
         ]
       },
-      "logoUrl": "/logos/hagl.png"
+      "logoUrl": "/logos/hagl.webp"
     },
     {
       "id": "ha-tinh",
@@ -502,7 +502,7 @@
           "ha-tinh-p20"
         ]
       },
-      "logoUrl": "/logos/ha-tinh.png"
+      "logoUrl": "/logos/ha-tinh.webp"
     },
     {
       "id": "binh-dinh",
@@ -550,7 +550,7 @@
           "binh-dinh-p18"
         ]
       },
-      "logoUrl": "/logos/binh-dinh.jpg"
+      "logoUrl": "/logos/binh-dinh.webp"
     },
     {
       "id": "slna",
@@ -598,7 +598,7 @@
           "slna-p17"
         ]
       },
-      "logoUrl": "/logos/slna.png"
+      "logoUrl": "/logos/slna.webp"
     },
     {
       "id": "quang-nam",
@@ -646,7 +646,7 @@
           "quang-nam-p15"
         ]
       },
-      "logoUrl": "/logos/quang-nam.png"
+      "logoUrl": "/logos/quang-nam.webp"
     },
     {
       "id": "da-nang",
@@ -694,7 +694,7 @@
           "da-nang-p14"
         ]
       },
-      "logoUrl": "/logos/da-nang.png"
+      "logoUrl": "/logos/da-nang.webp"
     },
     {
       "id": "ninh-binh",
@@ -741,7 +741,8 @@
           "ninh-binh-p16",
           "ninh-binh-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/ninh-binh.webp"
     },
     {
       "id": "binh-phuoc",
@@ -788,7 +789,8 @@
           "binh-phuoc-p15",
           "binh-phuoc-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/binh-phuoc.webp"
     },
     {
       "id": "pvf-cand",
@@ -835,7 +837,8 @@
           "pvf-cand-p16",
           "pvf-cand-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/pvf-cand.webp"
     },
     {
       "id": "khanh-hoa",
@@ -882,7 +885,8 @@
           "khanh-hoa-p12",
           "khanh-hoa-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/khanh-hoa.webp"
     },
     {
       "id": "ba-ria",
@@ -929,7 +933,8 @@
           "ba-ria-p20",
           "ba-ria-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/ba-ria.webp"
     },
     {
       "id": "long-an",
@@ -976,7 +981,8 @@
           "long-an-p16",
           "long-an-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/long-an.webp"
     },
     {
       "id": "dong-thap",
@@ -1023,7 +1029,8 @@
           "dong-thap-p20",
           "dong-thap-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/dong-thap.webp"
     },
     {
       "id": "hue-fc",
@@ -1070,7 +1077,8 @@
           "hue-fc-p12",
           "hue-fc-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/hue-fc.webp"
     },
     {
       "id": "hoa-binh",
@@ -1117,7 +1125,8 @@
           "hoa-binh-p22",
           "hoa-binh-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/hoa-binh.webp"
     },
     {
       "id": "dong-nai",
@@ -1164,7 +1173,8 @@
           "dong-nai-p17",
           "dong-nai-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/dong-nai.webp"
     }
   ],
   "players": [

@@ -14,6 +14,7 @@ import {
   type AutoPickMode,
 } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
 import {
@@ -83,7 +84,26 @@ export function SquadTacticsView() {
     autoPickUserLineup,
     toggleForeignRegistration,
     openPlayerProfile,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      players: s.players,
+      afcTournaments: s.afcTournaments,
+      registeredForeignIds: s.registeredForeignIds,
+      autoPickMode: s.autoPickMode,
+      setUserFormation: s.setUserFormation,
+      setUserMentality: s.setUserMentality,
+      assignPlayerToSlot: s.assignPlayerToSlot,
+      setAutoPickMode: s.setAutoPickMode,
+      autoPickUserLineup: s.autoPickUserLineup,
+      toggleForeignRegistration: s.toggleForeignRegistration,
+      openPlayerProfile: s.openPlayerProfile,
+    }))
+  );
   const t = getT(language);
 
   const [mobilePane, setMobilePane] = useState<'pitch' | 'squad'>('pitch');

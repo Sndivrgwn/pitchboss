@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/idn-liga-1.png"
+      "logoUrl": "/logos/competitions/idn-liga-1.webp"
     },
     {
       "id": "idn-liga-2",
@@ -54,7 +54,7 @@
       ],
       "promotionSpots": 3,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/idn-liga-2.png"
+      "logoUrl": "/logos/competitions/idn-liga-2.webp"
     }
   ],
   "clubs": [
@@ -104,7 +104,7 @@
           "persib-p15"
         ]
       },
-      "logoUrl": "/logos/persib.png"
+      "logoUrl": "/logos/persib.webp"
     },
     {
       "id": "persija",
@@ -152,7 +152,7 @@
           "persija-p18"
         ]
       },
-      "logoUrl": "/logos/persija.png"
+      "logoUrl": "/logos/persija.webp"
     },
     {
       "id": "borneo",
@@ -200,7 +200,7 @@
           "borneo-p21"
         ]
       },
-      "logoUrl": "/logos/borneo.png"
+      "logoUrl": "/logos/borneo.webp"
     },
     {
       "id": "dewa-united",
@@ -248,7 +248,7 @@
           "dewa-united-p19"
         ]
       },
-      "logoUrl": "/logos/dewa-united.png"
+      "logoUrl": "/logos/dewa-united.webp"
     },
     {
       "id": "persebaya",
@@ -296,7 +296,7 @@
           "persebaya-p17"
         ]
       },
-      "logoUrl": "/logos/persebaya.png"
+      "logoUrl": "/logos/persebaya.webp"
     },
     {
       "id": "bali-united",
@@ -344,7 +344,7 @@
           "bali-united-p20"
         ]
       },
-      "logoUrl": "/logos/bali-united.png"
+      "logoUrl": "/logos/bali-united.webp"
     },
     {
       "id": "psm",
@@ -392,7 +392,7 @@
           "psm-p25"
         ]
       },
-      "logoUrl": "/logos/psm.png"
+      "logoUrl": "/logos/psm.webp"
     },
     {
       "id": "malut-united",
@@ -440,7 +440,7 @@
           "malut-united-p27"
         ]
       },
-      "logoUrl": "/logos/malut-united.png"
+      "logoUrl": "/logos/malut-united.webp"
     },
     {
       "id": "arema",
@@ -488,7 +488,7 @@
           "arema-p15"
         ]
       },
-      "logoUrl": "/logos/arema.png"
+      "logoUrl": "/logos/arema.webp"
     },
     {
       "id": "persik",
@@ -536,7 +536,7 @@
           "persik-p16"
         ]
       },
-      "logoUrl": "/logos/persik.png"
+      "logoUrl": "/logos/persik.webp"
     },
     {
       "id": "madura-united",
@@ -584,7 +584,7 @@
           "madura-united-p24"
         ]
       },
-      "logoUrl": "/logos/madura-united.png"
+      "logoUrl": "/logos/madura-united.webp"
     },
     {
       "id": "persita",
@@ -632,7 +632,7 @@
           "persita-p26"
         ]
       },
-      "logoUrl": "/logos/persita.png"
+      "logoUrl": "/logos/persita.webp"
     },
     {
       "id": "bhayangkara",
@@ -680,7 +680,7 @@
           "bhayangkara-p10"
         ]
       },
-      "logoUrl": "/logos/bhayangkara.png"
+      "logoUrl": "/logos/bhayangkara.webp"
     },
     {
       "id": "psim",
@@ -728,7 +728,7 @@
           "psim-p20"
         ]
       },
-      "logoUrl": "/logos/psim.png"
+      "logoUrl": "/logos/psim.webp"
     },
     {
       "id": "persis",
@@ -776,7 +776,7 @@
           "persis-p20"
         ]
       },
-      "logoUrl": "/logos/persis.png"
+      "logoUrl": "/logos/persis.webp"
     },
     {
       "id": "semen-padang",
@@ -824,7 +824,7 @@
           "semen-padang-p21"
         ]
       },
-      "logoUrl": "/logos/semen-padang.png"
+      "logoUrl": "/logos/semen-padang.webp"
     },
     {
       "id": "persijap",
@@ -872,7 +872,7 @@
           "persijap-p25"
         ]
       },
-      "logoUrl": "/logos/persijap.png"
+      "logoUrl": "/logos/persijap.webp"
     },
     {
       "id": "psbs-biak",
@@ -920,7 +920,7 @@
           "psbs-biak-p21"
         ]
       },
-      "logoUrl": "/logos/psbs-biak.jpg"
+      "logoUrl": "/logos/psbs-biak.webp"
     },
     {
       "id": "garudayaksa",
@@ -969,7 +969,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/garudayaksa.png"
+      "logoUrl": "/logos/garudayaksa.webp"
     },
     {
       "id": "adhyaksa",
@@ -1018,7 +1018,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/adhyaksa.png"
+      "logoUrl": "/logos/adhyaksa.webp"
     },
     {
       "id": "bekasi-city",
@@ -1067,7 +1067,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/bekasi-city.png"
+      "logoUrl": "/logos/bekasi-city.webp"
     },
     {
       "id": "persiraja",
@@ -1116,7 +1116,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/persiraja.png"
+      "logoUrl": "/logos/persiraja.webp"
     },
     {
       "id": "psms-medan",
@@ -1165,7 +1165,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/psms-medan.png"
+      "logoUrl": "/logos/psms-medan.webp"
     },
     {
       "id": "psps-pekanbaru",
@@ -1214,7 +1214,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/psps-pekanbaru.jpeg"
+      "logoUrl": "/logos/psps-pekanbaru.webp"
     },
     {
       "id": "persikad",
@@ -1263,7 +1263,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/persikad.png"
+      "logoUrl": "/logos/persikad.webp"
     },
     {
       "id": "sumsel-united",
@@ -1312,7 +1312,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/sumsel-united.png"
+      "logoUrl": "/logos/sumsel-united.webp"
     },
     {
       "id": "persekat",
@@ -1361,7 +1361,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/persekat.jpeg"
+      "logoUrl": "/logos/persekat.webp"
     },
     {
       "id": "sriwijaya",
@@ -1410,7 +1410,7 @@
         ]
       },
       "groupId": "idn-liga-2-west",
-      "logoUrl": "/logos/sriwijaya.png"
+      "logoUrl": "/logos/sriwijaya.webp"
     },
     {
       "id": "pss-sleman",
@@ -1459,7 +1459,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/pss-sleman.png"
+      "logoUrl": "/logos/pss-sleman.webp"
     },
     {
       "id": "barito-putera",
@@ -1508,7 +1508,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/barito-putera.png"
+      "logoUrl": "/logos/barito-putera.webp"
     },
     {
       "id": "persipura",
@@ -1557,7 +1557,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/persipura.png"
+      "logoUrl": "/logos/persipura.webp"
     },
     {
       "id": "psis-semarang",
@@ -1606,7 +1606,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/psis-semarang.png"
+      "logoUrl": "/logos/psis-semarang.webp"
     },
     {
       "id": "persela",
@@ -1655,7 +1655,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/persela.png"
+      "logoUrl": "/logos/persela.webp"
     },
     {
       "id": "deltras",
@@ -1704,7 +1704,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/deltras.png"
+      "logoUrl": "/logos/deltras.webp"
     },
     {
       "id": "kendal-tornado",
@@ -1753,7 +1753,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/kendal-tornado.png"
+      "logoUrl": "/logos/kendal-tornado.webp"
     },
     {
       "id": "persiba",
@@ -1802,7 +1802,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/persiba.png"
+      "logoUrl": "/logos/persiba.webp"
     },
     {
       "id": "persiku",
@@ -1851,7 +1851,7 @@
         ]
       },
       "groupId": "idn-liga-2-east",
-      "logoUrl": "/logos/persiku.png"
+      "logoUrl": "/logos/persiku.webp"
     },
     {
       "id": "persipal",
@@ -1899,7 +1899,8 @@
           "persipal-p22"
         ]
       },
-      "groupId": "idn-liga-2-east"
+      "groupId": "idn-liga-2-east",
+      "logoUrl": "/logos/persipal.webp"
     }
   ],
   "players": [

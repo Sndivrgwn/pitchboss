@@ -15,7 +15,8 @@ import {
   simulateMatchInstant,
   stepMatchMinute,
 } from '../lib/engine/matchEngine';
-import { DatabaseSchema, type Club, type Player } from '../lib/types/game';
+import type { Club, Player } from '../lib/types/game';
+import { DatabaseSchema } from '../lib/types/gameSchemas';
 import { formatMoney } from '../lib/utils/currency';
 import { getPositionFit } from '../lib/utils/positions';
 

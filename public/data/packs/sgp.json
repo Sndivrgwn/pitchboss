@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/sgp-liga-1.png"
+      "logoUrl": "/logos/competitions/sgp-liga-1.webp"
     },
     {
       "id": "sgp-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/sgp-liga-2.png"
+      "logoUrl": "/logos/competitions/sgp-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "lion-city-p16"
         ]
       },
-      "logoUrl": "/logos/lion-city.png"
+      "logoUrl": "/logos/lion-city.webp"
     },
     {
       "id": "tampines",
@@ -118,7 +118,7 @@
           "tampines-p24"
         ]
       },
-      "logoUrl": "/logos/tampines.png"
+      "logoUrl": "/logos/tampines.webp"
     },
     {
       "id": "geylang",
@@ -166,7 +166,7 @@
           "geylang-p21"
         ]
       },
-      "logoUrl": "/logos/geylang.png"
+      "logoUrl": "/logos/geylang.webp"
     },
     {
       "id": "albirex-sg",
@@ -214,7 +214,7 @@
           "albirex-sg-p23"
         ]
       },
-      "logoUrl": "/logos/albirex-sg.png"
+      "logoUrl": "/logos/albirex-sg.webp"
     },
     {
       "id": "balestier",
@@ -262,7 +262,7 @@
           "balestier-p26"
         ]
       },
-      "logoUrl": "/logos/balestier.png"
+      "logoUrl": "/logos/balestier.webp"
     },
     {
       "id": "hougang",
@@ -310,7 +310,7 @@
           "hougang-p19"
         ]
       },
-      "logoUrl": "/logos/hougang.png"
+      "logoUrl": "/logos/hougang.webp"
     },
     {
       "id": "dpmm",
@@ -358,7 +358,7 @@
           "dpmm-p23"
         ]
       },
-      "logoUrl": "/logos/dpmm.png"
+      "logoUrl": "/logos/dpmm.webp"
     },
     {
       "id": "tanjong-pagar",
@@ -406,7 +406,7 @@
           "tanjong-pagar-p20"
         ]
       },
-      "logoUrl": "/logos/tanjong-pagar.png"
+      "logoUrl": "/logos/tanjong-pagar.webp"
     },
     {
       "id": "young-lions",
@@ -454,7 +454,7 @@
           "young-lions-p27"
         ]
       },
-      "logoUrl": "/logos/young-lions.png"
+      "logoUrl": "/logos/young-lions.webp"
     },
     {
       "id": "warriors-sg",
@@ -502,7 +502,7 @@
           "warriors-sg-p16"
         ]
       },
-      "logoUrl": "/logos/warriors-sg.png"
+      "logoUrl": "/logos/warriors-sg.webp"
     },
     {
       "id": "singapore-khalsa",
@@ -549,7 +549,8 @@
           "singapore-khalsa-p17",
           "singapore-khalsa-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/singapore-khalsa.webp"
     },
     {
       "id": "katong-fc",
@@ -643,7 +644,8 @@
           "tiong-bahru-p17",
           "tiong-bahru-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/tiong-bahru.webp"
     },
     {
       "id": "yishun-sentek",
@@ -784,7 +786,8 @@
           "jungfrau-punggol-p16",
           "jungfrau-punggol-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/jungfrau-punggol.webp"
     },
     {
       "id": "south-avenue",
@@ -878,7 +881,8 @@
           "police-sa-p19",
           "police-sa-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/police-sa.webp"
     }
   ],
   "players": [

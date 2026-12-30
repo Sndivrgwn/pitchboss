@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/lao-liga-1.png"
+      "logoUrl": "/logos/competitions/lao-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Vientiane",
       "stadiumName": "New Laos National Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/young-elephants.png",
+      "logoUrl": "/logos/young-elephants.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -70,7 +70,7 @@
       "city": "Vientiane",
       "stadiumName": "New Laos National Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/ezra-fc.png",
+      "logoUrl": "/logos/ezra-fc.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -118,7 +118,7 @@
       "city": "Vientiane",
       "stadiumName": "Chao Anouvong Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/master-7.jpg",
+      "logoUrl": "/logos/master-7.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 59,
@@ -166,7 +166,7 @@
       "city": "Vientiane",
       "stadiumName": "KM16 Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/lao-army.png",
+      "logoUrl": "/logos/lao-army.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#F4C430",
       "reputation": 59,
@@ -214,7 +214,7 @@
       "city": "Luang Prabang",
       "stadiumName": "Luang Prabang Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/luang-prabang.png",
+      "logoUrl": "/logos/luang-prabang.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#0038A8",
       "reputation": 60,
@@ -262,7 +262,7 @@
       "city": "Pakse",
       "stadiumName": "Champasak Stadium",
       "stadiumCapacity": 12000,
-      "logoUrl": "/logos/champasak.png",
+      "logoUrl": "/logos/champasak.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 62,
@@ -310,7 +310,7 @@
       "city": "Vientiane",
       "stadiumName": "Chao Anouvong Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/viengchanh.png",
+      "logoUrl": "/logos/viengchanh.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#111111",
       "reputation": 60,
@@ -395,7 +395,8 @@
           "namtha-utd-p20",
           "namtha-utd-p13"
         ]
-      }
+      },
+      "logoUrl": "/logos/namtha-utd.webp"
     }
   ],
   "players": [

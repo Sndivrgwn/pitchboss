@@ -35,6 +35,8 @@ export function ClubBadge({ club, size = 'md', className = '' }: ClubBadgeProps)
         <img
           src={club.logoUrl}
           alt={club.name}
+          loading="lazy"
+          decoding="async"
           onError={() => setImgError(true)}
           className="w-full h-full object-contain"
         />

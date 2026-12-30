@@ -14,6 +14,7 @@ import {
   type AfcMatch,
 } from '@/lib/competition/afcContinentalEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -29,7 +30,16 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
     afcTournaments,
     afcChampionsHistory,
     afcCoefficients,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      afcTournaments: s.afcTournaments,
+      afcChampionsHistory: s.afcChampionsHistory,
+      afcCoefficients: s.afcCoefficients,
+    }))
+  );
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const userClub = clubs.find((c) => c.id === userClubId);
   const userCountryCode = userClub ? getCountryByLeagueId(userClub.leagueId).code : 'idn';
@@ -266,7 +276,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           <div className="flex flex-wrap gap-1.5">
             {afcTournaments.map((t) => {
               const isUserIn = t.groups.some((g) => g.clubIds.includes(userClubId ?? ''));
-              const compLogo = `/logos/competitions/${t.id.toLowerCase()}.png`;
+              const compLogo = t.logoUrl || `/logos/competitions/${t.id.toLowerCase()}.webp`;
               return (
                 <button
                   key={t.id}
@@ -317,7 +327,10 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 border-t border-zinc-100 dark:border-zinc-800 pt-2.5">
           <div className="flex items-center gap-2.5">
             <CompetitionLogo
-              logoUrl={`/logos/competitions/${activeTournament.id.toLowerCase()}.png`}
+              logoUrl={
+                activeTournament.logoUrl ||
+                `/logos/competitions/${activeTournament.id.toLowerCase()}.webp`
+              }
               name={activeTournament.name}
               size="md"
             />

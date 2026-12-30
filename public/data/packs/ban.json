@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/ban-liga-1.png"
+      "logoUrl": "/logos/competitions/ban-liga-1.webp"
     }
   ],
   "clubs": [
@@ -59,7 +59,8 @@
           "bashundhara-kings-p19",
           "bashundhara-kings-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/bashundhara-kings.webp"
     },
     {
       "id": "abahani-dhaka",
@@ -69,7 +70,7 @@
       "city": "Dhaka",
       "stadiumName": "Bangabandhu National Stadium",
       "stadiumCapacity": 36000,
-      "logoUrl": "/logos/abahani-dhaka.png",
+      "logoUrl": "/logos/abahani-dhaka.webp",
       "primaryColor": "#3895D3",
       "secondaryColor": "#F4C430",
       "reputation": 64,
@@ -117,7 +118,7 @@
       "city": "Dhaka",
       "stadiumName": "Cumilla Stadium",
       "stadiumCapacity": 18000,
-      "logoUrl": "/logos/mohammedan-dhaka.png",
+      "logoUrl": "/logos/mohammedan-dhaka.webp",
       "primaryColor": "#111111",
       "secondaryColor": "#FFFFFF",
       "reputation": 65,
@@ -165,7 +166,7 @@
       "city": "Dhaka",
       "stadiumName": "Gopalganj Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/sheikh-jamal.png",
+      "logoUrl": "/logos/sheikh-jamal.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#00843D",
       "reputation": 64,
@@ -213,7 +214,7 @@
       "city": "Dhaka",
       "stadiumName": "Bashundhara Kings Arena",
       "stadiumCapacity": 14000,
-      "logoUrl": "/logos/sheikh-russel.png",
+      "logoUrl": "/logos/sheikh-russel.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 64,
@@ -261,7 +262,7 @@
       "city": "Rajshahi",
       "stadiumName": "Rajshahi District Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/fortis-fc.png",
+      "logoUrl": "/logos/fortis-fc.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 65,
@@ -309,7 +310,7 @@
       "city": "Mymensingh",
       "stadiumName": "Rafiq Uddin Bhuiyan Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/police-fc-ban.png",
+      "logoUrl": "/logos/police-fc-ban.webp",
       "primaryColor": "#002366",
       "secondaryColor": "#F4C430",
       "reputation": 66,
@@ -357,7 +358,7 @@
       "city": "Chittagong",
       "stadiumName": "MA Aziz Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/chittagong-abahani.png",
+      "logoUrl": "/logos/chittagong-abahani.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 64,

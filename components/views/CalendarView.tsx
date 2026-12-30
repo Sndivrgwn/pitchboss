@@ -5,6 +5,7 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Globe2, Play, Trop
 import { ClubBadge } from '@/components/ClubBadge';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { isTransferWindowOpen } from '@/lib/engine/managementEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import {
   formatShortDateId,
@@ -41,7 +42,19 @@ export function CalendarView() {
     afcTournaments,
     setActiveTab,
     openClubProfile,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      fixtures: s.fixtures,
+      cupMatches: s.cupMatches,
+      afcTournaments: s.afcTournaments,
+      setActiveTab: s.setActiveTab,
+      openClubProfile: s.openClubProfile,
+    }))
+  );
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);

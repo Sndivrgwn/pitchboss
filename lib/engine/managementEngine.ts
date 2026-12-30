@@ -1,4 +1,10 @@
 import { getCountryByLeagueId } from '@/lib/constants/countries';
+import {
+  getSponsorPoolForCountry,
+  INTERNATIONAL_MEGA_SPONSORS,
+  REGIONAL_SPONSOR_POOLS,
+  type SponsorBrandGroup,
+} from '@/lib/constants/sponsors';
 import { normalizeNationalityCode } from '@/lib/utils/flags';
 import {
   POSITIONS,
@@ -1233,10 +1239,13 @@ export interface CupMatch {
   winnerId?: string;
 }
 
+export type SponsorScope = 'NATIONAL' | 'REGIONAL' | 'INTERNATIONAL';
+
 export interface SponsorContract {
   id: string;
   slot: SponsorSlotType;
   brandName: string;
+  scope?: SponsorScope;
   weeklyIncomeEur: number;
   seasonBonusEur: number;
   targetType: SponsorTargetType;
@@ -1312,6 +1321,30 @@ export function getSponsorSlotLabel(slot: SponsorSlotType): string {
   return SPONSOR_SLOTS_META.find((m) => m.slot === slot)?.label ?? slot;
 }
 
+const SLOT_TO_BRAND_GROUP: Record<SponsorSlotType, SponsorBrandGroup> = {
+  MAIN_JERSEY: 'MAIN',
+  APPAREL: 'APPAREL',
+  SLEEVE: 'FINTECH',
+  BACK_SHORTS: 'INDUSTRIAL',
+  TRAINING_KIT: 'FITNESS',
+  STADIUM_NAMING: 'STADIUM',
+  OFFICIAL_PARTNER: 'MAIN',
+  REGIONAL_ASIA: 'FINTECH',
+  REGIONAL_GLOBAL: 'FINTECH',
+  MEDIA_BACKDROP: 'MEDIA',
+  DIGITAL_CONTENT: 'MEDIA',
+  OFFICIAL_SUPPLIER: 'SUPPLIER',
+};
+
+function hashSponsorSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
 export function generateSponsorOffersForSlot(
   club: Club,
   slot: SponsorSlotType,
@@ -1320,9 +1353,11 @@ export function generateSponsorOffersForSlot(
   seasonNumber = 1,
   clubRankMultiplier = 1.0,
   leagueName?: string,
-  tier1LeagueName?: string
+  tier1LeagueName?: string,
+  isInternationalEligibleOverride?: boolean
 ): SponsorContract[] {
   const isL1 = club.leagueId.endsWith('-liga-1');
+  const country = getCountryByLeagueId(club.leagueId);
   const displayLeague = leagueName || (isL1 ? 'Divisi Utama' : 'Divisi 2');
   const displayTier1 = tier1LeagueName || (isL1 ? displayLeague : 'Divisi Utama');
   // Progressive economy: +6% commercial growth per season + Club Power Ranking tier multiplier + trophy cabinet
@@ -1337,7 +1372,41 @@ export function generateSponsorOffersForSlot(
   const meta = SPONSOR_SLOTS_META.find((m) => m.slot === slot) ?? SPONSOR_SLOTS_META[0];
   const slotWeight = meta.weight;
   const baseWeekly = (isL1 ? 24_000 : 11_000) * repScale * slotWeight;
-  const [b1, b2, b3] = meta.brands;
+
+  // Pick unique country-specific brands + optional International Mega-Sponsor for elite clubs
+  const brandGroup = SLOT_TO_BRAND_GROUP[slot] ?? 'MAIN';
+  const countryPool = getSponsorPoolForCountry(country.code, country.zone)[brandGroup];
+  const regionalPool = REGIONAL_SPONSOR_POOLS[country.zone][brandGroup];
+  const intlPool = INTERNATIONAL_MEGA_SPONSORS[brandGroup];
+  const seed = hashSponsorSeed(`${club.id}|${slot}|${season}`);
+
+  const b1 = countryPool[seed % countryPool.length] ?? meta.brands[0];
+  const b2Pool = slot === 'REGIONAL_ASIA' ? regionalPool : countryPool;
+  let b2 = b2Pool[(seed + 1) % b2Pool.length] ?? meta.brands[1];
+  if (b2 === b1) {
+    b2 = b2Pool[(seed + 2) % b2Pool.length] ?? regionalPool[0] ?? meta.brands[1];
+  }
+
+  const isInternationalEligible =
+    isInternationalEligibleOverride !== undefined
+      ? isInternationalEligibleOverride
+      : club.reputation >= 76 || trophyCount >= 3 || clubRankMultiplier >= 1.25;
+
+  const offer3IsIntl = isInternationalEligible || slot === 'REGIONAL_GLOBAL';
+  let b3 = offer3IsIntl
+    ? intlPool[(seed + 2) % intlPool.length] ?? meta.brands[2]
+    : regionalPool[(seed + 2) % regionalPool.length] ?? countryPool[(seed + 2) % countryPool.length] ?? meta.brands[2];
+  if (b3 === b1 || b3 === b2) {
+    b3 = offer3IsIntl
+      ? intlPool[(seed + 3) % intlPool.length] ?? meta.brands[2]
+      : regionalPool[(seed + 3) % regionalPool.length] ?? meta.brands[2];
+  }
+
+  const s1Scope: SponsorScope = 'NATIONAL';
+  const s2Scope: SponsorScope = slot === 'REGIONAL_ASIA' ? 'REGIONAL' : 'NATIONAL';
+  const s3Scope: SponsorScope = offer3IsIntl ? 'INTERNATIONAL' : 'REGIONAL';
+  const intlWeeklyBoost = offer3IsIntl ? 1.22 : 1.0;
+  const intlBonusBoost = offer3IsIntl ? 1.3 : 1.0;
 
   // Realistic targets tailored to club stature & league tier!
   type TargetSpec = { type: SponsorTargetType; label: string };
@@ -1380,6 +1449,7 @@ export function generateSponsorOffersForSlot(
       id: `offer-${slot}-t1-${season}`,
       slot,
       brandName: b1,
+      scope: s1Scope,
       weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 1.05) / 500) * 500),
       seasonBonusEur: Math.max(15_000, Math.round((baseWeekly * 4) / 5000) * 5000),
       targetType: t1.type,
@@ -1392,6 +1462,7 @@ export function generateSponsorOffersForSlot(
       id: `offer-${slot}-t2-${season}`,
       slot,
       brandName: b2,
+      scope: s2Scope,
       weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 0.92) / 500) * 500),
       seasonBonusEur: Math.max(25_000, Math.round((baseWeekly * 10) / 5000) * 5000),
       targetType: t2.type,
@@ -1404,8 +1475,9 @@ export function generateSponsorOffersForSlot(
       id: `offer-${slot}-t3-${season}`,
       slot,
       brandName: b3,
-      weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 0.78) / 500) * 500),
-      seasonBonusEur: Math.max(40_000, Math.round((baseWeekly * 18) / 5000) * 5000),
+      scope: s3Scope,
+      weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 0.78 * intlWeeklyBoost) / 500) * 500),
+      seasonBonusEur: Math.max(40_000, Math.round((baseWeekly * 18 * intlBonusBoost) / 5000) * 5000),
       targetType: t3.type,
       targetLabel: t3.label,
       durationSeasons: 1,

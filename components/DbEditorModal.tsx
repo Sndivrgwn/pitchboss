@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
   Check,
@@ -18,16 +18,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
-import { CompetitionLogo } from '@/components/CompetitionLogo';
+import { DbEditorCompetitionTab } from '@/components/DbEditorCompetitionTab';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   AfcCountryPicker,
   VisualClubPicker,
   WorldNationalityPicker,
 } from '@/components/DbEditorPickers';
-import { AFC_COUNTRIES } from '@/lib/constants/countries';
+import { getEffectiveContinentalConfigs } from '@/lib/competition/continentalConfig';
+import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
 import {
   applyCustomDbPatch,
   compressImageToDataUrl,
@@ -49,17 +50,22 @@ import {
   computeRealisticWeeklyWage,
 } from '@/lib/engine/managementEngine';
 import { modalBackdropVariants, modalPanelVariants } from '@/lib/motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
 import {
   GROWTH_RATES,
   POSITIONS,
+  type AfcCompetitionId,
   type Club,
+  type ContinentalFormatType,
+  type ContinentalTournamentConfig,
   type DomesticCupConfig,
   type DomesticCupEligibility,
   type DomesticCupFormat,
   type GrowthRate,
   type League,
+  type PitchBossDatabase,
   type Player,
   type Position,
 } from '@/lib/types/game';
@@ -67,6 +73,7 @@ import { formatMoney } from '@/lib/utils/currency';
 
 interface DbEditorModalProps {
   open: boolean;
+  mode?: 'global' | 'career';
   onClose: () => void;
 }
 
@@ -92,24 +99,73 @@ export function DbEditorModal(props: DbEditorModalProps) {
   );
 }
 
-function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
+function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalProps) {
+  const isCareerMode = mode === 'career';
   const {
     rawBaseDb,
+    loadingBaseDb,
     customDbPatch,
     currency,
     userClubId,
+    careerSeason,
+    careerLeagues,
+    careerClubs,
+    careerPlayers,
+    careerDomesticCupConfigs,
+    careerContinentalConfigs,
+    ensureBaseDbLoaded,
     saveGlobalDbPatch,
     resetGlobalDbPatch,
     applyDbPatchToActiveCareer,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      rawBaseDb: s.rawBaseDb,
+      loadingBaseDb: s.loadingBaseDb,
+      customDbPatch: s.customDbPatch,
+      currency: s.currency,
+      userClubId: s.userClubId,
+      careerSeason: s.season,
+      careerLeagues: s.leagues,
+      careerClubs: s.clubs,
+      careerPlayers: s.players,
+      careerDomesticCupConfigs: s.domesticCupConfigs,
+      careerContinentalConfigs: s.continentalConfigs,
+      ensureBaseDbLoaded: s.ensureBaseDbLoaded,
+      saveGlobalDbPatch: s.saveGlobalDbPatch,
+      resetGlobalDbPatch: s.resetGlobalDbPatch,
+      applyDbPatchToActiveCareer: s.applyDbPatchToActiveCareer,
+    }))
+  );
 
-  const [draft, setDraft] = useState<CustomDbPatch>(() => structuredClone(customDbPatch));
+  // Lazy-load rawBaseDb ONLY in Global mode (Career mode reads active career state directly — zero 13.6MB fetch!)
+  useEffect(() => {
+    if (!isCareerMode && open && !rawBaseDb && !loadingBaseDb) {
+      void ensureBaseDbLoaded();
+    }
+  }, [isCareerMode, open, rawBaseDb, loadingBaseDb, ensureBaseDbLoaded]);
+
+  const [draft, setDraft] = useState<CustomDbPatch>(() =>
+    isCareerMode
+      ? {
+          ...createEmptyCustomDbPatch(),
+          cupConfigs: structuredClone(careerDomesticCupConfigs ?? {}),
+          continentalConfigs: structuredClone(careerContinentalConfigs ?? {}),
+        }
+      : structuredClone(customDbPatch)
+  );
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<EditorTab>('leagues');
-  const [countryCode, setCountryCode] = useState<string>('idn');
+  const [countryCode, setCountryCode] = useState<string>(() => {
+    if (isCareerMode && userClubId) {
+      const uc = careerClubs.find((c) => c.id === userClubId);
+      if (uc) return getCountryByLeagueId(uc.leagueId).code;
+    }
+    return 'idn';
+  });
   const [toast, setToast] = useState<string | null>(null);
 
-  // League shrink modal state
+  // Unified Competition selector state (Domestik Liga/Piala vs Kontinental)
+  const [compScope, setCompScope] = useState<'domestic' | 'continental'>('domestic');
   const [shrinkLeagueId, setShrinkLeagueId] = useState<string | null>(null);
   const [shrinkClubId, setShrinkClubId] = useState<string>('');
 
@@ -162,15 +218,39 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
     setTimeout(() => setToast(null), 2600);
   };
 
+  // Source DB: active career state in Career mode, or rawBaseDb in Global mode
+  const sourceDb = useMemo<PitchBossDatabase | null>(() => {
+    if (isCareerMode) {
+      return {
+        version: 'career',
+        season: careerSeason,
+        generatedAt: '',
+        leagues: careerLeagues,
+        clubs: careerClubs,
+        players: careerPlayers,
+      };
+    }
+    return rawBaseDb;
+  }, [isCareerMode, careerSeason, careerLeagues, careerClubs, careerPlayers, rawBaseDb]);
+
   // Preview DB with current draft applied
   const previewDb = useMemo(() => {
-    if (!rawBaseDb) return null;
-    return applyCustomDbPatch(rawBaseDb, draft);
-  }, [rawBaseDb, draft]);
+    if (!sourceDb) return null;
+    return applyCustomDbPatch(sourceDb, draft);
+  }, [sourceDb, draft]);
 
   const updateDraft = (updater: (next: CustomDbPatch) => void) => {
     setDraft((prev) => {
-      const cloned = structuredClone(prev);
+      const cloned: CustomDbPatch = {
+        ...prev,
+        leagueOverrides: { ...prev.leagueOverrides },
+        cupConfigs: { ...prev.cupConfigs },
+        continentalConfigs: { ...(prev.continentalConfigs ?? {}) },
+        clubOverrides: { ...prev.clubOverrides },
+        addedClubs: [...prev.addedClubs],
+        playerOverrides: { ...prev.playerOverrides },
+        addedPlayers: [...prev.addedPlayers],
+      };
       updater(cloned);
       cloned.updatedAt = new Date().toISOString();
       return cloned;
@@ -222,7 +302,7 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
   );
 
   const filteredPlayers = useMemo(() => {
-    if (!previewDb) return [];
+    if (!previewDb || tab !== 'players') return [];
     const q = playerQuery.trim().toLowerCase();
     const countryClubIds = new Set(countryClubs.map((c) => c.id));
     return previewDb.players
@@ -240,7 +320,7 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
       )
       .sort((a, b) => b.overall - a.overall)
       .slice(0, 60);
-  }, [previewDb, countryClubs, playerClubFilter, playerQuery]);
+  }, [previewDb, tab, countryClubs, playerClubFilter, playerQuery]);
 
   const selectedPlayer = useMemo(
     () => previewDb?.players.find((p) => p.id === selectedPlayerId) ?? null,
@@ -252,19 +332,66 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
     [selectedCountry.code, draft]
   );
 
-  if (!open || !previewDb || !rawBaseDb) return null;
+  const effectiveContinental = useMemo(
+    () => getEffectiveContinentalConfigs(draft.continentalConfigs),
+    [draft.continentalConfigs]
+  );
+
+  const setContinentalField = <K extends keyof ContinentalTournamentConfig>(
+    cid: AfcCompetitionId,
+    field: K,
+    value: ContinentalTournamentConfig[K]
+  ) => {
+    updateDraft((d) => {
+      if (!d.continentalConfigs) d.continentalConfigs = {};
+      d.continentalConfigs[cid] = {
+        ...(d.continentalConfigs[cid] ?? {}),
+        [field]: value,
+      };
+    });
+  };
+
+  if (!open) return null;
+
+  if (!previewDb || !sourceDb) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-6 max-w-xs w-full text-center space-y-3">
+          <div className="w-10 h-10 mx-auto bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex items-center justify-center font-mono font-black text-xs">
+            DB
+          </div>
+          <div className="w-24 h-0.5 mx-auto bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
+            <div className="h-full w-10 bg-emerald-600 dark:bg-emerald-400 animate-broadcast-scan" />
+          </div>
+          <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
+            Memuat Database AFC...
+          </p>
+          <button
+            onClick={onClose}
+            className="text-[11px] font-mono underline text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
+          >
+            Batal
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const handleSavePatch = async () => {
+    if (isCareerMode) {
+      const res = await applyDbPatchToActiveCareer(draft);
+      setDraft({
+        ...createEmptyCustomDbPatch(),
+        cupConfigs: structuredClone(draft.cupConfigs),
+        continentalConfigs: structuredClone(draft.continentalConfigs ?? {}),
+      });
+      setDirty(false);
+      flash(res.message);
+      return;
+    }
     await saveGlobalDbPatch(draft);
     setDirty(false);
     flash('Global Custom DB Patch tersimpan! Berlaku untuk semua Karier Baru.');
-  };
-
-  const handleApplyToActiveCareer = async () => {
-    await saveGlobalDbPatch(draft);
-    setDirty(false);
-    const res = await applyDbPatchToActiveCareer(draft);
-    flash(res.message);
   };
 
   const handleResetAll = async () => {
@@ -585,14 +712,14 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
   const nonLeagueClubsCount = countryClubs.filter((c) => c.leagueId === nonLeagueId).length;
 
   return (
-    <motion.div
+    <m.div
       variants={modalBackdropVariants}
       initial="hidden"
       animate="visible"
       exit="exit"
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
     >
-      <motion.div
+      <m.div
         variants={modalPanelVariants}
         className="w-full max-w-6xl h-[92vh] bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border border-zinc-300 dark:border-zinc-800 flex flex-col overflow-hidden shadow-2xl"
       >
@@ -604,11 +731,17 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
             </div>
             <div className="min-w-0">
               <div className="text-sm font-black tracking-tight flex items-center gap-2">
-                <span>Edit Database</span>
-                {isPatchNonEmpty(draft) && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                    CUSTOM
+                <span>{isCareerMode ? 'Edit Database Karier' : 'Edit Database (Global)'}</span>
+                {isCareerMode ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
+                    KARIER • {careerSeason}
                   </span>
+                ) : (
+                  isPatchNonEmpty(draft) && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                      CUSTOM GLOBAL
+                    </span>
+                  )
                 )}
               </div>
             </div>
@@ -620,26 +753,24 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                 {toast}
               </span>
             )}
-            {userClubId && (
-              <button
-                onClick={handleApplyToActiveCareer}
-                className="px-3 py-1.5 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 cursor-pointer"
-                title="Simpan & terapkan nama liga, piala (musim depan), klub, dan pemain ke karier yang sedang berjalan"
-              >
-                <Check className="w-3.5 h-3.5" />
-                Terapkan ke Karier Aktif
-              </button>
-            )}
             <button
               onClick={handleSavePatch}
               className={`px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
                 dirty
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  ? isCareerMode
+                    ? 'bg-sky-600 hover:bg-sky-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-zinc-900 dark:bg-zinc-800 text-white hover:bg-zinc-700'
               }`}
             >
               {dirty ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-              {dirty ? 'Simpan Patch' : 'Tersimpan'}
+              {isCareerMode
+                ? dirty
+                  ? 'Simpan ke Karier'
+                  : 'Tersimpan'
+                : dirty
+                ? 'Simpan Patch Global'
+                : 'Tersimpan'}
             </button>
             <button
               onClick={onClose}
@@ -662,31 +793,40 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
           <div className="flex gap-1 overflow-x-auto">
             {(
               [
-                { id: 'leagues', label: 'Liga & Piala', icon: Trophy },
+                { id: 'leagues', label: 'Kompetisi', icon: Trophy },
                 { id: 'clubs', label: 'Klub', icon: Shield },
                 { id: 'players', label: 'Pemain', icon: Users },
                 { id: 'patch', label: 'Patch & Backup', icon: Database },
               ] as { id: EditorTab; label: string; icon: typeof Trophy }[]
             ).map((tItem) => {
               const Icon = tItem.icon;
+              const disabledTab = isCareerMode && tItem.id === 'patch';
               return (
                 <button
                   key={tItem.id}
-                  onClick={() => setTab(tItem.id)}
-                  className={`px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 border cursor-pointer shrink-0 ${
-                    tab === tItem.id
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-500'
-                      : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  disabled={disabledTab}
+                  title={
+                    disabledTab
+                      ? 'Patch & Backup Global hanya tersedia di DB Editor Global (Menu Utama)'
+                      : undefined
+                  }
+                  onClick={() => !disabledTab && setTab(tItem.id)}
+                  className={`px-3 py-1.5 text-xs font-bold flex items-center gap-1.5 border shrink-0 ${
+                    disabledTab
+                      ? 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/60 text-zinc-400 opacity-50 cursor-not-allowed'
+                      : tab === tItem.id
+                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-500 cursor-pointer'
+                      : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  {disabledTab ? <Lock className="w-3.5 h-3.5" /> : <Icon className="w-3.5 h-3.5" />}
                   {tItem.label}
                 </button>
               );
             })}
           </div>
 
-          {tab !== 'patch' && (
+          {tab !== 'patch' && !(tab === 'leagues' && compScope === 'continental') && (
             <AfcCountryPicker
               value={countryCode}
               onChange={(nextCode) => {
@@ -702,395 +842,33 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
-          {/* ================= TAB 1: LEAGUES & DOMESTIC CUPS ================= */}
+          {/* ================= TAB 1: UNIFIED COMPETITIONS (DOMESTIK & KONTINENTAL) ================= */}
           {tab === 'leagues' && (
-            <div className="space-y-5">
-              {/* Leagues in Country */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                    Liga di {selectedCountry.name} ({countryLeagues.length} Divisi •{' '}
-                    {nonLeagueClubsCount} Klub di Pool Non-League)
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {countryLeagues.map((lg) => {
-                    const lgClubs = countryClubs.filter((c) => c.leagueId === lg.id);
-                    return (
-                      <div
-                        key={lg.id}
-                        className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="md" />
-                            <div>
-                              <div className="font-bold text-sm">{lg.name}</div>
-                              <div className="text-[10px] font-mono text-zinc-500">
-                                Tier {lg.tier} • {lgClubs.length} Kontestan • {lg.id}
-                              </div>
-                            </div>
-                          </div>
-                          {draft.leagueOverrides[lg.id] && (
-                            <button
-                              onClick={() =>
-                                updateDraft((d) => {
-                                  delete d.leagueOverrides[lg.id];
-                                })
-                              }
-                              className="text-[10px] font-mono text-zinc-400 hover:text-red-500 flex items-center gap-1 cursor-pointer"
-                            >
-                              <RotateCcw className="w-3 h-3" /> Reset
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <label className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                              Nama Liga
-                            </span>
-                            <input
-                              type="text"
-                              value={lg.name}
-                              onChange={(e) => setLeagueField(lg.id, 'name', e.target.value)}
-                              className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-semibold"
-                            />
-                          </label>
-
-                          <div className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                              Logo
-                            </span>
-                            <div className="flex gap-1.5">
-                              <input
-                                type="text"
-                                value={lg.logoUrl ?? ''}
-                                placeholder="URL gambar..."
-                                onChange={(e) =>
-                                  setLeagueField(lg.id, 'logoUrl', e.target.value || undefined)
-                                }
-                                className="flex-1 min-w-0 px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-[11px]"
-                              />
-                              <label className="px-2 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer flex items-center">
-                                <Upload className="w-3.5 h-3.5" />
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  className="hidden"
-                                  onChange={(e) =>
-                                    handleUploadLogo(e.target.files?.[0], (url) =>
-                                      setLeagueField(lg.id, 'logoUrl', url)
-                                    )
-                                  }
-                                />
-                              </label>
-                            </div>
-                          </div>
-
-                          <label className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                              Promosi
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={6}
-                              value={lg.promotionSpots}
-                              onChange={(e) =>
-                                setLeagueField(
-                                  lg.id,
-                                  'promotionSpots',
-                                  Math.max(0, Math.min(6, Number(e.target.value) || 0))
-                                )
-                              }
-                              className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                            />
-                          </label>
-
-                          <label className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                              Degradasi
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              max={6}
-                              value={lg.relegationSpots}
-                              onChange={(e) =>
-                                setLeagueField(
-                                  lg.id,
-                                  'relegationSpots',
-                                  Math.max(0, Math.min(6, Number(e.target.value) || 0))
-                                )
-                              }
-                              className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                            />
-                          </label>
-
-                          <label className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                              Hadiah Juara
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              step={25000}
-                              value={lg.championPrizeEur ?? (lg.tier === 1 ? 400_000 : 150_000)}
-                              onChange={(e) =>
-                                setLeagueField(
-                                  lg.id,
-                                  'championPrizeEur',
-                                  Math.max(0, Number(e.target.value) || 0)
-                                )
-                              }
-                              className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                            />
-                          </label>
-
-                          {lg.tier > 1 && (
-                            <label className="space-y-1">
-                              <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                                Bonus Promosi
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                step={25000}
-                                value={lg.promotionBonusEur ?? 250_000}
-                                onChange={(e) =>
-                                  setLeagueField(
-                                    lg.id,
-                                    'promotionBonusEur',
-                                    Math.max(0, Number(e.target.value) || 0)
-                                  )
-                                }
-                                className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                              />
-                            </label>
-                          )}
-                        </div>
-
-                        {/* Contestant Count Management */}
-                        <div className="pt-2.5 border-t border-zinc-200 dark:border-zinc-800 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 font-bold">
-                              Jumlah Kontestan: {lgClubs.length} Klub
-                            </span>
-                            <div className="flex flex-wrap gap-1.5">
-                              <button
-                                onClick={() => handleAutoFillSlot(lg.id)}
-                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                + Isi dari Divisi Bawah
-                              </button>
-                              <button
-                                onClick={() => handleGenerateClubIntoLeague(lg.id)}
-                                className="px-2 py-1 bg-zinc-900 dark:bg-zinc-700 hover:bg-zinc-800 text-white text-[10px] font-bold cursor-pointer"
-                              >
-                                + Generate Klub
-                              </button>
-                              {lgClubs.length > 6 && (
-                                <button
-                                  onClick={() => {
-                                    const lowest = [...lgClubs].sort(
-                                      (a, b) => a.reputation - b.reputation
-                                    )[0];
-                                    setShrinkLeagueId(lg.id);
-                                    setShrinkClubId(lowest?.id ?? '');
-                                  }}
-                                  className="px-2 py-1 border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 text-[10px] font-bold cursor-pointer"
-                                >
-                                  − Kurangi 1 Klub
-                                </button>
-                              )}
-                            </div>
-                          </div>
-
-                          {shrinkLeagueId === lg.id && (
-                            <div className="p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 space-y-2">
-                              <div className="text-[11px] font-bold text-red-700 dark:text-red-300">
-                                Pilih klub yang diturunkan ke{' '}
-                                {lg.id === selectedCountry.tier1LeagueId && selectedCountry.hasTier2
-                                  ? 'Divisi 2'
-                                  : 'Pool Non-League'}
-                                :
-                              </div>
-                              <div className="flex gap-2">
-                                <select
-                                  value={shrinkClubId}
-                                  onChange={(e) => setShrinkClubId(e.target.value)}
-                                  className="flex-1 px-2 py-1 bg-white dark:bg-[#0B0D10] border border-zinc-300 dark:border-zinc-700 text-xs"
-                                >
-                                  {[...lgClubs]
-                                    .sort((a, b) => a.reputation - b.reputation)
-                                    .map((c) => (
-                                      <option key={c.id} value={c.id}>
-                                        {c.name} (REP {c.reputation})
-                                      </option>
-                                    ))}
-                                </select>
-                                <button
-                                  onClick={handleConfirmShrinkLeague}
-                                  className="px-3 py-1 bg-red-600 text-white font-bold text-xs cursor-pointer"
-                                >
-                                  Turunkan
-                                </button>
-                                <button
-                                  onClick={() => setShrinkLeagueId(null)}
-                                  className="px-2 py-1 border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
-                                >
-                                  Batal
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-
-              {/* Domestic Cups (Up to 2 per country!) */}
-              <section className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                      Piala Domestik {selectedCountry.name} ({effectiveCups.length}/
-                      {MAX_DOMESTIC_CUPS_PER_COUNTRY})
-                    </h3>
-                    <p className="text-[11px] text-zinc-500">
-                      Edit nama, format (1 Leg, 2 Leg Home-Away, atau Grup + Gugur), peserta &amp;
-                      hadiah — maksimal 2 piala per negara.
-                    </p>
-                  </div>
-                  {effectiveCups.length < MAX_DOMESTIC_CUPS_PER_COUNTRY && (
-                    <button
-                      onClick={handleAddSecondCup}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Tambah Piala Kedua
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                  {effectiveCups.map((cup, idx) => (
-                    <div
-                      key={cup.id}
-                      className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 text-xs"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="font-bold text-sm flex items-center gap-2">
-                          <Trophy className="w-4 h-4 text-amber-500" />
-                          <span>
-                            Piala #{idx + 1}: {cup.name}
-                          </span>
-                        </div>
-                        {idx > 0 && (
-                          <button
-                            onClick={() =>
-                              saveCupsForCountry(effectiveCups.filter((_, i) => i !== idx))
-                            }
-                            className="text-red-500 hover:text-red-600 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" /> Hapus
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Nama Piala
-                          </span>
-                          <input
-                            type="text"
-                            value={cup.name}
-                            onChange={(e) => {
-                              const next = [...effectiveCups];
-                              next[idx] = { ...cup, name: e.target.value };
-                              saveCupsForCountry(next);
-                            }}
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-semibold"
-                          />
-                        </label>
-
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Hadiah Juara
-                          </span>
-                          <input
-                            type="number"
-                            min={0}
-                            step={25000}
-                            value={cup.prizeEur}
-                            onChange={(e) => {
-                              const next = [...effectiveCups];
-                              next[idx] = {
-                                ...cup,
-                                prizeEur: Math.max(0, Number(e.target.value) || 0),
-                              };
-                              saveCupsForCountry(next);
-                            }}
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
-                          />
-                        </label>
-
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Format Kompetisi
-                          </span>
-                          <select
-                            value={cup.format}
-                            onChange={(e) => {
-                              const next = [...effectiveCups];
-                              next[idx] = { ...cup, format: e.target.value as DomesticCupFormat };
-                              saveCupsForCountry(next);
-                            }}
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                          >
-                            {(Object.keys(CUP_FORMAT_LABELS) as DomesticCupFormat[]).map((fmt) => (
-                              <option key={fmt} value={fmt}>
-                                {CUP_FORMAT_LABELS[fmt]}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-
-                        <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Peserta Piala
-                          </span>
-                          <select
-                            value={cup.eligibility}
-                            onChange={(e) => {
-                              const next = [...effectiveCups];
-                              next[idx] = {
-                                ...cup,
-                                eligibility: e.target.value as DomesticCupEligibility,
-                              };
-                              saveCupsForCountry(next);
-                            }}
-                            className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                          >
-                            {(Object.keys(CUP_ELIGIBILITY_LABELS) as DomesticCupEligibility[]).map(
-                              (el) => (
-                                <option key={el} value={el}>
-                                  {CUP_ELIGIBILITY_LABELS[el]}
-                                </option>
-                              )
-                            )}
-                          </select>
-                        </label>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
+            <DbEditorCompetitionTab
+              isCareerMode={isCareerMode}
+              compScope={compScope}
+              onCompScopeChange={setCompScope}
+              selectedCountry={selectedCountry}
+              countryLeagues={countryLeagues}
+              countryClubs={countryClubs}
+              nonLeagueClubsCount={nonLeagueClubsCount}
+              effectiveCups={effectiveCups}
+              effectiveContinental={effectiveContinental}
+              draft={draft}
+              updateDraft={updateDraft}
+              setLeagueField={setLeagueField}
+              setContinentalField={setContinentalField}
+              saveCupsForCountry={saveCupsForCountry}
+              handleAddSecondCup={handleAddSecondCup}
+              handleAutoFillSlot={handleAutoFillSlot}
+              handleGenerateClubIntoLeague={handleGenerateClubIntoLeague}
+              handleUploadLogo={handleUploadLogo}
+              shrinkLeagueId={shrinkLeagueId}
+              shrinkClubId={shrinkClubId}
+              setShrinkLeagueId={setShrinkLeagueId}
+              setShrinkClubId={setShrinkClubId}
+              handleConfirmShrinkLeague={handleConfirmShrinkLeague}
+            />
           )}
 
           {/* ================= TAB 2: CLUBS ================= */}
@@ -1115,7 +893,10 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                     </option>
                   </select>
                   <button
+                    disabled={isCareerMode}
+                    title={isCareerMode ? 'Tambah klub baru hanya tersedia di DB Editor Global' : undefined}
                     onClick={() => {
+                      if (isCareerMode) return;
                       const defaultLeague = selectedCountry.hasTier2
                         ? selectedCountry.tier2LeagueId
                         : selectedCountry.tier1LeagueId;
@@ -1138,9 +919,9 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                       setAddingClub(true);
                       setSelectedClubId(null);
                     }}
-                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Klub Baru
+                    {isCareerMode ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />} Klub Baru
                   </button>
                 </div>
 
@@ -1462,10 +1243,11 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Liga / Divisi
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Liga / Divisi
                         </span>
                         <select
+                          disabled={isCareerMode}
                           value={selectedClub.leagueId}
                           onChange={(e) =>
                             setClubField(selectedClub.id, {
@@ -1473,7 +1255,7 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                               groupId: undefined,
                             })
                           }
-                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           {countryLeagues.map((l) => (
                             <option key={l.id} value={l.id}>
@@ -1497,38 +1279,40 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Kapasitas Stadion
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Kapasitas Stadion
                         </span>
                         <input
                           type="number"
                           min={2000}
                           max={120000}
                           step={500}
+                          disabled={isCareerMode}
                           value={selectedClub.stadiumCapacity ?? 15000}
                           onChange={(e) =>
                             setClubField(selectedClub.id, {
                               stadiumCapacity: Math.max(2000, Number(e.target.value) || 15000),
                             })
                           }
-                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       </label>
                       <label className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Reputasi (1–100)
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Reputasi (1–100)
                         </span>
                         <input
                           type="number"
                           min={1}
                           max={100}
+                          disabled={isCareerMode}
                           value={selectedClub.reputation}
                           onChange={(e) =>
                             setClubField(selectedClub.id, {
                               reputation: Math.max(1, Math.min(100, Number(e.target.value) || 60)),
                             })
                           }
-                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       </label>
 
@@ -1952,18 +1736,31 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                       </label>
 
                       <div className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Klub
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}
+                          {isCareerMode ? 'Klub (Transfer Terkunci)' : 'Klub'}
                         </span>
-                        <VisualClubPicker
-                          clubs={previewDb.clubs}
-                          value={selectedPlayer.clubId ?? ''}
-                          onChange={(cid) =>
-                            updatePlayerAndSync(selectedPlayer, { clubId: cid || null })
-                          }
-                          allowFreeAgent
-                          title="Transfer ke Klub"
-                        />
+                        {isCareerMode ? (
+                          <div
+                            title="Transfer / pindah klub lewat DB Editor dinonaktifkan selama karier berlangsung"
+                            className="px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-500 font-semibold opacity-70 cursor-not-allowed truncate"
+                          >
+                            {selectedPlayer.clubId
+                              ? previewDb.clubs.find((c) => c.id === selectedPlayer.clubId)?.name ??
+                                selectedPlayer.clubId
+                              : 'Free Agent'}
+                          </div>
+                        ) : (
+                          <VisualClubPicker
+                            clubs={previewDb.clubs}
+                            value={selectedPlayer.clubId ?? ''}
+                            onChange={(cid) =>
+                              updatePlayerAndSync(selectedPlayer, { clubId: cid || null })
+                            }
+                            allowFreeAgent
+                            title="Transfer ke Klub"
+                          />
+                        )}
                       </div>
 
                       <label className="space-y-1">
@@ -2020,32 +1817,35 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
 
                       {/* OVR & Potential */}
                       <label className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}
                           Overall ({selectedPlayer.overall})
                         </span>
                         <input
                           type="range"
                           min={30}
                           max={99}
+                          disabled={isCareerMode}
                           value={selectedPlayer.overall}
                           onChange={(e) =>
                             updatePlayerAndSync(selectedPlayer, {
                               overall: Number(e.target.value),
                             })
                           }
-                          className="w-full accent-emerald-600"
+                          className="w-full accent-emerald-600 disabled:opacity-45 disabled:cursor-not-allowed"
                         />
                       </label>
 
                       <div className="grid grid-cols-2 gap-2">
                         <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Potensial
+                          <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                            {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Potensial
                           </span>
                           <input
                             type="number"
                             min={selectedPlayer.overall}
                             max={99}
+                            disabled={isCareerMode}
                             value={selectedPlayer.potential}
                             onChange={(e) =>
                               updatePlayerAndSync(selectedPlayer, {
@@ -2055,21 +1855,22 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                                 ),
                               })
                             }
-                            className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                            className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono disabled:opacity-50 disabled:cursor-not-allowed"
                           />
                         </label>
                         <label className="space-y-1">
-                          <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Growth
+                          <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                            {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Growth
                           </span>
                           <select
+                            disabled={isCareerMode}
                             value={selectedPlayer.growthRate ?? 'STANDARD'}
                             onChange={(e) =>
                               updatePlayerAndSync(selectedPlayer, {
                                 growthRate: e.target.value as GrowthRate,
                               })
                             }
-                            className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                            className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             {GROWTH_RATES.map((gr) => (
                               <option key={gr} value={gr}>
@@ -2084,13 +1885,15 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                       <div className="sm:col-span-2 grid grid-cols-4 gap-2 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                         {(['atk', 'mid', 'def', 'gk'] as const).map((sk) => (
                           <label key={sk} className="space-y-1">
-                            <span className="text-[10px] font-mono uppercase text-zinc-500 block">
+                            <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                              {isCareerMode && <Lock className="w-2.5 h-2.5 text-zinc-400" />}
                               {sk.toUpperCase()}
                             </span>
                             <input
                               type="number"
                               min={15}
                               max={99}
+                              disabled={isCareerMode}
                               value={selectedPlayer.stats[sk]}
                               onChange={(e) =>
                                 updatePlayerAndSync(selectedPlayer, {
@@ -2100,28 +1903,29 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                                   },
                                 })
                               }
-                              className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono font-bold"
+                              className="w-full px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                           </label>
                         ))}
                       </div>
 
-                      {/* Market Value (editable) + Wage (LOCKED) */}
+                      {/* Market Value (editable in Global, LOCKED in Career) + Wage (LOCKED) */}
                       <label className="space-y-1">
-                        <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nilai Pasar
+                        <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Nilai Pasar
                         </span>
                         <input
                           type="number"
                           min={5000}
                           step={5000}
+                          disabled={isCareerMode}
                           value={selectedPlayer.marketValue}
                           onChange={(e) =>
                             updatePlayerAndSync(selectedPlayer, {
                               marketValue: Math.max(5_000, Number(e.target.value) || 5_000),
                             })
                           }
-                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                          className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono disabled:opacity-50 disabled:cursor-not-allowed"
                         />
                       </label>
 
@@ -2160,6 +1964,12 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
                     <div className="text-zinc-500 text-[10px]">NEGARA CUSTOM PIALA</div>
                     <div className="text-xl font-black">{Object.keys(draft.cupConfigs).length}</div>
+                  </div>
+                  <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
+                    <div className="text-zinc-500 text-[10px]">KONTINENTAL DIEDIT</div>
+                    <div className="text-xl font-black">
+                      {Object.keys(draft.continentalConfigs ?? {}).length}
+                    </div>
                   </div>
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
                     <div className="text-zinc-500 text-[10px]">KLUB DIEDIT / BARU</div>
@@ -2206,7 +2016,7 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
             </div>
           )}
         </div>
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }

@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/jpn-liga-1.png"
+      "logoUrl": "/logos/competitions/jpn-liga-1.webp"
     },
     {
       "id": "jpn-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 3,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/jpn-liga-2.png"
+      "logoUrl": "/logos/competitions/jpn-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "vissel-kobe-p12"
         ]
       },
-      "logoUrl": "/logos/vissel-kobe.png"
+      "logoUrl": "/logos/vissel-kobe.webp"
     },
     {
       "id": "sanfrecce",
@@ -118,7 +118,7 @@
           "sanfrecce-p16"
         ]
       },
-      "logoUrl": "/logos/sanfrecce.png"
+      "logoUrl": "/logos/sanfrecce.webp"
     },
     {
       "id": "kawasaki",
@@ -166,7 +166,7 @@
           "kawasaki-p21"
         ]
       },
-      "logoUrl": "/logos/kawasaki.png"
+      "logoUrl": "/logos/kawasaki.webp"
     },
     {
       "id": "yokohama-fm",
@@ -214,7 +214,7 @@
           "yokohama-fm-p19"
         ]
       },
-      "logoUrl": "/logos/yokohama-fm.png"
+      "logoUrl": "/logos/yokohama-fm.webp"
     },
     {
       "id": "urawa",
@@ -262,7 +262,7 @@
           "urawa-p15"
         ]
       },
-      "logoUrl": "/logos/urawa.png"
+      "logoUrl": "/logos/urawa.webp"
     },
     {
       "id": "kashima",
@@ -310,7 +310,7 @@
           "kashima-p22"
         ]
       },
-      "logoUrl": "/logos/kashima.png"
+      "logoUrl": "/logos/kashima.webp"
     },
     {
       "id": "gamba-osaka",
@@ -358,7 +358,7 @@
           "gamba-osaka-p22"
         ]
       },
-      "logoUrl": "/logos/gamba-osaka.png"
+      "logoUrl": "/logos/gamba-osaka.webp"
     },
     {
       "id": "machida",
@@ -406,7 +406,7 @@
           "machida-p23"
         ]
       },
-      "logoUrl": "/logos/machida.png"
+      "logoUrl": "/logos/machida.webp"
     },
     {
       "id": "cerezo-osaka",
@@ -454,7 +454,7 @@
           "cerezo-osaka-p16"
         ]
       },
-      "logoUrl": "/logos/cerezo-osaka.png"
+      "logoUrl": "/logos/cerezo-osaka.webp"
     },
     {
       "id": "fc-tokyo",
@@ -502,7 +502,7 @@
           "fc-tokyo-p15"
         ]
       },
-      "logoUrl": "/logos/fc-tokyo.png"
+      "logoUrl": "/logos/fc-tokyo.webp"
     },
     {
       "id": "nagoya",
@@ -550,7 +550,7 @@
           "nagoya-p22"
         ]
       },
-      "logoUrl": "/logos/nagoya.png"
+      "logoUrl": "/logos/nagoya.webp"
     },
     {
       "id": "tokyo-verdy",
@@ -598,7 +598,7 @@
           "tokyo-verdy-p16"
         ]
       },
-      "logoUrl": "/logos/tokyo-verdy.png"
+      "logoUrl": "/logos/tokyo-verdy.webp"
     },
     {
       "id": "avispa",
@@ -646,7 +646,7 @@
           "avispa-p20"
         ]
       },
-      "logoUrl": "/logos/avispa.png"
+      "logoUrl": "/logos/avispa.webp"
     },
     {
       "id": "kyoto-sanga",
@@ -694,7 +694,7 @@
           "kyoto-sanga-p12"
         ]
       },
-      "logoUrl": "/logos/kyoto-sanga.png"
+      "logoUrl": "/logos/kyoto-sanga.webp"
     },
     {
       "id": "shonan",
@@ -742,7 +742,7 @@
           "shonan-p17"
         ]
       },
-      "logoUrl": "/logos/shonan.png"
+      "logoUrl": "/logos/shonan.webp"
     },
     {
       "id": "kashiwa",
@@ -790,7 +790,7 @@
           "kashiwa-p17"
         ]
       },
-      "logoUrl": "/logos/kashiwa.png"
+      "logoUrl": "/logos/kashiwa.webp"
     },
     {
       "id": "albirex-jp",
@@ -838,7 +838,7 @@
           "albirex-jp-p15"
         ]
       },
-      "logoUrl": "/logos/albirex-jp.png"
+      "logoUrl": "/logos/albirex-jp.webp"
     },
     {
       "id": "shimizu",
@@ -886,7 +886,7 @@
           "shimizu-p15"
         ]
       },
-      "logoUrl": "/logos/shimizu.png"
+      "logoUrl": "/logos/shimizu.webp"
     },
     {
       "id": "yokohama-fc",
@@ -934,7 +934,7 @@
           "yokohama-fc-p21"
         ]
       },
-      "logoUrl": "/logos/yokohama-fc.png"
+      "logoUrl": "/logos/yokohama-fc.webp"
     },
     {
       "id": "fagiano",
@@ -982,7 +982,7 @@
           "fagiano-p25"
         ]
       },
-      "logoUrl": "/logos/fagiano.png"
+      "logoUrl": "/logos/fagiano.webp"
     },
     {
       "id": "jubilo",
@@ -1029,7 +1029,8 @@
           "jubilo-p20",
           "jubilo-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/jubilo.webp"
     },
     {
       "id": "consadole",
@@ -1076,7 +1077,8 @@
           "consadole-p12",
           "consadole-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/consadole.webp"
     },
     {
       "id": "sagan-tosu",
@@ -1123,7 +1125,8 @@
           "sagan-tosu-p20",
           "sagan-tosu-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/sagan-tosu.webp"
     },
     {
       "id": "v-varen",
@@ -1170,7 +1173,8 @@
           "v-varen-p17",
           "v-varen-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/v-varen.webp"
     },
     {
       "id": "vegalta",
@@ -1217,7 +1221,8 @@
           "vegalta-p17",
           "vegalta-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/vegalta.webp"
     },
     {
       "id": "jef-united",
@@ -1264,7 +1269,8 @@
           "jef-united-p16",
           "jef-united-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/jef-united.webp"
     },
     {
       "id": "montedio",
@@ -1311,7 +1317,8 @@
           "montedio-p20",
           "montedio-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/montedio.webp"
     },
     {
       "id": "tokushima",
@@ -1358,7 +1365,8 @@
           "tokushima-p20",
           "tokushima-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/tokushima.webp"
     },
     {
       "id": "ventforet",
@@ -1405,7 +1413,8 @@
           "ventforet-p15",
           "ventforet-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/ventforet.webp"
     },
     {
       "id": "roasso",
@@ -1452,7 +1461,8 @@
           "roasso-p20",
           "roasso-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/roasso.webp"
     },
     {
       "id": "oita-trinita",
@@ -1499,7 +1509,8 @@
           "oita-trinita-p16",
           "oita-trinita-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/oita-trinita.webp"
     },
     {
       "id": "renofa",
@@ -1546,7 +1557,8 @@
           "renofa-p12",
           "renofa-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/renofa.webp"
     },
     {
       "id": "mito-holly",
@@ -1593,7 +1605,8 @@
           "mito-holly-p15",
           "mito-holly-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/mito-holly.webp"
     },
     {
       "id": "omiya",
@@ -1640,7 +1653,8 @@
           "omiya-p21",
           "omiya-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/omiya.webp"
     },
     {
       "id": "blaublitz",
@@ -1687,7 +1701,8 @@
           "blaublitz-p21",
           "blaublitz-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/blaublitz.webp"
     },
     {
       "id": "iwaki-fc",
@@ -1734,7 +1749,8 @@
           "iwaki-fc-p12",
           "iwaki-fc-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/iwaki-fc.webp"
     },
     {
       "id": "fujieda",
@@ -1781,7 +1797,8 @@
           "fujieda-p20",
           "fujieda-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/fujieda.webp"
     },
     {
       "id": "kataller",
@@ -1828,7 +1845,8 @@
           "kataller-p15",
           "kataller-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/kataller.webp"
     },
     {
       "id": "imabari",
@@ -1875,7 +1893,8 @@
           "imabari-p16",
           "imabari-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/imabari.webp"
     },
     {
       "id": "ehime-fc",
@@ -1922,7 +1941,8 @@
           "ehime-fc-p15",
           "ehime-fc-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/ehime-fc.webp"
     }
   ],
   "players": [

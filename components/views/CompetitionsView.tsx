@@ -15,6 +15,7 @@ import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
 import { getNonLeagueId } from '@/lib/db/customDbPatch';
 import { getT } from '@/lib/i18n/translations';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
@@ -34,7 +35,25 @@ export function CompetitionsView() {
     afcCoefficients,
     leagueChampionsHistory,
     openClubProfile,
-  } = useGameStore();
+    openPlayerProfile,
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      userClubId: s.userClubId,
+      currentMatchday: s.currentMatchday,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      fixtures: s.fixtures,
+      cupMatches: s.cupMatches,
+      afcTournaments: s.afcTournaments,
+      afcCoefficients: s.afcCoefficients,
+      leagueChampionsHistory: s.leagueChampionsHistory,
+      openClubProfile: s.openClubProfile,
+      openPlayerProfile: s.openPlayerProfile,
+    }))
+  );
 
   const dynamicSlotsByLeague = useMemo(
     () =>
@@ -742,19 +761,26 @@ export function CompetitionsView() {
                   {list.map((p, idx) => {
                     const c = p.clubId ? clubMap.get(p.clubId) : undefined;
                     return (
-                      <div key={p.id} className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => openPlayerProfile(p.id)}
+                        className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-xs text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/60 transition-colors cursor-pointer group"
+                      >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="font-mono text-zinc-400 w-5">{idx + 1}.</span>
                           {c && <ClubBadge club={c} size="xs" />}
                           <div className="min-w-0">
-                            <div className="font-semibold truncate">{p.name}</div>
+                            <div className="font-semibold truncate group-hover:underline group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
+                              {p.name}
+                            </div>
                             <div className="text-[10px] font-mono text-zinc-400">
                               {c?.shortCode} • {p.position} • {p.seasonStats.appearances} main
                             </div>
                           </div>
                         </div>
                         <span className="font-mono font-black text-sm tabular-nums">{valFn(p)}</span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

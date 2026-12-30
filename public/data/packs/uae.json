@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/uae-liga-1.png"
+      "logoUrl": "/logos/competitions/uae-liga-1.webp"
     },
     {
       "id": "uae-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/uae-liga-2.png"
+      "logoUrl": "/logos/competitions/uae-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "shabab-al-ahli-p17"
         ]
       },
-      "logoUrl": "/logos/shabab-al-ahli.png"
+      "logoUrl": "/logos/shabab-al-ahli.webp"
     },
     {
       "id": "al-ain-uae",
@@ -118,7 +118,7 @@
           "al-ain-uae-p17"
         ]
       },
-      "logoUrl": "/logos/al-ain-uae.png"
+      "logoUrl": "/logos/al-ain-uae.webp"
     },
     {
       "id": "al-wasl",
@@ -166,7 +166,7 @@
           "al-wasl-p21"
         ]
       },
-      "logoUrl": "/logos/al-wasl.png"
+      "logoUrl": "/logos/al-wasl.webp"
     },
     {
       "id": "sharjah",
@@ -214,7 +214,7 @@
           "sharjah-p24"
         ]
       },
-      "logoUrl": "/logos/sharjah.png"
+      "logoUrl": "/logos/sharjah.webp"
     },
     {
       "id": "al-jazira",
@@ -262,7 +262,7 @@
           "al-jazira-p22"
         ]
       },
-      "logoUrl": "/logos/al-jazira.png"
+      "logoUrl": "/logos/al-jazira.webp"
     },
     {
       "id": "al-wahda-uae",
@@ -310,7 +310,7 @@
           "al-wahda-uae-p23"
         ]
       },
-      "logoUrl": "/logos/al-wahda-uae.png"
+      "logoUrl": "/logos/al-wahda-uae.webp"
     },
     {
       "id": "al-nasr-dubai",
@@ -358,7 +358,7 @@
           "al-nasr-dubai-p22"
         ]
       },
-      "logoUrl": "/logos/al-nasr-dubai.png"
+      "logoUrl": "/logos/al-nasr-dubai.webp"
     },
     {
       "id": "baniyas",
@@ -406,7 +406,7 @@
           "baniyas-p27"
         ]
       },
-      "logoUrl": "/logos/baniyas.png"
+      "logoUrl": "/logos/baniyas.webp"
     },
     {
       "id": "ajman",
@@ -454,7 +454,7 @@
           "ajman-p23"
         ]
       },
-      "logoUrl": "/logos/ajman.png"
+      "logoUrl": "/logos/ajman.webp"
     },
     {
       "id": "khor-fakkan",
@@ -502,7 +502,7 @@
           "khor-fakkan-p20"
         ]
       },
-      "logoUrl": "/logos/khor-fakkan.png"
+      "logoUrl": "/logos/khor-fakkan.webp"
     },
     {
       "id": "kalba",
@@ -550,7 +550,7 @@
           "kalba-p12"
         ]
       },
-      "logoUrl": "/logos/kalba.png"
+      "logoUrl": "/logos/kalba.webp"
     },
     {
       "id": "al-bataeh",
@@ -598,7 +598,7 @@
           "al-bataeh-p25"
         ]
       },
-      "logoUrl": "/logos/al-bataeh.png"
+      "logoUrl": "/logos/al-bataeh.webp"
     },
     {
       "id": "dibba-hisn",
@@ -645,7 +645,8 @@
           "dibba-hisn-p15",
           "dibba-hisn-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/dibba-hisn.webp"
     },
     {
       "id": "al-urooba",
@@ -693,7 +694,7 @@
           "al-urooba-p15"
         ]
       },
-      "logoUrl": "/logos/al-urooba.png"
+      "logoUrl": "/logos/al-urooba.webp"
     },
     {
       "id": "al-dhafra",
@@ -740,7 +741,8 @@
           "al-dhafra-p17",
           "al-dhafra-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-dhafra.webp"
     },
     {
       "id": "emirates-club",
@@ -787,7 +789,8 @@
           "emirates-club-p20",
           "emirates-club-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/emirates-club.webp"
     },
     {
       "id": "hatta-club",
@@ -834,7 +837,8 @@
           "hatta-club-p16",
           "hatta-club-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/hatta-club.webp"
     },
     {
       "id": "dibba-fujairah",
@@ -881,7 +885,8 @@
           "dibba-fujairah-p16",
           "dibba-fujairah-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/dibba-fujairah.webp"
     },
     {
       "id": "fujairah-fc",
@@ -928,7 +933,8 @@
           "fujairah-fc-p15",
           "fujairah-fc-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/fujairah-fc.webp"
     },
     {
       "id": "al-hamriyah",
@@ -975,7 +981,8 @@
           "al-hamriyah-p22",
           "al-hamriyah-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-hamriyah.webp"
     },
     {
       "id": "al-arabi-uae",
@@ -1022,7 +1029,8 @@
           "al-arabi-uae-p20",
           "al-arabi-uae-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-arabi-uae.webp"
     },
     {
       "id": "masafi",
@@ -1069,7 +1077,8 @@
           "masafi-p12",
           "masafi-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/masafi.webp"
     },
     {
       "id": "dubai-united",
@@ -1116,7 +1125,8 @@
           "dubai-united-p16",
           "dubai-united-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/dubai-united.webp"
     },
     {
       "id": "gulf-united",
@@ -1163,7 +1173,8 @@
           "gulf-united-p20",
           "gulf-united-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/gulf-united.webp"
     }
   ],
   "players": [

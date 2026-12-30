@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 1,
-      "logoUrl": "/logos/competitions/ind-liga-1.png"
+      "logoUrl": "/logos/competitions/ind-liga-1.webp"
     },
     {
       "id": "ind-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 1,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/ind-liga-2.png"
+      "logoUrl": "/logos/competitions/ind-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "mohun-bagan-p19"
         ]
       },
-      "logoUrl": "/logos/mohun-bagan.png"
+      "logoUrl": "/logos/mohun-bagan.webp"
     },
     {
       "id": "mumbai-city",
@@ -118,7 +118,7 @@
           "mumbai-city-p17"
         ]
       },
-      "logoUrl": "/logos/mumbai-city.png"
+      "logoUrl": "/logos/mumbai-city.webp"
     },
     {
       "id": "fc-goa",
@@ -166,7 +166,7 @@
           "fc-goa-p14"
         ]
       },
-      "logoUrl": "/logos/fc-goa.png"
+      "logoUrl": "/logos/fc-goa.webp"
     },
     {
       "id": "bengaluru",
@@ -214,7 +214,7 @@
           "bengaluru-p24"
         ]
       },
-      "logoUrl": "/logos/bengaluru.png"
+      "logoUrl": "/logos/bengaluru.webp"
     },
     {
       "id": "odisha-fc",
@@ -262,7 +262,7 @@
           "odisha-fc-p18"
         ]
       },
-      "logoUrl": "/logos/odisha-fc.png"
+      "logoUrl": "/logos/odisha-fc.webp"
     },
     {
       "id": "kerala-blasters",
@@ -310,7 +310,7 @@
           "kerala-blasters-p19"
         ]
       },
-      "logoUrl": "/logos/kerala-blasters.png"
+      "logoUrl": "/logos/kerala-blasters.webp"
     },
     {
       "id": "northeast-utd",
@@ -358,7 +358,7 @@
           "northeast-utd-p20"
         ]
       },
-      "logoUrl": "/logos/northeast-utd.png"
+      "logoUrl": "/logos/northeast-utd.webp"
     },
     {
       "id": "jamshedpur",
@@ -406,7 +406,7 @@
           "jamshedpur-p12"
         ]
       },
-      "logoUrl": "/logos/jamshedpur.png"
+      "logoUrl": "/logos/jamshedpur.webp"
     },
     {
       "id": "east-bengal",
@@ -454,7 +454,7 @@
           "east-bengal-p18"
         ]
       },
-      "logoUrl": "/logos/east-bengal.png"
+      "logoUrl": "/logos/east-bengal.webp"
     },
     {
       "id": "chennaiyin",
@@ -502,7 +502,7 @@
           "chennaiyin-p23"
         ]
       },
-      "logoUrl": "/logos/chennaiyin.png"
+      "logoUrl": "/logos/chennaiyin.webp"
     },
     {
       "id": "punjab-fc",
@@ -550,7 +550,7 @@
           "punjab-fc-p24"
         ]
       },
-      "logoUrl": "/logos/punjab-fc.png"
+      "logoUrl": "/logos/punjab-fc.webp"
     },
     {
       "id": "hyderabad-fc",
@@ -598,7 +598,7 @@
           "hyderabad-fc-p15"
         ]
       },
-      "logoUrl": "/logos/hyderabad-fc.png"
+      "logoUrl": "/logos/hyderabad-fc.webp"
     },
     {
       "id": "mohammedan",
@@ -646,7 +646,7 @@
           "mohammedan-p23"
         ]
       },
-      "logoUrl": "/logos/mohammedan.png"
+      "logoUrl": "/logos/mohammedan.webp"
     },
     {
       "id": "inter-kashi",
@@ -694,7 +694,7 @@
           "inter-kashi-p17"
         ]
       },
-      "logoUrl": "/logos/inter-kashi.png"
+      "logoUrl": "/logos/inter-kashi.webp"
     },
     {
       "id": "churchill-bros",
@@ -741,7 +741,8 @@
           "churchill-bros-p20",
           "churchill-bros-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/churchill-bros.webp"
     },
     {
       "id": "gokulam-kerala",
@@ -788,7 +789,8 @@
           "gokulam-kerala-p15",
           "gokulam-kerala-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/gokulam-kerala.webp"
     },
     {
       "id": "sreenidi-deccan",
@@ -835,7 +837,8 @@
           "sreenidi-deccan-p16",
           "sreenidi-deccan-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/sreenidi-deccan.webp"
     },
     {
       "id": "real-kashmir",
@@ -882,7 +885,8 @@
           "real-kashmir-p15",
           "real-kashmir-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/real-kashmir.webp"
     },
     {
       "id": "rajasthan-utd",
@@ -929,7 +933,8 @@
           "rajasthan-utd-p17",
           "rajasthan-utd-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/rajasthan-utd.webp"
     },
     {
       "id": "aizawl-fc",
@@ -976,7 +981,8 @@
           "aizawl-fc-p15",
           "aizawl-fc-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/aizawl-fc.webp"
     },
     {
       "id": "shillong-lajong",
@@ -1023,7 +1029,8 @@
           "shillong-lajong-p15",
           "shillong-lajong-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/shillong-lajong.webp"
     },
     {
       "id": "namdhari-fc",
@@ -1070,7 +1077,8 @@
           "namdhari-fc-p17",
           "namdhari-fc-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/namdhari-fc.webp"
     },
     {
       "id": "dempo-sc",
@@ -1117,7 +1125,8 @@
           "dempo-sc-p12",
           "dempo-sc-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/dempo-sc.webp"
     },
     {
       "id": "delhi-fc",
@@ -1164,7 +1173,8 @@
           "delhi-fc-p16",
           "delhi-fc-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/delhi-fc.webp"
     }
   ],
   "players": [

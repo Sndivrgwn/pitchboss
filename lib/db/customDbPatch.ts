@@ -3,8 +3,11 @@ import {
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
 } from '@/lib/engine/managementEngine';
+import type { AfcTournament } from '@/lib/competition/afcContinentalEngine';
 import type {
+  AfcCompetitionId,
   Club,
+  ContinentalTournamentConfig,
   DomesticCupConfig,
   League,
   PitchBossDatabase,
@@ -25,6 +28,7 @@ export interface CustomDbPatch {
   updatedAt: string;
   leagueOverrides: Record<string, Partial<League>>;
   cupConfigs: Record<string, DomesticCupConfig[]>;
+  continentalConfigs?: Partial<Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>>;
   clubOverrides: Record<string, EditableClubPatch>;
   addedClubs: Club[];
   playerOverrides: Record<string, EditablePlayerPatch>;
@@ -37,6 +41,7 @@ export function createEmptyCustomDbPatch(): CustomDbPatch {
     updatedAt: new Date().toISOString(),
     leagueOverrides: {},
     cupConfigs: {},
+    continentalConfigs: {},
     clubOverrides: {},
     addedClubs: [],
     playerOverrides: {},
@@ -49,6 +54,7 @@ export function isPatchNonEmpty(patch: CustomDbPatch | null | undefined): boolea
   return (
     Object.keys(patch.leagueOverrides ?? {}).length > 0 ||
     Object.keys(patch.cupConfigs ?? {}).length > 0 ||
+    Object.keys(patch.continentalConfigs ?? {}).length > 0 ||
     Object.keys(patch.clubOverrides ?? {}).length > 0 ||
     (patch.addedClubs?.length ?? 0) > 0 ||
     Object.keys(patch.playerOverrides ?? {}).length > 0 ||
@@ -103,6 +109,8 @@ export function applySafeDbPatchToActiveCareer(
     clubs: Club[];
     players: Player[];
     domesticCupConfigs: Record<string, DomesticCupConfig[]>;
+    continentalConfigs?: Partial<Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>>;
+    afcTournaments?: AfcTournament[];
   },
   patch: CustomDbPatch
 ): {
@@ -110,7 +118,16 @@ export function applySafeDbPatchToActiveCareer(
   clubs: Club[];
   players: Player[];
   domesticCupConfigs: Record<string, DomesticCupConfig[]>;
-  counts: { leagues: number; cups: number; clubs: number; players: number };
+  continentalConfigs: Partial<Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>>;
+  afcTournaments: AfcTournament[];
+  counts: {
+    leagues: number;
+    cups: number;
+    continental: number;
+    clubs: number;
+    players: number;
+    addedPlayers: number;
+  };
 } {
   let leaguesUpdated = 0;
   let clubsUpdated = 0;
@@ -169,9 +186,77 @@ export function applySafeDbPatchToActiveCareer(
     return {
       ...p,
       name: ov.name ?? p.name,
+      age: ov.age !== undefined ? Math.max(15, Math.min(45, ov.age)) : p.age,
       nationality: ov.nationality ?? p.nationality,
       position: ov.position ?? p.position,
       secondaryPositions: ov.secondaryPositions ?? p.secondaryPositions,
+    };
+  });
+
+  // Allow adding brand-new players into the active career (never overwriting existing player IDs)
+  const existingPlayerIds = new Set(players.map((p) => p.id));
+  const validClubIds = new Set(clubs.map((c) => c.id));
+  let addedPlayersCount = 0;
+  for (const np of patch.addedPlayers ?? []) {
+    if (!np || existingPlayerIds.has(np.id)) continue;
+    const ovr = Math.max(30, Math.min(99, Math.round(np.overall)));
+    const pot = Math.max(ovr, Math.min(99, Math.round(np.potential)));
+    const age = Math.max(15, Math.min(45, Math.round(np.age)));
+    const mv =
+      np.marketValue > 0 ? np.marketValue : computeGlobalMarketValue(ovr, age, np.position);
+    const wage = computeRealisticWeeklyWage(mv, ovr);
+    const clubId = np.clubId && validClubIds.has(np.clubId) ? np.clubId : null;
+    players.push({
+      ...np,
+      clubId,
+      age,
+      overall: ovr,
+      potential: pot,
+      basePotential: pot,
+      marketValue: mv,
+      wage,
+    });
+    existingPlayerIds.add(np.id);
+    addedPlayersCount += 1;
+  }
+
+  // Safe cosmetic updates to continental tournaments (name, shortName, logoUrl ONLY — prizes/format locked!)
+  const continentalConfigs: Partial<
+    Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>
+  > = { ...(current.continentalConfigs ?? {}) };
+  let continentalUpdated = 0;
+  for (const [cidKey, ov] of Object.entries(patch.continentalConfigs ?? {})) {
+    const cid = cidKey as AfcCompetitionId;
+    if (!ov) continue;
+    const prev = continentalConfigs[cid] ?? {};
+    const safeOv: Partial<ContinentalTournamentConfig> = { ...prev };
+    let touched = false;
+    if (ov.name !== undefined) {
+      safeOv.name = ov.name;
+      touched = true;
+    }
+    if (ov.shortName !== undefined) {
+      safeOv.shortName = ov.shortName;
+      touched = true;
+    }
+    if (ov.logoUrl !== undefined) {
+      safeOv.logoUrl = ov.logoUrl;
+      touched = true;
+    }
+    if (touched) {
+      continentalConfigs[cid] = safeOv;
+      continentalUpdated += 1;
+    }
+  }
+
+  const afcTournaments: AfcTournament[] = (current.afcTournaments ?? []).map((t) => {
+    const ov = continentalConfigs[t.id];
+    if (!ov) return t;
+    return {
+      ...t,
+      name: ov.name ?? t.name,
+      shortName: ov.shortName ?? t.shortName,
+      logoUrl: ov.logoUrl !== undefined ? ov.logoUrl : t.logoUrl,
     };
   });
 
@@ -180,11 +265,15 @@ export function applySafeDbPatchToActiveCareer(
     clubs,
     players,
     domesticCupConfigs,
+    continentalConfigs,
+    afcTournaments,
     counts: {
       leagues: leaguesUpdated,
       cups: cupsUpdated,
+      continental: continentalUpdated,
       clubs: clubsUpdated,
       players: playersUpdated,
+      addedPlayers: addedPlayersCount,
     },
   };
 }
@@ -306,98 +395,126 @@ export function applyCustomDbPatch(
     return baseDb;
   }
 
-  // 1. Leagues
-  const leagues: League[] = baseDb.leagues.map((l) => {
-    const ov = patch.leagueOverrides[l.id];
-    if (!ov) return structuredClone(l);
-    return {
-      ...structuredClone(l),
-      ...ov,
-      id: l.id,
-    };
-  });
+  // 1. Leagues (immutable fast path: zero structuredClone on untouched items)
+  const hasLeagueOverrides = Object.keys(patch.leagueOverrides ?? {}).length > 0;
+  const leagues: League[] = hasLeagueOverrides
+    ? baseDb.leagues.map((l) => {
+        const ov = patch.leagueOverrides[l.id];
+        if (!ov) return l;
+        return {
+          ...l,
+          ...ov,
+          id: l.id,
+        };
+      })
+    : baseDb.leagues;
 
   // 2. Clubs (base + overrides without budget + addedClubs)
-  const clubs: Club[] = baseDb.clubs.map((c) => {
-    const ov = patch.clubOverrides[c.id];
-    if (!ov) return structuredClone(c);
-    const merged: Club = {
-      ...structuredClone(c),
-      ...ov,
-      id: c.id,
-      budget: c.budget, // Anti-cheat: never allow budget override on existing clubs
-      facilities: ov.facilities ? { ...c.facilities, ...ov.facilities } : { ...c.facilities },
-    };
-    return merged;
-  });
+  const hasClubOverrides = Object.keys(patch.clubOverrides ?? {}).length > 0;
+  const hasAddedClubs = (patch.addedClubs?.length ?? 0) > 0;
+  let clubs: Club[] =
+    hasClubOverrides || hasAddedClubs
+      ? baseDb.clubs.map((c) => {
+          const ov = patch.clubOverrides[c.id];
+          if (!ov) return c;
+          return {
+            ...c,
+            ...ov,
+            id: c.id,
+            budget: c.budget, // Anti-cheat: never allow budget override on existing clubs
+            facilities: ov.facilities ? { ...c.facilities, ...ov.facilities } : c.facilities,
+          };
+        })
+      : baseDb.clubs;
 
-  const existingClubIds = new Set(clubs.map((c) => c.id));
-  for (const added of patch.addedClubs ?? []) {
-    if (existingClubIds.has(added.id)) continue;
-    const ov = patch.clubOverrides[added.id];
-    const leagueId = ov?.leagueId ?? added.leagueId;
-    const reputation = ov?.reputation ?? added.reputation;
-    const budget = computeAutoBudgetForNewClub(leagueId, reputation);
-    clubs.push({
-      ...structuredClone(added),
-      ...(ov ?? {}),
-      id: added.id,
-      budget,
-      wageBudget: Math.max(15_000, Math.round((budget * 0.015) / 500) * 500),
+  if (hasAddedClubs) {
+    const existingClubIds = new Set(clubs.map((c) => c.id));
+    for (const added of patch.addedClubs ?? []) {
+      if (existingClubIds.has(added.id)) continue;
+      const ov = patch.clubOverrides[added.id];
+      const leagueId = ov?.leagueId ?? added.leagueId;
+      const reputation = ov?.reputation ?? added.reputation;
+      const budget = computeAutoBudgetForNewClub(leagueId, reputation);
+      clubs.push({
+        ...added,
+        ...(ov ?? {}),
+        id: added.id,
+        budget,
+        wageBudget: Math.max(15_000, Math.round((budget * 0.015) / 500) * 500),
+      });
+      existingClubIds.add(added.id);
+    }
+  }
+
+  // Rebalance Indonesia Liga 2 groups cleanly ONLY if clubs changed
+  let finalLeagues = leagues;
+  if (hasClubOverrides || hasAddedClubs) {
+    const liga2Idx = leagues.findIndex((l) => l.id === 'idn-liga-2');
+    const liga2 = liga2Idx >= 0 ? leagues[liga2Idx] : undefined;
+    if (liga2 && liga2.groups && liga2.groups.length === 2) {
+      const l2Clubs = clubs.filter((c) => c.leagueId === 'idn-liga-2');
+      const half = Math.ceil(l2Clubs.length / 2);
+      const westIds = l2Clubs.slice(0, half).map((c) => c.id);
+      const eastIds = l2Clubs.slice(half).map((c) => c.id);
+      const westSet = new Set(westIds);
+      const g0 = { ...liga2.groups[0], clubIds: westIds };
+      const g1 = { ...liga2.groups[1], clubIds: eastIds };
+      finalLeagues = leagues.map((l, idx) =>
+        idx === liga2Idx ? { ...l, groups: [g0, g1] } : l
+      );
+      clubs = clubs.map((c) =>
+        c.leagueId === 'idn-liga-2'
+          ? { ...c, groupId: westSet.has(c.id) ? g0.id : g1.id }
+          : c
+      );
+    }
+  }
+
+  // 3. Players (O(1) pass-through when no player edits exist — avoids cloning 15,000+ players!)
+  const hasPlayerOverrides = Object.keys(patch.playerOverrides ?? {}).length > 0;
+  const hasAddedPlayers = (patch.addedPlayers?.length ?? 0) > 0;
+  let players: Player[] = baseDb.players;
+
+  if (hasPlayerOverrides || hasAddedPlayers) {
+    players = baseDb.players.map((p) => {
+      const ov = patch.playerOverrides[p.id];
+      if (!ov) return p;
+      const merged: Player = {
+        ...p,
+        ...ov,
+        id: p.id,
+        stats: ov.stats ? { ...p.stats, ...ov.stats } : p.stats,
+      };
+      if (
+        ov.marketValue === undefined &&
+        (ov.overall !== undefined || ov.age !== undefined || ov.position !== undefined)
+      ) {
+        merged.marketValue = computeGlobalMarketValue(merged.overall, merged.age, merged.position);
+      }
+      merged.wage = computeRealisticWeeklyWage(merged.marketValue, merged.overall);
+      return merged;
     });
-    existingClubIds.add(added.id);
-  }
 
-  // Rebalance Indonesia Liga 2 groups cleanly if clubs in idn-liga-2 changed
-  const liga2 = leagues.find((l) => l.id === 'idn-liga-2');
-  if (liga2 && liga2.groups && liga2.groups.length === 2) {
-    const l2Clubs = clubs.filter((c) => c.leagueId === 'idn-liga-2');
-    const half = Math.ceil(l2Clubs.length / 2);
-    const westIds = l2Clubs.slice(0, half).map((c) => c.id);
-    const eastIds = l2Clubs.slice(half).map((c) => c.id);
-    liga2.groups[0].clubIds = westIds;
-    liga2.groups[1].clubIds = eastIds;
-    for (const c of l2Clubs) {
-      c.groupId = westIds.includes(c.id) ? liga2.groups[0].id : liga2.groups[1].id;
+    if (hasAddedPlayers) {
+      const existingPlayerIds = new Set(players.map((p) => p.id));
+      for (const added of patch.addedPlayers ?? []) {
+        if (existingPlayerIds.has(added.id)) continue;
+        const ov = patch.playerOverrides[added.id];
+        const merged: Player = {
+          ...added,
+          ...(ov ?? {}),
+          id: added.id,
+        };
+        merged.wage = computeRealisticWeeklyWage(merged.marketValue, merged.overall);
+        players.push(merged);
+        existingPlayerIds.add(added.id);
+      }
     }
-  }
-
-  const clubLeagueMap = new Map(clubs.map((c) => [c.id, c.leagueId]));
-
-  // 3. Players (base + overrides without wage + addedPlayers; ALWAYS recompute wage!)
-  const players: Player[] = baseDb.players.map((p) => {
-    const ov = patch.playerOverrides[p.id];
-    if (!ov) return structuredClone(p);
-    const merged: Player = {
-      ...structuredClone(p),
-      ...ov,
-      id: p.id,
-      stats: ov.stats ? { ...p.stats, ...ov.stats } : { ...p.stats },
-    };
-    if (ov.marketValue === undefined && (ov.overall !== undefined || ov.age !== undefined || ov.position !== undefined)) {
-      merged.marketValue = computeGlobalMarketValue(merged.overall, merged.age, merged.position);
-    }
-    merged.wage = computeRealisticWeeklyWage(merged.marketValue, merged.overall);
-    return merged;
-  });
-
-  const existingPlayerIds = new Set(players.map((p) => p.id));
-  for (const added of patch.addedPlayers ?? []) {
-    if (existingPlayerIds.has(added.id)) continue;
-    const ov = patch.playerOverrides[added.id];
-    const merged: Player = {
-      ...structuredClone(added),
-      ...(ov ?? {}),
-      id: added.id,
-    };
-    merged.wage = computeRealisticWeeklyWage(merged.marketValue, merged.overall);
-    players.push(merged);
-    existingPlayerIds.add(merged.id);
   }
 
   return {
     ...baseDb,
-    leagues,
+    leagues: finalLeagues,
     clubs,
     players,
   };

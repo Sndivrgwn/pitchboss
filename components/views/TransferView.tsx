@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   ArrowLeftRight,
   Binoculars,
@@ -16,7 +17,10 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import { VisualLeaguePicker, WorldNationalityPicker } from '@/components/DbEditorPickers';
-import { NegotiationModal } from '@/components/NegotiationModal';
+const NegotiationModal = dynamic(
+  () => import('@/components/NegotiationModal').then((m) => m.NegotiationModal),
+  { ssr: false }
+);
 import { PlayerProfileModal } from '@/components/PlayerProfileModal';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
@@ -28,6 +32,7 @@ import {
   isForeignPlayer,
   isTransferWindowOpen,
 } from '@/lib/engine/managementEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { POSITIONS, type Player } from '@/lib/types/game';
 import { CURRENCY_RATES, formatMoney } from '@/lib/utils/currency';
@@ -73,7 +78,35 @@ export function TransferView() {
     fireScout,
     assignScoutToSearch,
     openClubProfile,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      registeredForeignIds: s.registeredForeignIds,
+      transferListedIds: s.transferListedIds,
+      autoTransferListConfig: s.autoTransferListConfig,
+      recentlySignedPlayers: s.recentlySignedPlayers,
+      pendingTransfers: s.pendingTransfers,
+      hiredScouts: s.hiredScouts,
+      scoutAssignments: s.scoutAssignments,
+      scoutReports: s.scoutReports,
+      scoutHistory: s.scoutHistory,
+      transferNews: s.transferNews,
+      sellUserPlayer: s.sellUserPlayer,
+      toggleTransferList: s.toggleTransferList,
+      setAutoTransferListConfig: s.setAutoTransferListConfig,
+      applyAutoTransferListNow: s.applyAutoTransferListNow,
+      hireScout: s.hireScout,
+      fireScout: s.fireScout,
+      assignScoutToSearch: s.assignScoutToSearch,
+      openClubProfile: s.openClubProfile,
+    }))
+  );
 
   const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>('market');
   const [newsFilter, setNewsFilter] = useState<
@@ -300,12 +333,14 @@ export function TransferView() {
   return (
     <div className="space-y-4 sm:space-y-5">
       <PlayerProfileModal playerId={inspectPlayerId} onClose={() => setInspectPlayerId(null)} />
-      <NegotiationModal
-        open={negoTarget !== null}
-        mode={negoTarget?.mode ?? 'buy'}
-        playerId={negoTarget?.playerId ?? null}
-        onClose={() => setNegoTarget(null)}
-      />
+      {negoTarget !== null && (
+        <NegotiationModal
+          open={true}
+          mode={negoTarget.mode}
+          playerId={negoTarget.playerId}
+          onClose={() => setNegoTarget(null)}
+        />
+      )}
 
       {/* Top Status Strip: Window + Foreign Quota + Budget */}
       <section className="grid grid-cols-1 md:grid-cols-12 gap-2.5 sm:gap-3">

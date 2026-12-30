@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   Zap,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
@@ -42,6 +42,7 @@ import {
 } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
 import { BROADCAST_EASE, BROADCAST_EXIT_EASE } from '@/lib/motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
 import { FORMATION_IDS, type FormationId, type Mentality } from '@/lib/types/game';
@@ -73,7 +74,28 @@ export function MatchdayView() {
     completeUserCupMatch,
     completeFriendlyMatch,
     setActiveTab,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      fixtures: s.fixtures,
+      cupMatches: s.cupMatches,
+      afcTournaments: s.afcTournaments,
+      friendlyMatches: s.friendlyMatches,
+      ticketPrices: s.ticketPrices,
+      seasonHistory: s.seasonHistory,
+      advanceMatchday: s.advanceMatchday,
+      completeUserAfcMatch: s.completeUserAfcMatch,
+      completeUserCupMatch: s.completeUserCupMatch,
+      completeFriendlyMatch: s.completeFriendlyMatch,
+      setActiveTab: s.setActiveTab,
+    }))
+  );
   const t = getT(language);
 
   // Unified active match resolver:
@@ -536,7 +558,7 @@ export function MatchdayView() {
         {/* Subtle Broadcast Top Flash Strip on Goal / Red Card */}
         <AnimatePresence>
           {broadcastAlert && (
-            <motion.div
+            <m.div
               key={broadcastAlert.id}
               initial={{ opacity: 0, scaleX: 0.4 }}
               animate={{ opacity: 1, scaleX: 1 }}
@@ -553,7 +575,8 @@ export function MatchdayView() {
             {(() => {
               const compLogo =
                 activeMatch.kind === 'AFC'
-                  ? `/logos/competitions/${activeMatch.tournamentId.toLowerCase()}.png`
+                  ? afcTournaments.find((t) => t.id === activeMatch.tournamentId)?.logoUrl ||
+                    `/logos/competitions/${activeMatch.tournamentId.toLowerCase()}.webp`
                   : activeMatch.kind === 'LEAGUE'
                   ? leagues.find((l) => l.id === homeClub.leagueId)?.logoUrl
                   : undefined;
@@ -628,7 +651,7 @@ export function MatchdayView() {
             <div className="text-2xl sm:text-5xl font-mono font-black tracking-tight tabular-nums whitespace-nowrap inline-flex items-center justify-center">
               <span className="inline-block overflow-hidden align-bottom">
                 <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
+                  <m.span
                     key={`hg-${matchState.home.goals}`}
                     initial={{ y: -16, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
@@ -637,13 +660,13 @@ export function MatchdayView() {
                     className="inline-block"
                   >
                     {matchState.home.goals}
-                  </motion.span>
+                  </m.span>
                 </AnimatePresence>
               </span>
               <span className="mx-1 text-zinc-500">–</span>
               <span className="inline-block overflow-hidden align-bottom">
                 <AnimatePresence mode="popLayout" initial={false}>
-                  <motion.span
+                  <m.span
                     key={`ag-${matchState.away.goals}`}
                     initial={{ y: -16, opacity: 0 }}
                     animate={{ y: 0, opacity: 1 }}
@@ -652,7 +675,7 @@ export function MatchdayView() {
                     className="inline-block"
                   >
                     {matchState.away.goals}
-                  </motion.span>
+                  </m.span>
                 </AnimatePresence>
               </span>
             </div>
@@ -714,7 +737,7 @@ export function MatchdayView() {
         {/* Broadcast Lower-Third Event Ribbon (Goal / Red Card) */}
         <AnimatePresence>
           {broadcastAlert && (
-            <motion.div
+            <m.div
               key={broadcastAlert.id}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -747,7 +770,7 @@ export function MatchdayView() {
               <span className="text-xs font-mono font-black text-zinc-300 tabular-nums shrink-0">
                 {broadcastAlert.minuteText}
               </span>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 
@@ -832,7 +855,7 @@ export function MatchdayView() {
       {/* Auto Half-Time Pause Banner */}
       <AnimatePresence>
         {pausedAtHalftime && !matchState.finished && (
-          <motion.div
+          <m.div
             key="halftime-banner"
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
@@ -854,7 +877,7 @@ export function MatchdayView() {
             >
               Buka Taktik &amp; Sub
             </button>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -907,7 +930,7 @@ export function MatchdayView() {
       {/* Post-Match Reward & Consequence Summary Card */}
       <AnimatePresence>
         {rewardPreview && (
-          <motion.section
+          <m.section
             key="reward-preview"
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -991,14 +1014,14 @@ export function MatchdayView() {
               </div>
             </div>
           </div>
-          </motion.section>
+          </m.section>
         )}
       </AnimatePresence>
 
       {/* Live Pause Tactics & Substitution Drawer */}
       <AnimatePresence>
         {showTactics && !matchState.finished && (
-          <motion.section
+          <m.section
             key="live-tactics-drawer"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1131,7 +1154,7 @@ export function MatchdayView() {
               )}
             </div>
           </div>
-          </motion.section>
+          </m.section>
         )}
       </AnimatePresence>
 
@@ -1164,7 +1187,7 @@ export function MatchdayView() {
                     ? 'border-l-2 border-l-amber-500'
                     : '';
                 return (
-                  <motion.div
+                  <m.div
                     key={`ev-${chronologicalIndex}`}
                     initial={revIdx === 0 ? { opacity: 0, x: -8 } : false}
                     animate={{ opacity: 1, x: 0 }}
@@ -1175,7 +1198,7 @@ export function MatchdayView() {
                       {formatMatchMinute(ev.minute, ev.addedMinute)}
                     </span>
                     <span className="flex-1 leading-relaxed">{ev.commentary}</span>
-                  </motion.div>
+                  </m.div>
                 );
               })}
             </div>

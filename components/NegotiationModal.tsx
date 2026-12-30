@@ -12,7 +12,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
@@ -26,6 +26,7 @@ import {
   type SquadRole,
 } from '@/lib/engine/managementEngine';
 import { BROADCAST_EASE, modalBackdropVariants, modalPanelVariants } from '@/lib/motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
 import { formatMoney } from '@/lib/utils/currency';
@@ -79,7 +80,22 @@ function NegotiationModalContent({
     acceptIncomingOffer,
     rejectIncomingOffer,
     counterIncomingOffer,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      players: s.players,
+      scoutReports: s.scoutReports,
+      attemptTransfer: s.attemptTransfer,
+      loanInPlayer: s.loanInPlayer,
+      renewPlayerContract: s.renewPlayerContract,
+      acceptIncomingOffer: s.acceptIncomingOffer,
+      rejectIncomingOffer: s.rejectIncomingOffer,
+      counterIncomingOffer: s.counterIncomingOffer,
+    }))
+  );
 
   const resolvedPlayerId = mode === 'incoming_offer' ? incomingOffer?.playerId ?? null : playerId;
   const player = players.find((p) => p.id === resolvedPlayerId);
@@ -387,7 +403,7 @@ function NegotiationModalContent({
       : 'Kesepakatan Selesai';
 
   return (
-    <motion.div
+    <m.div
       variants={modalBackdropVariants}
       initial="hidden"
       animate="visible"
@@ -395,7 +411,7 @@ function NegotiationModalContent({
       className="fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={onClose}
     >
-      <motion.div
+      <m.div
         variants={modalPanelVariants}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-[#F7F7F5] dark:bg-[#0B0D10] text-zinc-950 dark:text-zinc-100 border-t sm:border border-zinc-200 dark:border-zinc-800 rounded-t-2xl sm:rounded-none shadow-2xl overflow-hidden max-h-[94vh] flex flex-col"
@@ -449,7 +465,7 @@ function NegotiationModalContent({
           {/* Broadcast "OFFICIAL • DEAL SEALED" Banner when negotiation completes */}
           <AnimatePresence>
             {stage === 'DONE' && (
-              <motion.div
+              <m.div
                 key="deal-sealed-banner"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -478,15 +494,15 @@ function NegotiationModalContent({
                     </div>
                   </div>
                 </div>
-                <motion.div
+                <m.div
                   initial={{ scale: 1.55, opacity: 0, rotate: -7 }}
                   animate={{ scale: 1, opacity: 1, rotate: -2 }}
                   transition={{ duration: 0.28, delay: 0.06, ease: BROADCAST_EASE }}
                   className="px-2.5 py-1 border-2 border-emerald-400 text-emerald-400 font-mono font-black text-[11px] uppercase tracking-widest shrink-0"
                 >
                   RESMI • DEAL SEALED
-                </motion.div>
-              </motion.div>
+                </m.div>
+              </m.div>
             )}
           </AnimatePresence>
 
@@ -605,7 +621,7 @@ function NegotiationModalContent({
                 <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
                   Status Negosiasi
                 </div>
-                <motion.div
+                <m.div
                   key={`${statusTone}-${statusTitle}-${statusBody.slice(0, 20)}`}
                   initial={
                     statusTone === 'error'
@@ -666,7 +682,7 @@ function NegotiationModalContent({
                       Samakan Permintaan ({formatMoney(counterWageHint, currency)}/mgg)
                     </button>
                   )}
-                </motion.div>
+                </m.div>
               </div>
             </section>
 
@@ -1136,7 +1152,7 @@ function NegotiationModalContent({
             </section>
           </div>
         </div>
-      </motion.div>
-    </motion.div>
+      </m.div>
+    </m.div>
   );
 }

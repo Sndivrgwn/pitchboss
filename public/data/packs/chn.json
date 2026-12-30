@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/chn-liga-1.png"
+      "logoUrl": "/logos/competitions/chn-liga-1.webp"
     },
     {
       "id": "chn-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/chn-liga-2.png"
+      "logoUrl": "/logos/competitions/chn-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "shanghai-port-p16"
         ]
       },
-      "logoUrl": "/logos/shanghai-port.png"
+      "logoUrl": "/logos/shanghai-port.webp"
     },
     {
       "id": "shanghai-shenhua",
@@ -118,7 +118,7 @@
           "shanghai-shenhua-p17"
         ]
       },
-      "logoUrl": "/logos/shanghai-shenhua.png"
+      "logoUrl": "/logos/shanghai-shenhua.webp"
     },
     {
       "id": "chengdu-rongcheng",
@@ -166,7 +166,7 @@
           "chengdu-rongcheng-p24"
         ]
       },
-      "logoUrl": "/logos/chengdu-rongcheng.png"
+      "logoUrl": "/logos/chengdu-rongcheng.webp"
     },
     {
       "id": "beijing-guoan",
@@ -214,7 +214,7 @@
           "beijing-guoan-p19"
         ]
       },
-      "logoUrl": "/logos/beijing-guoan.png"
+      "logoUrl": "/logos/beijing-guoan.webp"
     },
     {
       "id": "shandong-taishan",
@@ -262,7 +262,7 @@
           "shandong-taishan-p18"
         ]
       },
-      "logoUrl": "/logos/shandong-taishan.png"
+      "logoUrl": "/logos/shandong-taishan.webp"
     },
     {
       "id": "tianjin-jinmen",
@@ -310,7 +310,7 @@
           "tianjin-jinmen-p25"
         ]
       },
-      "logoUrl": "/logos/tianjin-jinmen.png"
+      "logoUrl": "/logos/tianjin-jinmen.webp"
     },
     {
       "id": "zhejiang",
@@ -358,7 +358,7 @@
           "zhejiang-p21"
         ]
       },
-      "logoUrl": "/logos/zhejiang.png"
+      "logoUrl": "/logos/zhejiang.webp"
     },
     {
       "id": "henan",
@@ -406,7 +406,7 @@
           "henan-p24"
         ]
       },
-      "logoUrl": "/logos/henan.png"
+      "logoUrl": "/logos/henan.webp"
     },
     {
       "id": "changchun",
@@ -454,7 +454,7 @@
           "changchun-p22"
         ]
       },
-      "logoUrl": "/logos/changchun.png"
+      "logoUrl": "/logos/changchun.webp"
     },
     {
       "id": "qingdao-west",
@@ -502,7 +502,7 @@
           "qingdao-west-p18"
         ]
       },
-      "logoUrl": "/logos/qingdao-west.png"
+      "logoUrl": "/logos/qingdao-west.webp"
     },
     {
       "id": "wuhan-three",
@@ -550,7 +550,7 @@
           "wuhan-three-p19"
         ]
       },
-      "logoUrl": "/logos/wuhan-three.png"
+      "logoUrl": "/logos/wuhan-three.webp"
     },
     {
       "id": "qingdao-hainiu",
@@ -598,7 +598,7 @@
           "qingdao-hainiu-p21"
         ]
       },
-      "logoUrl": "/logos/qingdao-hainiu.png"
+      "logoUrl": "/logos/qingdao-hainiu.webp"
     },
     {
       "id": "shenzhen-peng",
@@ -646,7 +646,7 @@
           "shenzhen-peng-p16"
         ]
       },
-      "logoUrl": "/logos/shenzhen-peng.png"
+      "logoUrl": "/logos/shenzhen-peng.webp"
     },
     {
       "id": "yunnan-yukun",
@@ -694,7 +694,7 @@
           "yunnan-yukun-p16"
         ]
       },
-      "logoUrl": "/logos/yunnan-yukun.png"
+      "logoUrl": "/logos/yunnan-yukun.webp"
     },
     {
       "id": "dalian-yingbo",
@@ -741,7 +741,8 @@
           "dalian-yingbo-p12",
           "dalian-yingbo-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/dalian-yingbo.webp"
     },
     {
       "id": "guangzhou-fc",
@@ -788,7 +789,8 @@
           "guangzhou-fc-p20",
           "guangzhou-fc-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/guangzhou-fc.webp"
     },
     {
       "id": "chongqing-tongliang",
@@ -835,7 +837,8 @@
           "chongqing-tongliang-p22",
           "chongqing-tongliang-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/chongqing-tongliang.webp"
     },
     {
       "id": "liaoning-tieren",
@@ -882,7 +885,8 @@
           "liaoning-tieren-p12",
           "liaoning-tieren-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/liaoning-tieren.webp"
     },
     {
       "id": "suzhou-dongwu",
@@ -929,7 +933,8 @@
           "suzhou-dongwu-p15",
           "suzhou-dongwu-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/suzhou-dongwu.webp"
     },
     {
       "id": "shijiazhuang",
@@ -976,7 +981,8 @@
           "shijiazhuang-p01",
           "shijiazhuang-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/shijiazhuang.webp"
     },
     {
       "id": "guangxi-pingguo",
@@ -1023,7 +1029,8 @@
           "guangxi-pingguo-p15",
           "guangxi-pingguo-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/guangxi-pingguo.webp"
     },
     {
       "id": "nanjing-city",
@@ -1070,7 +1077,8 @@
           "nanjing-city-p16",
           "nanjing-city-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/nanjing-city.webp"
     },
     {
       "id": "foshan-nanshi",
@@ -1117,7 +1125,8 @@
           "foshan-nanshi-p17",
           "foshan-nanshi-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/foshan-nanshi.webp"
     },
     {
       "id": "shanghai-jiading",
@@ -1164,7 +1173,8 @@
           "shanghai-jiading-p16",
           "shanghai-jiading-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/shanghai-jiading.webp"
     },
     {
       "id": "yanbian-longding",
@@ -1211,7 +1221,8 @@
           "yanbian-longding-p15",
           "yanbian-longding-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/yanbian-longding.webp"
     },
     {
       "id": "nantong-zhiyun",
@@ -1258,7 +1269,8 @@
           "nantong-zhiyun-p20",
           "nantong-zhiyun-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/nantong-zhiyun.webp"
     }
   ],
   "players": [

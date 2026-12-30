@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/nep-liga-1.png"
+      "logoUrl": "/logos/competitions/nep-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Lalitpur",
       "stadiumName": "Dasharath Rangasala",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/church-boys.png",
+      "logoUrl": "/logos/church-boys.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -70,7 +70,7 @@
       "city": "Kathmandu",
       "stadiumName": "Dasharath Rangasala",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/machhindra-fc.png",
+      "logoUrl": "/logos/machhindra-fc.webp",
       "primaryColor": "#FFFFFF",
       "secondaryColor": "#0038A8",
       "reputation": 61,
@@ -118,7 +118,7 @@
       "city": "Kathmandu",
       "stadiumName": "Dasharath Rangasala",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/manang-marshyangdi.png",
+      "logoUrl": "/logos/manang-marshyangdi.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -166,7 +166,7 @@
       "city": "Lalitpur",
       "stadiumName": "ANFA Complex",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/three-star-nep.png",
+      "logoUrl": "/logos/three-star-nep.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#F4C430",
       "reputation": 62,
@@ -251,7 +251,8 @@
           "tribhuvan-army-p22",
           "tribhuvan-army-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/tribhuvan-army.webp"
     },
     {
       "id": "nepal-police",
@@ -298,7 +299,8 @@
           "nepal-police-p21",
           "nepal-police-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/nepal-police.webp"
     },
     {
       "id": "jawalakhel",
@@ -308,7 +310,7 @@
       "city": "Lalitpur",
       "stadiumName": "ANFA Complex",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/jawalakhel.png",
+      "logoUrl": "/logos/jawalakhel.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 61,
@@ -356,7 +358,7 @@
       "city": "Kathmandu",
       "stadiumName": "Dasharath Rangasala",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/sankata-club.png",
+      "logoUrl": "/logos/sankata-club.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#F4C430",
       "reputation": 61,

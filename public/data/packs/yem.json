@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/yem-liga-1.png"
+      "logoUrl": "/logos/competitions/yem-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Sanaa",
       "stadiumName": "Al-Thawra Sports City",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/al-ahli-sanaa.jpg",
+      "logoUrl": "/logos/al-ahli-sanaa.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -70,7 +70,7 @@
       "city": "Sanaa",
       "stadiumName": "Al-Thawra Sports City",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/al-wahda-sanaa.png",
+      "logoUrl": "/logos/al-wahda-sanaa.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -118,7 +118,7 @@
       "city": "Aden",
       "stadiumName": "22 May Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/al-tilal-aden.png",
+      "logoUrl": "/logos/al-tilal-aden.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#111111",
       "reputation": 61,
@@ -166,7 +166,7 @@
       "city": "Taizz",
       "stadiumName": "Al-Shuhada Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/al-saqr-taizz.png",
+      "logoUrl": "/logos/al-saqr-taizz.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 60,
@@ -214,7 +214,7 @@
       "city": "Sanaa",
       "stadiumName": "Al-Thawra Sports City",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/al-oruba-yem.png",
+      "logoUrl": "/logos/al-oruba-yem.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -262,7 +262,7 @@
       "city": "Abyan",
       "stadiumName": "22 May Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/fahman-abyan.png",
+      "logoUrl": "/logos/fahman-abyan.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -310,7 +310,7 @@
       "city": "Sanaa",
       "stadiumName": "Al-Thawra Sports City",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/al-yarmuk-sanaa.jpg",
+      "logoUrl": "/logos/al-yarmuk-sanaa.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#F4C430",
       "reputation": 60,
@@ -395,7 +395,8 @@
           "shabab-al-jeel-p12",
           "shabab-al-jeel-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/shabab-al-jeel.webp"
     }
   ],
   "players": [

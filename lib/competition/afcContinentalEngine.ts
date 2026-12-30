@@ -1,8 +1,16 @@
 import { computeStandings } from '@/lib/competition/competitionEngine';
+import { getEffectiveContinentalConfigs } from '@/lib/competition/continentalConfig';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
-import type { Club, Fixture, StandingRow } from '@/lib/types/game';
+import type {
+  AfcCompetitionId,
+  Club,
+  ContinentalFormatType,
+  ContinentalTournamentConfig,
+  Fixture,
+  StandingRow,
+} from '@/lib/types/game';
 
-export type AfcCompetitionId = 'ACLE' | 'ACL2' | 'ACGL';
+export type { AfcCompetitionId };
 export type AfcStage = 'PLAYOFF' | 'LEAGUE' | 'GROUP' | 'R16' | 'QF' | 'SF' | 'FINAL';
 
 export interface AfcGroup {
@@ -38,6 +46,8 @@ export interface AfcTournament {
   id: AfcCompetitionId;
   name: string;
   shortName: string;
+  logoUrl?: string;
+  formatType?: ContinentalFormatType;
   tier: 1 | 2 | 3;
   formatLabel: string;
   season: string;
@@ -537,10 +547,14 @@ export function generateAfcTournaments(
   season: string,
   clubs: Club[],
   leagueRankings?: Record<string, string[]>,
-  slotsOverride?: Record<string, AfcSlotAllocation>
+  slotsOverride?: Record<string, AfcSlotAllocation>,
+  continentalConfigsOverride?: Partial<
+    Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>
+  >
 ): AfcTournament[] {
   const clubMap = new Map(clubs.map((c) => [c.id, c]));
   const activeSlots = slotsOverride ?? AFC_SLOTS_BY_LEAGUE;
+  const contCfgs = getEffectiveContinentalConfigs(continentalConfigsOverride);
 
   const acleDirectW: string[] = [], aclePoW: string[] = [];
   const acleDirectE: string[] = [], aclePoE: string[] = [];
@@ -733,7 +747,8 @@ export function generateAfcTournaments(
   const tournaments: AfcTournament[] = [];
 
   // 1. ACLE (24 teams -> 2 League Stage tables of 12)
-  if (acleWest.length >= 12 && acleEast.length >= 12) {
+  if (contCfgs.ACLE.enabled && acleWest.length >= 12 && acleEast.length >= 12) {
+    const cfg = contCfgs.ACLE;
     const groups: AfcGroup[] = [
       {
         id: 'ACLE-WEST',
@@ -756,29 +771,30 @@ export function generateAfcTournaments(
     ];
     tournaments.push({
       id: 'ACLE',
-      name: 'AFC Champions League Elite',
-      shortName: 'ACLE',
+      name: cfg.name,
+      shortName: cfg.shortName,
+      logoUrl: cfg.logoUrl,
+      formatType: cfg.formatType,
       tier: 1,
-      formatLabel: '24 Tim • Play-off (Kalah→ACL2) → League Stage (8 Laga) → 16 Besar (2 Leg) → Final Stage Arab Saudi',
+      formatLabel: cfg.formatLabel,
       season,
       groups,
       matches,
-      // Official 2024/25+ ACLE prize money (USD -> EUR ~0.925):
-      // Participation $800K, Win $100K, Travel $55K, R16 $200K, QF $400K, SF $600K, RU $4M, Champ $10M
-      prizeParticipationEur: 740_000,
-      travelSubsidyEur: 51_000,
-      prizeR16Eur: 185_000,
-      prizeQfEur: 370_000,
-      prizeSfEur: 555_000,
-      prizeChampionEur: 9_250_000,
-      prizeRunnerUpEur: 3_700_000,
-      prizeGroupWinEur: 92_500,
-      prizeKnockoutEur: 370_000,
+      prizeParticipationEur: cfg.prizeParticipationEur,
+      travelSubsidyEur: cfg.travelSubsidyEur,
+      prizeR16Eur: cfg.prizeR16Eur,
+      prizeQfEur: cfg.prizeQfEur,
+      prizeSfEur: cfg.prizeSfEur,
+      prizeChampionEur: cfg.prizeChampionEur,
+      prizeRunnerUpEur: cfg.prizeRunnerUpEur,
+      prizeGroupWinEur: cfg.prizeGroupWinEur,
+      prizeKnockoutEur: cfg.prizeQfEur,
     });
   }
 
   // 2. ACL2 (32 teams -> 8 Groups: A-D West, E-H East) with Country Protection
-  if (acl2West.length >= 16 && acl2East.length >= 16) {
+  if (contCfgs.ACL2.enabled && acl2West.length >= 16 && acl2East.length >= 16) {
+    const cfg = contCfgs.ACL2;
     const wBuckets = countryProtectedGroupSplit(acl2West.slice(0, 16), 4, clubMap);
     const eBuckets = countryProtectedGroupSplit(acl2East.slice(0, 16), 4, clubMap);
     const lettersW = ['A', 'B', 'C', 'D'];
@@ -802,29 +818,30 @@ export function generateAfcTournaments(
     const matches = [...acl2PlayoffMatches, ...groups.flatMap((g) => generateAcl2GroupMatches(g))];
     tournaments.push({
       id: 'ACL2',
-      name: 'AFC Champions League Two',
-      shortName: 'ACL2',
+      name: cfg.name,
+      shortName: cfg.shortName,
+      logoUrl: cfg.logoUrl,
+      formatType: cfg.formatType,
       tier: 2,
-      formatLabel: '32 Tim • Play-off (Kalah→ACGL) → 8 Grup (6 Laga) → 16 Besar, QF, SF (2 Leg) → Final (1 Leg)',
+      formatLabel: cfg.formatLabel,
       season,
       groups,
       matches,
-      // Official 2024/25+ ACL2 prize money:
-      // Participation $300K, Win $50K, Travel $45K, R16 $80K, QF $160K, SF $240K, RU $1M, Champ $2.5M
-      prizeParticipationEur: 278_000,
-      travelSubsidyEur: 42_000,
-      prizeR16Eur: 74_000,
-      prizeQfEur: 148_000,
-      prizeSfEur: 222_000,
-      prizeChampionEur: 2_315_000,
-      prizeRunnerUpEur: 925_000,
-      prizeGroupWinEur: 46_000,
-      prizeKnockoutEur: 148_000,
+      prizeParticipationEur: cfg.prizeParticipationEur,
+      travelSubsidyEur: cfg.travelSubsidyEur,
+      prizeR16Eur: cfg.prizeR16Eur,
+      prizeQfEur: cfg.prizeQfEur,
+      prizeSfEur: cfg.prizeSfEur,
+      prizeChampionEur: cfg.prizeChampionEur,
+      prizeRunnerUpEur: cfg.prizeRunnerUpEur,
+      prizeGroupWinEur: cfg.prizeGroupWinEur,
+      prizeKnockoutEur: cfg.prizeQfEur,
     });
   }
 
   // 3. ACGL (18 teams -> 3 West groups of 4 + 2 East groups of 3, centralized 1-leg) with Country Protection
-  if (acglWest.length >= 12 && acglEast.length >= 6) {
+  if (contCfgs.ACGL.enabled && acglWest.length >= 12 && acglEast.length >= 6) {
+    const cfg = contCfgs.ACGL;
     const wBuckets = countryProtectedGroupSplit(acglWest.slice(0, 12), 3, clubMap);
     const eBuckets = countryProtectedGroupSplit(acglEast.slice(0, 6), 2, clubMap);
     const lettersW = ['A', 'B', 'C'];
@@ -849,24 +866,24 @@ export function generateAfcTournaments(
     const matches = [...acglPlayoffMatches, ...groups.flatMap((g) => generateAcglGroupMatches(g))];
     tournaments.push({
       id: 'ACGL',
-      name: 'AFC Challenge League',
-      shortName: 'ACGL',
+      name: cfg.name,
+      shortName: cfg.shortName,
+      logoUrl: cfg.logoUrl,
+      formatType: cfg.formatType,
       tier: 3,
-      formatLabel: '18 Tim • Play-off + Turun Kasta ACL2 → Fase Grup Terpusat (1 Leg) → QF & SF (2 Leg) → Final',
+      formatLabel: cfg.formatLabel,
       season,
       groups,
       matches,
-      // Official 2024/25+ ACGL prize money:
-      // Participation $100K, Win $20K, Travel $40K, QF $80K, SF $120K, RU $500K, Champ $1M
-      prizeParticipationEur: 92_500,
-      travelSubsidyEur: 37_000,
-      prizeR16Eur: 0,
-      prizeQfEur: 74_000,
-      prizeSfEur: 111_000,
-      prizeChampionEur: 925_000,
-      prizeRunnerUpEur: 463_000,
-      prizeGroupWinEur: 18_500,
-      prizeKnockoutEur: 74_000,
+      prizeParticipationEur: cfg.prizeParticipationEur,
+      travelSubsidyEur: cfg.travelSubsidyEur,
+      prizeR16Eur: cfg.prizeR16Eur,
+      prizeQfEur: cfg.prizeQfEur,
+      prizeSfEur: cfg.prizeSfEur,
+      prizeChampionEur: cfg.prizeChampionEur,
+      prizeRunnerUpEur: cfg.prizeRunnerUpEur,
+      prizeGroupWinEur: cfg.prizeGroupWinEur,
+      prizeKnockoutEur: cfg.prizeQfEur,
     });
   }
 

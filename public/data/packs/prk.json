@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/prk-liga-1.png"
+      "logoUrl": "/logos/competitions/prk-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Pyongyang",
       "stadiumName": "Rungrado 1st of May Stadium",
       "stadiumCapacity": 114000,
-      "logoUrl": "/logos/april-25.png",
+      "logoUrl": "/logos/april-25.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 63,
@@ -70,7 +70,7 @@
       "city": "Pyongyang",
       "stadiumName": "Kim Il Sung Stadium",
       "stadiumCapacity": 50000,
-      "logoUrl": "/logos/ryomyong.png",
+      "logoUrl": "/logos/ryomyong.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 64,
@@ -155,7 +155,8 @@
           "pyongyang-city-p17",
           "pyongyang-city-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/pyongyang-city.webp"
     },
     {
       "id": "amrokkang",
@@ -165,7 +166,7 @@
       "city": "Pyongyang",
       "stadiumName": "Yanggakdo Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/amrokkang.png",
+      "logoUrl": "/logos/amrokkang.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 64,
@@ -250,7 +251,8 @@
           "kigwancha-p16",
           "kigwancha-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/kigwancha.webp"
     },
     {
       "id": "sobaeksu",
@@ -260,7 +262,7 @@
       "city": "Pyongyang",
       "stadiumName": "Yanggakdo Stadium",
       "stadiumCapacity": 30000,
-      "logoUrl": "/logos/sobaeksu.png",
+      "logoUrl": "/logos/sobaeksu.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#111111",
       "reputation": 63,
@@ -345,7 +347,8 @@
           "hwaebul-p18",
           "hwaebul-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/hwaebul.webp"
     },
     {
       "id": "sonbong",
@@ -392,7 +395,8 @@
           "sonbong-p20",
           "sonbong-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/sonbong.webp"
     }
   ],
   "players": [

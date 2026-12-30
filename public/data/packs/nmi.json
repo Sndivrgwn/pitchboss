@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/nmi-liga-1.jpg"
+      "logoUrl": "/logos/competitions/nmi-liga-1.webp"
     }
   ],
   "clubs": [
@@ -59,7 +59,8 @@
           "eleven-tiger-p12",
           "eleven-tiger-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/eleven-tiger.webp"
     },
     {
       "id": "tan-holdings",
@@ -69,7 +70,7 @@
       "city": "Saipan",
       "stadiumName": "NMI Soccer Training Center",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/tan-holdings.png",
+      "logoUrl": "/logos/tan-holdings.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 58,
@@ -117,7 +118,7 @@
       "city": "Saipan",
       "stadiumName": "NMI Soccer Training Center",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/mp-united.png",
+      "logoUrl": "/logos/mp-united.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -165,7 +166,7 @@
       "city": "Saipan",
       "stadiumName": "NMI Soccer Training Center",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/paire-fc.png",
+      "logoUrl": "/logos/paire-fc.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -213,7 +214,7 @@
       "city": "Saipan",
       "stadiumName": "NMI Soccer Training Center",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/kano-fc.png",
+      "logoUrl": "/logos/kano-fc.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#0038A8",
       "reputation": 57,
@@ -261,7 +262,7 @@
       "city": "Saipan",
       "stadiumName": "NMI Soccer Training Center",
       "stadiumCapacity": 3000,
-      "logoUrl": "/logos/matansa-fc.png",
+      "logoUrl": "/logos/matansa-fc.webp",
       "primaryColor": "#5E2A84",
       "secondaryColor": "#FFFFFF",
       "reputation": 57,
@@ -346,7 +347,8 @@
           "shirleys-fc-p16",
           "shirleys-fc-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/shirleys-fc.webp"
     },
     {
       "id": "old-bwi",

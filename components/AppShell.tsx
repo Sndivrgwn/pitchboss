@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,11 +16,11 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { AnimatedMoney } from '@/components/AnimatedMoney';
 import { ClubBadge } from '@/components/ClubBadge';
 import { getT } from '@/lib/i18n/translations';
-import { BROADCAST_EASE, TAB_INDICATOR_TRANSITION } from '@/lib/motion';
+import { BROADCAST_EASE } from '@/lib/motion';
 import { getRouteForTab } from '@/lib/navigation/routes';
 import { useGameStore, type NavTab } from '@/lib/store/useGameStore';
 
@@ -34,8 +34,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     season,
     currentMatchday,
     userClub,
-    unreadNewsCount,
-    pendingOfferCount,
+    newsItems,
+    incomingOffers,
     jobOffersCount,
   } = useGameStore(
     useShallow((s) => ({
@@ -46,12 +46,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       season: s.season,
       currentMatchday: s.currentMatchday,
       userClub: s.clubs.find((c) => c.id === s.userClubId),
-      unreadNewsCount: s.newsItems.filter((n) => !n.read).length,
-      pendingOfferCount: s.incomingOffers.filter((o) => o.status === 'PENDING').length,
+      newsItems: s.newsItems,
+      incomingOffers: s.incomingOffers,
       jobOffersCount: s.jobOffers.length,
     }))
   );
   const t = getT(language);
+  const unreadNewsCount = useMemo(
+    () => newsItems.reduce((acc, n) => acc + (n.read ? 0 : 1), 0),
+    [newsItems]
+  );
+  const pendingOfferCount = useMemo(
+    () => incomingOffers.reduce((acc, o) => acc + (o.status === 'PENDING' ? 1 : 0), 0),
+    [incomingOffers]
+  );
   const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffersCount;
 
   const primaryNav: { id: NavTab; href: string; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
@@ -113,11 +121,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 >
                   <span>{item.label}</span>
                   {active && (
-                    <motion.span
-                      layoutId="desktop-nav-indicator"
-                      transition={TAB_INDICATOR_TRANSITION}
-                      className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
-                    />
+                    <span className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400" />
                   )}
                 </Link>
               );
@@ -133,7 +137,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span>Berita &amp; Info</span>
               <AnimatePresence mode="popLayout" initial={false}>
                 {inboxBadgeCount > 0 && (
-                  <motion.span
+                  <m.span
                     key={inboxBadgeCount}
                     initial={{ scale: 0.65, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
@@ -142,15 +146,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     className="px-1.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-mono font-black leading-none"
                   >
                     {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
-                  </motion.span>
+                  </m.span>
                 )}
               </AnimatePresence>
               {isInboxActive && (
-                <motion.span
-                  layoutId="desktop-nav-indicator"
-                  transition={TAB_INDICATOR_TRANSITION}
-                  className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
-                />
+                <span className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400" />
               )}
             </Link>
           </nav>
@@ -190,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Bell className="w-3.5 h-3.5" />
               <AnimatePresence mode="popLayout" initial={false}>
                 {inboxBadgeCount > 0 && (
-                  <motion.span
+                  <m.span
                     key={inboxBadgeCount}
                     initial={{ scale: 0.6, opacity: 0 }}
                     animate={{ scale: 1, opacity: 1 }}
@@ -199,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-black flex items-center justify-center"
                   >
                     {inboxBadgeCount > 9 ? '9+' : inboxBadgeCount}
-                  </motion.span>
+                  </m.span>
                 )}
               </AnimatePresence>
             </Link>
@@ -261,11 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }`}
             >
               {active && (
-                <motion.span
-                  layoutId="mobile-dock-pill"
-                  transition={TAB_INDICATOR_TRANSITION}
-                  className="absolute inset-0 rounded-xl bg-zinc-950 dark:bg-emerald-600 shadow-xs"
-                />
+                <span className="absolute inset-0 rounded-xl bg-zinc-950 dark:bg-emerald-600 shadow-xs transition-colors" />
               )}
               <Icon className="relative z-10 w-4 h-4" />
               <span className="relative z-10 truncate max-w-full px-1 leading-none">

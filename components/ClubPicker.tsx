@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,7 +23,10 @@ import {
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
-import { DbEditorModal } from '@/components/DbEditorModal';
+const DbEditorModal = dynamic(
+  () => import('@/components/DbEditorModal').then((m) => m.DbEditorModal),
+  { ssr: false }
+);
 import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
 import {
   AFC_COUNTRIES,
@@ -33,6 +37,7 @@ import {
 } from '@/lib/constants/countries';
 import { getForeignQuotaRules } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -41,6 +46,7 @@ type PickerScreen = 'menu' | 'saves' | 'leagues' | 'clubs';
 export function ClubPicker() {
   const {
     baseDb,
+    loadingBaseDb,
     customDbPatch,
     saveSlots,
     language,
@@ -51,7 +57,22 @@ export function ClubPicker() {
     startNewCareer,
     loadCareer,
     deleteCareer,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      baseDb: s.baseDb,
+      loadingBaseDb: s.loadingBaseDb,
+      customDbPatch: s.customDbPatch,
+      saveSlots: s.saveSlots,
+      language: s.language,
+      currency: s.currency,
+      theme: s.theme,
+      setTheme: s.setTheme,
+      setLanguage: s.setLanguage,
+      startNewCareer: s.startNewCareer,
+      loadCareer: s.loadCareer,
+      deleteCareer: s.deleteCareer,
+    }))
+  );
   const t = getT(language);
 
   const [screen, setScreen] = useState<PickerScreen>('menu');
@@ -502,10 +523,12 @@ export function ClubPicker() {
                 </button>
                 <div>
                   <h2 className="text-xl font-black tracking-tight">
-                    Pilih Liga — Musim {baseDb?.season}
+                    Pilih Liga — Musim {baseDb?.season ?? '2025/2026'}
                   </h2>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    {leagueCards.length} kompetisi tersedia • Pilih liga untuk melihat daftar klub
+                    {loadingBaseDb || !baseDb
+                      ? 'Memuat database 47 negara AFC...'
+                      : `${leagueCards.length} kompetisi tersedia • Pilih liga untuk melihat daftar klub`}
                   </p>
                 </div>
               </div>
@@ -765,7 +788,9 @@ export function ClubPicker() {
       </main>
 
       {/* Pre-Game Global DB Editor Modal */}
-      <DbEditorModal open={dbEditorOpen} onClose={() => setDbEditorOpen(false)} />
+      {dbEditorOpen && (
+        <DbEditorModal open={dbEditorOpen} mode="global" onClose={() => setDbEditorOpen(false)} />
+      )}
 
       {/* Hall of Fame Modal */}
       {hallOfFameOpen && (

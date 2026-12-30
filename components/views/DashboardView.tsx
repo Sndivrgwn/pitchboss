@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   Activity,
   ArrowRight,
@@ -17,7 +18,10 @@ import {
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
-import { NegotiationModal } from '@/components/NegotiationModal';
+const NegotiationModal = dynamic(
+  () => import('@/components/NegotiationModal').then((m) => m.NegotiationModal),
+  { ssr: false }
+);
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import { computeStandings, type CountrySeasonResolution } from '@/lib/competition/competitionEngine';
@@ -26,6 +30,7 @@ import { FORMATIONS } from '@/lib/constants/formations';
 import { MIN_SQUAD_SIZE, type AutoPickMode } from '@/lib/engine/managementEngine';
 import { simulateMatchInstant } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Club, Player } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
@@ -110,7 +115,41 @@ export function DashboardView() {
     skipAllFriendlies,
     startNextSeason,
     openClubProfile,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      fixtures: s.fixtures,
+      cupMatches: s.cupMatches,
+      afcTournaments: s.afcTournaments,
+      friendlyMatches: s.friendlyMatches,
+      clubRankings: s.clubRankings,
+      lastSeasonResolution: s.lastSeasonResolution,
+      jobOffers: s.jobOffers,
+      autoPickMode: s.autoPickMode,
+      autoRenewConfig: s.autoRenewConfig,
+      newsItems: s.newsItems,
+      incomingOffers: s.incomingOffers,
+      setActiveTab: s.setActiveTab,
+      setAutoPickMode: s.setAutoPickMode,
+      setAutoRenewConfig: s.setAutoRenewConfig,
+      runAutoRenewExpiringContracts: s.runAutoRenewExpiringContracts,
+      autoPickUserLineup: s.autoPickUserLineup,
+      advanceMatchday: s.advanceMatchday,
+      completeUserAfcMatch: s.completeUserAfcMatch,
+      completeUserCupMatch: s.completeUserCupMatch,
+      completeFriendlyMatch: s.completeFriendlyMatch,
+      skipAllFriendlies: s.skipAllFriendlies,
+      startNextSeason: s.startNextSeason,
+      openClubProfile: s.openClubProfile,
+    }))
+  );
   const t = getT(language);
 
   const unreadNewsCount = newsItems.filter((n) => !n.read).length;
@@ -449,12 +488,14 @@ export function DashboardView() {
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* Inline Contract Renewal Modal (stays on Dashboard!) */}
-      <NegotiationModal
-        open={renewPlayerId !== null}
-        mode="renew"
-        playerId={renewPlayerId}
-        onClose={() => setRenewPlayerId(null)}
-      />
+      {renewPlayerId !== null && (
+        <NegotiationModal
+          open={true}
+          mode="renew"
+          playerId={renewPlayerId}
+          onClose={() => setRenewPlayerId(null)}
+        />
+      )}
 
       {/* Incoming Offer / Unread News Alert Strip */}
       {(pendingOffersCount > 0 || unreadNewsCount > 0) && (

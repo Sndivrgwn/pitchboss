@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 
 interface BroadcastConfettiProps {
   colors?: string[];
@@ -42,7 +42,7 @@ export function BroadcastConfetti({
       className="pointer-events-none absolute inset-0 overflow-hidden z-10"
     >
       {pieces.map((p) => (
-        <motion.span
+        <m.span
           key={p.id}
           initial={{
             opacity: 0,

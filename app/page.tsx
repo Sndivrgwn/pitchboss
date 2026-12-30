@@ -5,18 +5,32 @@ import { useRouter } from 'next/navigation';
 import { ClubPicker } from '@/components/ClubPicker';
 import { getT } from '@/lib/i18n/translations';
 import { registerNavigator } from '@/lib/navigation/routes';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 
 export default function HomePage() {
   const router = useRouter();
   const {
     initApp,
+    ensureBaseDbLoaded,
+    appInitialized,
     baseDb,
     loadingBaseDb,
     baseDbError,
     userClubId,
     language,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      initApp: s.initApp,
+      ensureBaseDbLoaded: s.ensureBaseDbLoaded,
+      appInitialized: s.appInitialized,
+      baseDb: s.baseDb,
+      loadingBaseDb: s.loadingBaseDb,
+      baseDbError: s.baseDbError,
+      userClubId: s.userClubId,
+      language: s.language,
+    }))
+  );
   const t = getT(language);
 
   useEffect(() => {
@@ -29,10 +43,16 @@ export default function HomePage() {
   }, [router]);
 
   useEffect(() => {
-    if (!baseDb && !loadingBaseDb && !baseDbError) {
+    if (!appInitialized && !baseDbError) {
       void initApp();
     }
-  }, [baseDb, loadingBaseDb, baseDbError, initApp]);
+  }, [appInitialized, baseDbError, initApp]);
+
+  useEffect(() => {
+    if (appInitialized && !userClubId && !baseDb && !loadingBaseDb && !baseDbError) {
+      void ensureBaseDbLoaded();
+    }
+  }, [appInitialized, userClubId, baseDb, loadingBaseDb, baseDbError, ensureBaseDbLoaded]);
 
   useEffect(() => {
     if (userClubId) {
@@ -40,7 +60,7 @@ export default function HomePage() {
     }
   }, [userClubId, router]);
 
-  if (loadingBaseDb || (!baseDb && !baseDbError) || userClubId) {
+  if ((!appInitialized && !baseDbError) || userClubId) {
     return (
       <div
         className="min-h-screen flex items-center justify-center p-6"

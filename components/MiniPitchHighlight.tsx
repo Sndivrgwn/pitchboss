@@ -1,6 +1,6 @@
 'use client';
 
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { BROADCAST_EASE } from '@/lib/motion';
 import type { Club, MatchEvent } from '@/lib/types/game';
 
@@ -58,7 +58,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
   const accentStroke = event.type === 'GOAL' ? '#34d399' : '#fbbf24';
 
   return (
-    <motion.div
+    <m.div
       key={eventKey}
       initial={{ opacity: 0.65, y: 4 }}
       animate={{ opacity: 1, y: 0 }}
@@ -71,7 +71,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
         style={{ backgroundColor: event.type === 'RED_CARD' ? '#EF4444' : attClub.primaryColor }}
       />
 
-      <motion.div
+      <m.div
         initial={{ opacity: 0, x: -8 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.22, ease: BROADCAST_EASE }}
@@ -86,7 +86,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
         <span className="text-[11px] text-zinc-300 truncate max-w-full sm:max-w-[70%]">
           {event.commentary}
         </span>
-      </motion.div>
+      </m.div>
 
       {/* 2D Horizontal Pitch SVG */}
       <div className="w-full overflow-hidden border border-emerald-900/60">
@@ -116,7 +116,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
           {event.type !== 'RED_CARD' ? (
             <>
               {/* Animated Shot Trajectory */}
-              <motion.line
+              <m.line
                 x1={sx}
                 y1={sy}
                 x2={ex}
@@ -130,7 +130,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
               />
 
               {/* Defender Dot */}
-              <motion.circle
+              <m.circle
                 cx={defX}
                 cy={defY}
                 r="6.5"
@@ -143,7 +143,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
               />
 
               {/* Diving Goalkeeper Dot */}
-              <motion.circle
+              <m.circle
                 cx={gkX}
                 r="7"
                 fill="#facc15"
@@ -155,7 +155,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
               />
 
               {/* Shooter Dot */}
-              <motion.circle
+              <m.circle
                 cx={sx}
                 cy={sy}
                 r="7.5"
@@ -168,7 +168,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
               />
 
               {/* Impact Ripple at Target */}
-              <motion.circle
+              <m.circle
                 cx={ex}
                 cy={ey}
                 fill="none"
@@ -180,7 +180,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
               />
 
               {/* Ball Flying from Shooter to Target */}
-              <motion.circle
+              <m.circle
                 r="4.5"
                 fill="#ffffff"
                 stroke="#111827"
@@ -193,7 +193,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
           ) : (
             /* Animated Red Card Spot */
             <g transform={`translate(${sx}, ${sy})`}>
-              <motion.circle
+              <m.circle
                 fill="none"
                 stroke="#ef4444"
                 strokeWidth="2"
@@ -202,7 +202,7 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
                 transition={{ duration: 0.65, ease: 'easeOut' }}
               />
               <circle r="11" fill="rgba(220,38,38,0.35)" />
-              <motion.rect
+              <m.rect
                 x="-4"
                 y="-6"
                 width="8"
@@ -218,6 +218,6 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
           )}
         </svg>
       </div>
-    </motion.div>
+    </m.div>
   );
 }

@@ -1,22 +1,29 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { ArrowLeft, Binoculars, FileSignature } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
-import { NegotiationModal } from '@/components/NegotiationModal';
+
+const NegotiationModal = dynamic(
+  () => import('@/components/NegotiationModal').then((m) => m.NegotiationModal),
+  { ssr: false }
+);
+
+const PlayerProfileCharts = dynamic(
+  () => import('@/components/PlayerProfileCharts').then((m) => m.PlayerProfileCharts),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="space-y-4">
+        <div className="h-60 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 animate-pulse" />
+        <div className="h-64 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 animate-pulse" />
+      </div>
+    ),
+  }
+);
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import {
   computeGlobalMarketValue,
@@ -27,6 +34,7 @@ import {
   isTransferWindowOpen,
   type PlayerClubHistoryEntry,
 } from '@/lib/engine/managementEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Player } from '@/lib/types/game';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
@@ -132,7 +140,36 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     exerciseLoanBuyOption,
     toggleTransferList,
     assignScoutToPlayer,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      afcTournaments: s.afcTournaments,
+      playerHistory: s.playerHistory,
+      transferListedIds: s.transferListedIds,
+      recentlySignedPlayers: s.recentlySignedPlayers,
+      pendingTransfers: s.pendingTransfers,
+      hiredScouts: s.hiredScouts,
+      scoutAssignments: s.scoutAssignments,
+      scoutReports: s.scoutReports,
+      inspectedPlayerId: s.inspectedPlayerId,
+      inspectedPlayerInitialMode: s.inspectedPlayerInitialMode,
+      goBack: s.goBack,
+      openClubProfile: s.openClubProfile,
+      setActiveTab: s.setActiveTab,
+      sellUserPlayer: s.sellUserPlayer,
+      loanOutPlayer: s.loanOutPlayer,
+      recallLoanedPlayer: s.recallLoanedPlayer,
+      exerciseLoanBuyOption: s.exerciseLoanBuyOption,
+      toggleTransferList: s.toggleTransferList,
+      assignScoutToPlayer: s.assignScoutToPlayer,
+    }))
+  );
 
   const activePlayerId = playerId ?? inspectedPlayerId;
   const effectiveInitialMode = initialMode ?? inspectedPlayerInitialMode;
@@ -296,16 +333,18 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <NegotiationModal
-        open={negoMode !== null}
-        mode={negoMode ?? 'buy'}
-        initialDealType={negoDealType}
-        playerId={player.id}
-        onClose={() => {
-          setNegoMode(null);
-          setNegoDealType('PERMANENT');
-        }}
-      />
+      {negoMode !== null && (
+        <NegotiationModal
+          open={true}
+          mode={negoMode}
+          initialDealType={negoDealType}
+          playerId={player.id}
+          onClose={() => {
+            setNegoMode(null);
+            setNegoDealType('PERMANENT');
+          }}
+        />
+      )}
       {/* Top Back Bar */}
       <div className="flex items-center justify-between gap-3">
         <button
@@ -394,7 +433,10 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                   {clubAfcTournament && (
                     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
                       <CompetitionLogo
-                        logoUrl={`/logos/competitions/${clubAfcTournament.id.toLowerCase()}.png`}
+                        logoUrl={
+                          clubAfcTournament.logoUrl ||
+                          `/logos/competitions/${clubAfcTournament.id.toLowerCase()}.webp`
+                        }
                         name={clubAfcTournament.name}
                         size="xs"
                       />
@@ -717,168 +759,13 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
 
         {/* Right Column: OVR History Chart + Market Value Chart + Weekly Wage Chart + Career History */}
         <div className="lg:col-span-7 space-y-5">
-          {/* OVR History Chart */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Riwayat Perkembangan OVR
-                </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Tren Overall Rating pemain dari musim ke musim
-                </p>
-              </div>
-              <span className="text-sm font-mono font-black text-amber-600 dark:text-amber-400">
-                OVR {player.overall}
-              </span>
-            </div>
-            <div className="h-48 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="ovrGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#d97706" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#d97706" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
-                  <XAxis dataKey="season" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    width={36}
-                    domain={[(min: number) => Math.max(40, min - 3), (max: number) => Math.min(99, max + 3)]}
-                  />
-                  <Tooltip
-                    formatter={(value) => [`OVR ${value}`, 'Overall']}
-                    contentStyle={{
-                      fontSize: '12px',
-                      borderRadius: 0,
-                      borderColor: '#3f3f46',
-                      backgroundColor: '#111418',
-                      color: '#f4f4f5',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="ovr"
-                    stroke="#d97706"
-                    strokeWidth={2.5}
-                    fill="url(#ovrGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-
-          {/* Market Value History Chart */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Riwayat Market Value
-                </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Perkembangan nilai pasar pemain dari musim ke musim ({currency})
-                </p>
-              </div>
-              <span className="text-sm font-mono font-black text-emerald-600">
-                {formatMoney(player.marketValue, currency)}
-              </span>
-            </div>
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="mvGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#059669" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#059669" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
-                  <XAxis dataKey="season" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    width={64}
-                    tickFormatter={(v) =>
-                      formatMoney(Number(v) / (convertFromEur(1, currency) || 1), currency)
-                    }
-                  />
-                  <Tooltip
-                    formatter={(value) => [
-                      formatMoney(
-                        Number(value ?? 0) / (convertFromEur(1, currency) || 1),
-                        currency
-                      ),
-                      'Market Value',
-                    ]}
-                    contentStyle={{
-                      fontSize: '12px',
-                      borderRadius: 0,
-                      borderColor: '#3f3f46',
-                      backgroundColor: '#111418',
-                      color: '#f4f4f5',
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="mvDisplay"
-                    stroke="#059669"
-                    strokeWidth={2.5}
-                    fill="url(#mvGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-
-          {/* Weekly Wage History Chart */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Riwayat Gaji Mingguan
-                </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Tren gaji kontrak per minggu ({currency})
-                </p>
-              </div>
-              <span className="text-sm font-mono font-black text-sky-600">
-                {formatMoney(player.wage, currency)}/mgg
-              </span>
-            </div>
-            <div className="h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
-                  <XAxis dataKey="season" tick={{ fontSize: 11 }} />
-                  <YAxis
-                    tick={{ fontSize: 10 }}
-                    width={64}
-                    tickFormatter={(v) =>
-                      formatMoney(Number(v) / (convertFromEur(1, currency) || 1), currency)
-                    }
-                  />
-                  <Tooltip
-                    formatter={(value) => [
-                      formatMoney(
-                        Number(value ?? 0) / (convertFromEur(1, currency) || 1),
-                        currency
-                      ),
-                      'Gaji/Minggu',
-                    ]}
-                    contentStyle={{
-                      fontSize: '12px',
-                      borderRadius: 0,
-                      borderColor: '#3f3f46',
-                      backgroundColor: '#111418',
-                      color: '#f4f4f5',
-                    }}
-                  />
-                  <Bar dataKey="wageDisplay" fill="#0284c7" radius={[2, 2, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
+          <PlayerProfileCharts
+            chartData={chartData}
+            overall={player.overall}
+            marketValueEur={player.marketValue}
+            wageEur={player.wage}
+            currency={currency}
+          />
 
           {/* Career History Table */}
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   AlertTriangle,
   ArrowUpCircle,
@@ -19,7 +20,15 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { ClubAnalyticsCharts } from '@/components/ClubAnalyticsCharts';
+const ClubAnalyticsCharts = dynamic(
+  () => import('@/components/ClubAnalyticsCharts').then((m) => m.ClubAnalyticsCharts),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-56 w-full border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 animate-pulse" />
+    ),
+  }
+);
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { computeAfcCoefficientRankings } from '@/lib/competition/afcCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
@@ -44,6 +53,7 @@ import {
   type SponsorSlotType,
   type TrainingFocus,
 } from '@/lib/engine/managementEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -108,7 +118,41 @@ export function ClubManagementView() {
     autoFillEmptySponsors,
     takeBankLoan,
     repayLoanEarly,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      season: s.season,
+      userClubId: s.userClubId,
+      leagues: s.leagues,
+      clubs: s.clubs,
+      players: s.players,
+      fixtures: s.fixtures,
+      trainingFocus: s.trainingFocus,
+      youthProspects: s.youthProspects,
+      ticketPrices: s.ticketPrices,
+      wageAllocationPct: s.wageAllocationPct,
+      sponsorContracts: s.sponsorContracts,
+      bankLoans: s.bankLoans,
+      financeLedger: s.financeLedger,
+      seasonHistory: s.seasonHistory,
+      managerProfile: s.managerProfile,
+      afcTournaments: s.afcTournaments,
+      afcCoefficients: s.afcCoefficients,
+      clubRankings: s.clubRankings,
+      hiredScouts: s.hiredScouts,
+      consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
+      setTrainingFocus: s.setTrainingFocus,
+      upgradeFacility: s.upgradeFacility,
+      promoteYouthProspect: s.promoteYouthProspect,
+      releaseYouthProspect: s.releaseYouthProspect,
+      setTicketPriceForComp: s.setTicketPriceForComp,
+      setWageAllocationPct: s.setWageAllocationPct,
+      signSponsorContract: s.signSponsorContract,
+      autoFillEmptySponsors: s.autoFillEmptySponsors,
+      takeBankLoan: s.takeBankLoan,
+      repayLoanEarly: s.repayLoanEarly,
+    }))
+  );
 
   const [tab, setTab] = useState<'finance' | 'operations' | 'history'>('finance');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -952,25 +996,63 @@ export function ClubManagementView() {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {generateSponsorOffersForSlot(
-                    userClub,
-                    browsingSlot,
-                    trophyCount,
-                    season,
-                    seasonNumber,
-                    clubRankMult,
-                    leagues.find((l) => l.id === userClub.leagueId)?.name,
-                    leagues.find((l) => l.id === getCountryByLeagueId(userClub.leagueId).tier1LeagueId)?.name
-                  ).map(
+                  {(() => {
+                    const userInAfcElite = afcTournaments.some(
+                      (t) =>
+                        (t.id === 'ACLE' || t.id === 'ACL2') &&
+                        t.groups.some((g) => g.clubIds.includes(userClub.id))
+                    );
+                    const isIntlEligible =
+                      userClub.reputation >= 76 ||
+                      (userClubRanking ? userClubRanking.overallRank <= 30 : false) ||
+                      userInAfcElite ||
+                      trophyCount >= 3;
+                    return generateSponsorOffersForSlot(
+                      userClub,
+                      browsingSlot,
+                      trophyCount,
+                      season,
+                      seasonNumber,
+                      clubRankMult,
+                      leagues.find((l) => l.id === userClub.leagueId)?.name,
+                      leagues.find((l) => l.id === getCountryByLeagueId(userClub.leagueId).tier1LeagueId)?.name,
+                      isIntlEligible
+                    );
+                  })().map(
                     (offer) => (
                       <div
                         key={offer.id}
-                        className="border border-zinc-200 dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
+                        className={`border p-4 flex flex-col justify-between gap-4 ${
+                          offer.scope === 'INTERNATIONAL'
+                            ? 'border-sky-400 dark:border-sky-600 bg-sky-50/40 dark:bg-sky-950/20'
+                            : 'border-zinc-200 dark:border-zinc-800'
+                        }`}
                       >
                         <div className="space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sm">{offer.brandName}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 font-bold">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-1 min-w-0">
+                              <span className="font-bold text-sm block truncate">
+                                {offer.brandName}
+                              </span>
+                              {offer.scope && (
+                                <span
+                                  className={`inline-block text-[9px] font-mono font-black uppercase px-1.5 py-0.5 ${
+                                    offer.scope === 'INTERNATIONAL'
+                                      ? 'bg-sky-600 text-white'
+                                      : offer.scope === 'REGIONAL'
+                                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                      : 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300'
+                                  }`}
+                                >
+                                  {offer.scope === 'INTERNATIONAL'
+                                    ? '★ INTERNASIONAL'
+                                    : offer.scope === 'REGIONAL'
+                                    ? 'REGIONAL ASIA'
+                                    : `NASIONAL • ${getCountryByLeagueId(userClub.leagueId).fifaCode}`}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 font-bold shrink-0">
                               {offer.durationSeasons} Musim
                             </span>
                           </div>

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useShallow } from 'zustand/react/shallow';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { AppShell } from '@/components/AppShell';
 import { getT } from '@/lib/i18n/translations';
 import { VIEW_TRANSITION } from '@/lib/motion';
@@ -20,8 +20,7 @@ export function GameGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const {
     initApp,
-    baseDb,
-    loadingBaseDb,
+    appInitialized,
     baseDbError,
     userClubId,
     saveSlots,
@@ -32,8 +31,7 @@ export function GameGuard({ children }: { children: ReactNode }) {
   } = useGameStore(
     useShallow((s) => ({
       initApp: s.initApp,
-      baseDb: s.baseDb,
-      loadingBaseDb: s.loadingBaseDb,
+      appInitialized: s.appInitialized,
       baseDbError: s.baseDbError,
       userClubId: s.userClubId,
       saveSlots: s.saveSlots,
@@ -66,16 +64,16 @@ export function GameGuard({ children }: { children: ReactNode }) {
     }
   }, [pathname]);
 
-  // Boot base database if not loaded yet (e.g. direct URL load or browser refresh)
+  // Lightweight boot (settings + Dexie save slots) without fetching 13.6MB baseDb packs
   useEffect(() => {
-    if (!baseDb && !loadingBaseDb && !baseDbError) {
+    if (!appInitialized && !baseDbError) {
       void initApp();
     }
-  }, [baseDb, loadingBaseDb, baseDbError, initApp]);
+  }, [appInitialized, baseDbError, initApp]);
 
-  // Auto-resume last active career on refresh (Option 1), or redirect to ClubPicker if none
+  // Auto-resume last active career directly from Dexie on refresh, or redirect to ClubPicker if none
   useEffect(() => {
-    if (!baseDb || loadingBaseDb || userClubId) return;
+    if (!appInitialized || userClubId) return;
     if (resumeAttemptedRef.current) return;
 
     const lastSaveId = getLastActiveSaveId();
@@ -94,10 +92,10 @@ export function GameGuard({ children }: { children: ReactNode }) {
       resumeAttemptedRef.current = true;
       router.replace('/');
     }
-  }, [baseDb, loadingBaseDb, userClubId, saveSlots, loadCareer, router]);
+  }, [appInitialized, userClubId, saveSlots, loadCareer, router]);
 
   const isLoading =
-    loadingBaseDb || (!baseDb && !baseDbError) || resumingCareer || (!userClubId && !baseDbError);
+    (!appInitialized && !baseDbError) || resumingCareer || (!userClubId && !baseDbError);
   const isBlocked = isLoading || Boolean(baseDbError) || Boolean(gameOverReason);
 
   return (
@@ -157,14 +155,14 @@ export function GameGuard({ children }: { children: ReactNode }) {
       {/* Always keep {children} in the render tree so Next.js 16 Instant Navigation can validate every segment */}
       <div className={isBlocked ? 'hidden' : undefined} aria-hidden={isBlocked || undefined}>
         <AppShell>
-          <motion.div
+          <m.div
             key={pathname}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={VIEW_TRANSITION}
           >
             {children}
-          </motion.div>
+          </m.div>
         </AppShell>
       </div>
     </>

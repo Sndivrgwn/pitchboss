@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/bhr-liga-1.png"
+      "logoUrl": "/logos/competitions/bhr-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Riffa",
       "stadiumName": "Bahrain National Stadium",
       "stadiumCapacity": 24000,
-      "logoUrl": "/logos/al-khaldiya.png",
+      "logoUrl": "/logos/al-khaldiya.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 68,
@@ -70,7 +70,7 @@
       "city": "Riffa",
       "stadiumName": "Bahrain National Stadium",
       "stadiumCapacity": 24000,
-      "logoUrl": "/logos/al-riffa.png",
+      "logoUrl": "/logos/al-riffa.webp",
       "primaryColor": "#3895D3",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -118,7 +118,7 @@
       "city": "Muharraq",
       "stadiumName": "Al Muharraq Stadium",
       "stadiumCapacity": 20000,
-      "logoUrl": "/logos/al-muharraq.png",
+      "logoUrl": "/logos/al-muharraq.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -203,7 +203,8 @@
           "manama-club-p16",
           "manama-club-p19"
         ]
-      }
+      },
+      "logoUrl": "/logos/manama-club.webp"
     },
     {
       "id": "al-ahli-bhr",
@@ -213,7 +214,7 @@
       "city": "Manama",
       "stadiumName": "Khalifa Sports City",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/al-ahli-bhr.png",
+      "logoUrl": "/logos/al-ahli-bhr.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 67,
@@ -261,7 +262,7 @@
       "city": "Manama",
       "stadiumName": "Khalifa Sports City",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/al-najma-bhr.png",
+      "logoUrl": "/logos/al-najma-bhr.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -309,7 +310,7 @@
       "city": "Sitra",
       "stadiumName": "Khalifa Sports City",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/sitra-club.png",
+      "logoUrl": "/logos/sitra-club.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#F4C430",
       "reputation": 67,
@@ -357,7 +358,7 @@
       "city": "Riffa",
       "stadiumName": "Bahrain National Stadium",
       "stadiumCapacity": 24000,
-      "logoUrl": "/logos/east-riffa.jpg",
+      "logoUrl": "/logos/east-riffa.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 68,
@@ -405,7 +406,7 @@
       "city": "Jidhafs",
       "stadiumName": "Khalifa Sports City",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/al-shabab-bhr.png",
+      "logoUrl": "/logos/al-shabab-bhr.webp",
       "primaryColor": "#8B0029",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -453,7 +454,7 @@
       "city": "Malkiya",
       "stadiumName": "Khalifa Sports City",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/malkiya-club.png",
+      "logoUrl": "/logos/malkiya-club.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#F4C430",
       "reputation": 67,

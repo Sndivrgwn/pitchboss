@@ -1,7 +1,6 @@
 'use client';
 
 import { create } from 'zustand';
-import { z } from 'zod';
 import {
   buildDynamicSlotsByLeague,
   computeAfcCoefficientRankings,
@@ -166,11 +165,9 @@ import {
   type PlayerMatchDelta,
 } from '@/lib/engine/matchEngine';
 import {
-  ClubSchema,
-  DatabaseSchema,
-  LeagueSchema,
-  PlayerSchema,
+  type AfcCompetitionId,
   type Club,
+  type ContinentalTournamentConfig,
   type CurrencyCode,
   type DomesticCupConfig,
   type Fixture,
@@ -215,6 +212,7 @@ export interface CustomClubInput {
 
 interface GameState extends GameSettings {
   activeTab: NavTab;
+  appInitialized: boolean;
   rawBaseDb: PitchBossDatabase | null;
   baseDb: PitchBossDatabase | null;
   customDbPatch: CustomDbPatch;
@@ -228,6 +226,7 @@ interface GameState extends GameSettings {
   saveId: string | null;
   isCustomDb: boolean;
   domesticCupConfigs: Record<string, DomesticCupConfig[]>;
+  continentalConfigs: Partial<Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>>;
   season: string;
   currentMatchday: number;
   userClubId: string | null;
@@ -286,6 +285,7 @@ interface GameState extends GameSettings {
 
   // Actions
   initApp: () => Promise<void>;
+  ensureBaseDbLoaded: () => Promise<void>;
   saveGlobalDbPatch: (patch: CustomDbPatch) => Promise<void>;
   resetGlobalDbPatch: () => Promise<void>;
   applyDbPatchToActiveCareer: (patchOverride?: CustomDbPatch) => Promise<{ ok: boolean; message: string }>;
@@ -733,13 +733,39 @@ function normalizeBalancedWages(
 
 const SAVE_SCHEMA_VERSION = 2;
 let persistQueue: Promise<void> = Promise.resolve();
+let initAppPromise: Promise<void> | null = null;
+let baseDbLoadPromise: Promise<void> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPersistFn: (() => Promise<void>) | null = null;
+let pagehideHooked = false;
 
-function schedulePersist(fn: () => Promise<void>, delayMs = 400): void {
-  if (persistTimer) clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
+function cancelPendingPersist(): void {
+  if (persistTimer) {
+    clearTimeout(persistTimer);
     persistTimer = null;
-    void fn();
+  }
+  pendingPersistFn = null;
+}
+
+function flushPendingPersist(): void {
+  if (!pendingPersistFn) return;
+  const fn = pendingPersistFn;
+  cancelPendingPersist();
+  void fn();
+}
+
+function schedulePersist(fn: () => Promise<void>, delayMs = 450): void {
+  if (typeof window !== 'undefined' && !pagehideHooked) {
+    pagehideHooked = true;
+    window.addEventListener('pagehide', flushPendingPersist);
+  }
+  if (persistTimer) clearTimeout(persistTimer);
+  pendingPersistFn = fn;
+  persistTimer = setTimeout(() => {
+    const run = pendingPersistFn;
+    persistTimer = null;
+    pendingPersistFn = null;
+    if (run) void run();
   }, delayMs);
 }
 
@@ -1007,6 +1033,7 @@ function buildSaveSlotRecord(s: GameState): SaveSlotRecord | null {
     gameOverReason: s.gameOverReason,
     isCustomDb: s.isCustomDb,
     domesticCupConfigs: s.domesticCupConfigs,
+    continentalConfigs: s.continentalConfigs,
   };
 }
 
@@ -1036,6 +1063,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   currency: 'IDR',
   theme: 'light',
   activeTab: 'dashboard',
+  appInitialized: false,
 
   rawBaseDb: null,
   baseDb: null,
@@ -1047,6 +1075,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   saveId: null,
   isCustomDb: false,
   domesticCupConfigs: {},
+  continentalConfigs: {},
   season: '2025/2026',
   currentMatchday: 1,
   userClubId: null,
@@ -1102,65 +1131,101 @@ export const useGameStore = create<GameState>((set, get) => ({
   navHistory: [],
 
   initApp: async () => {
-    if (get().loadingBaseDb) return;
+    if (get().appInitialized) return;
+    if (initAppPromise) return initAppPromise;
     const stored = loadStoredSettings();
     applyThemeToDom(stored.theme);
-    set({ ...stored, loadingBaseDb: true, baseDbError: null });
+    set({ ...stored, baseDbError: null });
 
-    try {
-      const [manifestResp, saves, storedPatch] = await Promise.all([
-        fetch('/data/packs/index.json'),
-        listSaveSlots().catch(() => [] as SaveSlotSummary[]),
-        loadCustomDbPatch().catch(() => null),
-      ]);
-      const activePatch = storedPatch ?? createEmptyCustomDbPatch();
-
-      if (manifestResp.ok) {
-        const manifest = (await manifestResp.json()) as {
-          version: string;
-          season: string;
-          generatedAt: string;
-          packs: { code: string; file: string }[];
-        };
-        const packResponses = await Promise.all(
-          manifest.packs.map((pk) => fetch(pk.file).then((r) => r.json()))
-        );
-        const combined: PitchBossDatabase = {
-          version: manifest.version,
-          season: manifest.season,
-          generatedAt: manifest.generatedAt,
-          leagues: packResponses.flatMap((p) => p.leagues),
-          clubs: packResponses.flatMap((p) => p.clubs),
-          players: packResponses.flatMap((p) => p.players),
-        };
+    initAppPromise = (async () => {
+      try {
+        const [saves, storedPatch] = await Promise.all([
+          listSaveSlots().catch(() => [] as SaveSlotSummary[]),
+          loadCustomDbPatch().catch(() => null),
+        ]);
+        const activePatch = storedPatch ?? createEmptyCustomDbPatch();
         set({
-          rawBaseDb: combined,
           customDbPatch: activePatch,
-          baseDb: applyCustomDbPatch(combined, activePatch),
           saveSlots: saves,
+          appInitialized: true,
+        });
+      } catch (err) {
+        set({
+          appInitialized: true,
+          baseDbError: err instanceof Error ? err.message : 'Gagal inisialisasi aplikasi',
+        });
+      } finally {
+        initAppPromise = null;
+      }
+    })();
+
+    return initAppPromise;
+  },
+
+  ensureBaseDbLoaded: async () => {
+    if (get().baseDb && get().rawBaseDb) return;
+    if (baseDbLoadPromise) return baseDbLoadPromise;
+
+    // Ensure settings, saveSlots, and customDbPatch are loaded first
+    if (!get().appInitialized) {
+      await get().initApp();
+    }
+
+    set({ loadingBaseDb: true, baseDbError: null });
+
+    baseDbLoadPromise = (async () => {
+      try {
+        const activePatch = get().customDbPatch ?? createEmptyCustomDbPatch();
+        const manifestResp = await fetch('/data/packs/index.json');
+
+        if (manifestResp.ok) {
+          const manifest = (await manifestResp.json()) as {
+            version: string;
+            season: string;
+            generatedAt: string;
+            packs: { code: string; file: string }[];
+          };
+          const packResponses = await Promise.all(
+            manifest.packs.map((pk) => fetch(pk.file).then((r) => r.json()))
+          );
+          const combined: PitchBossDatabase = {
+            version: manifest.version,
+            season: manifest.season,
+            generatedAt: manifest.generatedAt,
+            leagues: packResponses.flatMap((p) => p.leagues),
+            clubs: packResponses.flatMap((p) => p.clubs),
+            players: packResponses.flatMap((p) => p.players),
+          };
+          set({
+            rawBaseDb: combined,
+            baseDb: applyCustomDbPatch(combined, activePatch),
+            loadingBaseDb: false,
+          });
+          return;
+        }
+
+        // Fallback to single Indonesia database.json
+        const resp = await fetch('/data/database.json');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+        const { DatabaseSchema } = await import('@/lib/types/gameSchemas');
+        const parsed = DatabaseSchema.parse(json);
+        set({
+          rawBaseDb: parsed,
+          baseDb: applyCustomDbPatch(parsed, activePatch),
           loadingBaseDb: false,
         });
-        return;
+      } catch (err) {
+        set({
+          loadingBaseDb: false,
+          baseDbError: err instanceof Error ? err.message : 'Gagal memuat database liga',
+        });
+      } finally {
+        baseDbLoadPromise = null;
       }
+    })();
 
-      // Fallback to single Indonesia database.json
-      const resp = await fetch('/data/database.json');
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const json = await resp.json();
-      const parsed = DatabaseSchema.parse(json);
-      set({
-        rawBaseDb: parsed,
-        customDbPatch: activePatch,
-        baseDb: applyCustomDbPatch(parsed, activePatch),
-        saveSlots: saves,
-        loadingBaseDb: false,
-      });
-    } catch (err) {
-      set({
-        loadingBaseDb: false,
-        baseDbError: err instanceof Error ? err.message : 'Gagal memuat database liga',
-      });
-    }
+    return baseDbLoadPromise;
   },
 
   saveGlobalDbPatch: async (patch) => {
@@ -1198,6 +1263,8 @@ export const useGameStore = create<GameState>((set, get) => ({
         clubs: s.clubs,
         players: s.players,
         domesticCupConfigs: s.domesticCupConfigs,
+        continentalConfigs: s.continentalConfigs,
+        afcTournaments: s.afcTournaments,
       },
       patch
     );
@@ -1206,20 +1273,29 @@ export const useGameStore = create<GameState>((set, get) => ({
       clubs: res.clubs,
       players: res.players,
       domesticCupConfigs: res.domesticCupConfigs,
+      continentalConfigs: res.continentalConfigs,
+      afcTournaments: res.afcTournaments,
       isCustomDb: true,
     });
     await get().persistCurrentCareer();
-    const { leagues, cups, clubs, players } = res.counts;
-    const total = leagues + cups + clubs + players;
+    const { leagues, cups, continental, clubs, players, addedPlayers } = res.counts;
+    const total = leagues + cups + continental + clubs + players + addedPlayers;
     if (total === 0) {
       return {
         ok: true,
-        message: 'Patch tersinkronisasi (belum ada perubahan liga/piala/klub/pemain di patch saat ini).',
+        message: 'Belum ada perubahan liga/piala/kontinental/klub/pemain yang disimpan.',
       };
     }
+    const parts: string[] = [];
+    if (leagues > 0) parts.push(`${leagues} liga`);
+    if (cups > 0) parts.push(`${cups} piala`);
+    if (continental > 0) parts.push(`${continental} kontinental`);
+    if (clubs > 0) parts.push(`${clubs} klub`);
+    if (players > 0) parts.push(`${players} pemain diedit`);
+    if (addedPlayers > 0) parts.push(`${addedPlayers} pemain baru`);
     return {
       ok: true,
-      message: `Berhasil diterapkan ke karier aktif! (${leagues} liga, ${cups} konfigurasi piala untuk musim depan, ${clubs} klub, ${players} pemain diperbarui).`,
+      message: `Berhasil disimpan ke karier aktif (${parts.join(', ')}).`,
     };
   },
 
@@ -1333,7 +1409,13 @@ export const useGameStore = create<GameState>((set, get) => ({
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], clubs)
     );
-    const initialAfc = generateAfcTournaments(baseDb.season, clubs, undefined, initialSlots);
+    const initialAfc = generateAfcTournaments(
+      baseDb.season,
+      clubs,
+      undefined,
+      initialSlots,
+      activePatch.continentalConfigs
+    );
 
     // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in AFC main stage
     const simLeagueIds = getSimulatedLeagueIds(leagues, clubs, clubId, initialAfc);
@@ -1349,6 +1431,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       saveId,
       isCustomDb: isPatchNonEmpty(activePatch),
       domesticCupConfigs: structuredClone(activePatch.cupConfigs ?? {}),
+      continentalConfigs: structuredClone(activePatch.continentalConfigs ?? {}),
       season: baseDb.season,
       currentMatchday: 1,
       userClubId: clubId,
@@ -1423,6 +1506,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       consecutiveDeficitSeasons: 0,
       gameOverReason: null,
       activeTab: 'dashboard',
+      // Free heavy baseDb copies from RAM while playing an active career
+      rawBaseDb: null,
+      baseDb: null,
     });
 
     await get().persistCurrentCareer();
@@ -1483,7 +1569,14 @@ export const useGameStore = create<GameState>((set, get) => ({
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], nextClubs)
     );
-    const initialAfc = generateAfcTournaments(baseDb.season, nextClubs, undefined, initialSlots);
+    const activePatch = get().customDbPatch;
+    const initialAfc = generateAfcTournaments(
+      baseDb.season,
+      nextClubs,
+      undefined,
+      initialSlots,
+      activePatch.continentalConfigs
+    );
 
     const simLeagueIds = getSimulatedLeagueIds(leagues, nextClubs, customId, initialAfc);
     const fixtures: Fixture[] = [];
@@ -1496,6 +1589,9 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     set({
       saveId,
+      isCustomDb: isPatchNonEmpty(activePatch),
+      domesticCupConfigs: structuredClone(activePatch.cupConfigs ?? {}),
+      continentalConfigs: structuredClone(activePatch.continentalConfigs ?? {}),
       season: baseDb.season,
       currentMatchday: 1,
       userClubId: customId,
@@ -1564,6 +1660,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       consecutiveDeficitSeasons: 0,
       gameOverReason: null,
       activeTab: 'dashboard',
+      // Free heavy baseDb copies from RAM while playing an active career
+      rawBaseDb: null,
+      baseDb: null,
     });
 
     await get().persistCurrentCareer();
@@ -1587,15 +1686,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         .map((bl) => [bl.id, bl.logoUrl!])
     );
     // Sync latest verified club & league logos from baseDb into existing career saves
+    // and migrate legacy .png/.jpg/.jpeg/.gif local logo paths to .webp
+    const toWebpLogo = (u?: string) =>
+      u && u.startsWith('/logos/') ? u.replace(/\.(png|jpe?g|gif)$/i, '.webp') : u;
     for (const c of rec.clubs) {
       const baseC = baseClubById.get(c.id);
       if (baseC) {
-        c.logoUrl = baseC.logoUrl;
+        c.logoUrl = toWebpLogo(baseC.logoUrl);
+      } else if (c.logoUrl) {
+        c.logoUrl = toWebpLogo(c.logoUrl);
       }
     }
     for (const l of rec.leagues) {
       if (baseLeagueLogoById.has(l.id)) {
-        l.logoUrl = baseLeagueLogoById.get(l.id);
+        l.logoUrl = toWebpLogo(baseLeagueLogoById.get(l.id));
+      } else if (l.logoUrl) {
+        l.logoUrl = toWebpLogo(l.logoUrl);
       }
     }
     const isInitialSeason = rec.season === (baseDb?.season ?? '2025/2026');
@@ -1745,8 +1851,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       gameOverReason: rec.gameOverReason ?? null,
       isCustomDb: rec.isCustomDb ?? false,
       domesticCupConfigs: rec.domesticCupConfigs ?? {},
+      continentalConfigs: rec.continentalConfigs ?? {},
       lastSavedAt: rec.updatedAt,
       activeTab: 'dashboard',
+      // Free heavy baseDb copies from RAM while playing an active career
+      rawBaseDb: null,
+      baseDb: null,
     });
     setLastActiveSaveId(rec.id);
     if (!options?.skipNavigation) {
@@ -1767,12 +1877,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   exitToClubPicker: () => {
+    flushPendingPersist();
     setLastActiveSaveId(null);
     set({ userClubId: null, saveId: null, activeTab: 'dashboard' });
     navigateTo('/');
   },
 
   persistCurrentCareer: async () => {
+    cancelPendingPersist();
     const s = get();
     const record = buildSaveSlotRecord(s);
     if (!record) return;
@@ -1801,6 +1913,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   importSaveJson: async (rawJson) => {
     try {
       const raw = JSON.parse(rawJson);
+      const [{ z }, { ClubSchema, LeagueSchema, PlayerSchema }] = await Promise.all([
+        import('zod'),
+        import('@/lib/types/gameSchemas'),
+      ]);
       const SaveImportSchema = z
         .object({
           clubId: z.string().min(1),
@@ -1862,7 +1978,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   setUserMentality: (mentality) => {
@@ -1990,7 +2106,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           : c
       ),
     });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
   },
 
   setTrainingFocus: (trainingFocus) => {
@@ -2726,7 +2842,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     const isListed = transferListedIds.includes(playerId);
     if (isListed) {
       set({ transferListedIds: transferListedIds.filter((id) => id !== playerId) });
-      void get().persistCurrentCareer();
+      schedulePersist(() => get().persistCurrentCareer());
       return { ok: true, message: `${player.name} dicabut dari Daftar Jual.` };
     }
 
@@ -2739,7 +2855,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     set({ transferListedIds: [...transferListedIds, playerId] });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer());
     return {
       ok: true,
       message: `${player.name} dimasukkan ke Daftar Jual! Tawaran dari klub lain akan masuk ke Berita & Info saat bursa dibuka.`,
@@ -6155,7 +6271,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       nextSeasonLabel,
       clubs,
       afcLeagueRankings,
-      nextDynamicSlots
+      nextDynamicSlots,
+      state.continentalConfigs
     );
 
     // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in next season's AFC main stage

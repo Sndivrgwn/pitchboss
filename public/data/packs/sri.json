@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/sri-liga-1.png"
+      "logoUrl": "/logos/competitions/sri-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Kalutara",
       "stadiumName": "Sugathadasa Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/blue-star-sri.png",
+      "logoUrl": "/logos/blue-star-sri.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -70,7 +70,7 @@
       "city": "Colombo",
       "stadiumName": "Racecourse Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/colombo-fc.png",
+      "logoUrl": "/logos/colombo-fc.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -155,7 +155,8 @@
           "renown-sc-p17",
           "renown-sc-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/renown-sc.webp"
     },
     {
       "id": "sea-hawks",
@@ -165,7 +166,7 @@
       "city": "Colombo",
       "stadiumName": "Racecourse Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/sea-hawks.png",
+      "logoUrl": "/logos/sea-hawks.webp",
       "primaryColor": "#002366",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -213,7 +214,7 @@
       "city": "Homagama",
       "stadiumName": "Sugathadasa Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/defenders-fc.jpg",
+      "logoUrl": "/logos/defenders-fc.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -261,7 +262,7 @@
       "city": "Nawalapitiya",
       "stadiumName": "Jayathilake Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/up-country-lions.png",
+      "logoUrl": "/logos/up-country-lions.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 61,
@@ -309,7 +310,7 @@
       "city": "Wennappuwa",
       "stadiumName": "Albert Peiris Stadium",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/new-youngs.png",
+      "logoUrl": "/logos/new-youngs.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,
@@ -394,7 +395,8 @@
           "blue-eagles-sri-p16",
           "blue-eagles-sri-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/blue-eagles-sri.webp"
     }
   ],
   "players": [

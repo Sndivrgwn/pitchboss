@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/oma-liga-1.jpg"
+      "logoUrl": "/logos/competitions/oma-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Seeb",
       "stadiumName": "Al-Seeb Stadium",
       "stadiumCapacity": 14000,
-      "logoUrl": "/logos/al-seeb.jpg",
+      "logoUrl": "/logos/al-seeb.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#00843D",
       "reputation": 66,
@@ -70,7 +70,7 @@
       "city": "Al-Buraimi",
       "stadiumName": "Al-Buraimi Sports Complex",
       "stadiumCapacity": 17000,
-      "logoUrl": "/logos/al-nahda-oma.png",
+      "logoUrl": "/logos/al-nahda-oma.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -118,7 +118,7 @@
       "city": "Salalah",
       "stadiumName": "Al-Saada Stadium",
       "stadiumCapacity": 8000,
-      "logoUrl": "/logos/dhofar.png",
+      "logoUrl": "/logos/dhofar.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 66,
@@ -166,7 +166,7 @@
       "city": "Al-Suwaiq",
       "stadiumName": "Al-Seeb Stadium",
       "stadiumCapacity": 14000,
-      "logoUrl": "/logos/al-suwaiq.png",
+      "logoUrl": "/logos/al-suwaiq.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 67,
@@ -214,7 +214,7 @@
       "city": "Muscat",
       "stadiumName": "Sultan Qaboos Sports Complex",
       "stadiumCapacity": 34000,
-      "logoUrl": "/logos/oman-club.png",
+      "logoUrl": "/logos/oman-club.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#00843D",
       "reputation": 68,
@@ -262,7 +262,7 @@
       "city": "Sohar",
       "stadiumName": "Sohar Regional Sports Complex",
       "stadiumCapacity": 19000,
-      "logoUrl": "/logos/sohar-sc.png",
+      "logoUrl": "/logos/sohar-sc.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 66,
@@ -310,7 +310,7 @@
       "city": "Salalah",
       "stadiumName": "Al-Saada Stadium",
       "stadiumCapacity": 8000,
-      "logoUrl": "/logos/al-nasr-salalah.png",
+      "logoUrl": "/logos/al-nasr-salalah.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 67,
@@ -395,7 +395,8 @@
           "bahla-club-p20",
           "bahla-club-p18"
         ]
-      }
+      },
+      "logoUrl": "/logos/bahla-club.webp"
     },
     {
       "id": "al-rustaq",
@@ -405,7 +406,7 @@
       "city": "Rustaq",
       "stadiumName": "Rustaq Sports Complex",
       "stadiumCapacity": 17000,
-      "logoUrl": "/logos/al-rustaq.png",
+      "logoUrl": "/logos/al-rustaq.webp",
       "primaryColor": "#8B0029",
       "secondaryColor": "#FFFFFF",
       "reputation": 68,
@@ -453,7 +454,7 @@
       "city": "Barka",
       "stadiumName": "Al-Seeb Stadium",
       "stadiumCapacity": 14000,
-      "logoUrl": "/logos/al-shabab-oma.jpg",
+      "logoUrl": "/logos/al-shabab-oma.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 66,

@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/gum-liga-1.png"
+      "logoUrl": "/logos/competitions/gum-liga-1.webp"
     }
   ],
   "clubs": [
@@ -59,7 +59,8 @@
           "wings-fc-p15",
           "wings-fc-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/wings-fc.webp"
     },
     {
       "id": "rovers-guam",
@@ -69,7 +70,7 @@
       "city": "Dededo",
       "stadiumName": "GFA National Training Center",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/rovers-guam.jpg",
+      "logoUrl": "/logos/rovers-guam.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 58,
@@ -117,7 +118,7 @@
       "city": "Dededo",
       "stadiumName": "GFA National Training Center",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/napa-rovers.png",
+      "logoUrl": "/logos/napa-rovers.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#F4C430",
       "reputation": 60,
@@ -165,7 +166,7 @@
       "city": "Hagåtña",
       "stadiumName": "GFA National Training Center",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/guam-shipyard.jpg",
+      "logoUrl": "/logos/guam-shipyard.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 60,
@@ -213,7 +214,7 @@
       "city": "Dededo",
       "stadiumName": "GFA National Training Center",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/quality-dist.png",
+      "logoUrl": "/logos/quality-dist.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 59,
@@ -261,7 +262,7 @@
       "city": "Dededo",
       "stadiumName": "GFA National Training Center",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/islanders-guam.png",
+      "logoUrl": "/logos/islanders-guam.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -346,7 +347,8 @@
           "sidekick-sc-p16",
           "sidekick-sc-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/sidekick-sc.webp"
     },
     {
       "id": "tigers-guam",
@@ -393,7 +395,8 @@
           "tigers-guam-p16",
           "tigers-guam-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/tigers-guam.webp"
     }
   ],
   "players": [

@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/sau-liga-1.png"
+      "logoUrl": "/logos/competitions/sau-liga-1.webp"
     },
     {
       "id": "sau-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 3,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/sau-liga-2.png"
+      "logoUrl": "/logos/competitions/sau-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "al-hilal-p18"
         ]
       },
-      "logoUrl": "/logos/al-hilal.png"
+      "logoUrl": "/logos/al-hilal.webp"
     },
     {
       "id": "al-nassr",
@@ -118,7 +118,7 @@
           "al-nassr-p16"
         ]
       },
-      "logoUrl": "/logos/al-nassr.png"
+      "logoUrl": "/logos/al-nassr.webp"
     },
     {
       "id": "al-ittihad",
@@ -166,7 +166,7 @@
           "al-ittihad-p18"
         ]
       },
-      "logoUrl": "/logos/al-ittihad.png"
+      "logoUrl": "/logos/al-ittihad.webp"
     },
     {
       "id": "al-ahli-sa",
@@ -214,7 +214,7 @@
           "al-ahli-sa-p16"
         ]
       },
-      "logoUrl": "/logos/al-ahli-sa.png"
+      "logoUrl": "/logos/al-ahli-sa.webp"
     },
     {
       "id": "al-qadsiah",
@@ -262,7 +262,7 @@
           "al-qadsiah-p19"
         ]
       },
-      "logoUrl": "/logos/al-qadsiah.png"
+      "logoUrl": "/logos/al-qadsiah.webp"
     },
     {
       "id": "al-shabab",
@@ -310,7 +310,7 @@
           "al-shabab-p15"
         ]
       },
-      "logoUrl": "/logos/al-shabab.png"
+      "logoUrl": "/logos/al-shabab.webp"
     },
     {
       "id": "al-ettifaq",
@@ -358,7 +358,7 @@
           "al-ettifaq-p18"
         ]
       },
-      "logoUrl": "/logos/al-ettifaq.png"
+      "logoUrl": "/logos/al-ettifaq.webp"
     },
     {
       "id": "al-taawoun",
@@ -406,7 +406,7 @@
           "al-taawoun-p18"
         ]
       },
-      "logoUrl": "/logos/al-taawoun.png"
+      "logoUrl": "/logos/al-taawoun.webp"
     },
     {
       "id": "al-fateh",
@@ -454,7 +454,7 @@
           "al-fateh-p14"
         ]
       },
-      "logoUrl": "/logos/al-fateh.png"
+      "logoUrl": "/logos/al-fateh.webp"
     },
     {
       "id": "al-fayha",
@@ -502,7 +502,7 @@
           "al-fayha-p16"
         ]
       },
-      "logoUrl": "/logos/al-fayha.png"
+      "logoUrl": "/logos/al-fayha.webp"
     },
     {
       "id": "damac",
@@ -550,7 +550,7 @@
           "damac-p15"
         ]
       },
-      "logoUrl": "/logos/damac.png"
+      "logoUrl": "/logos/damac.webp"
     },
     {
       "id": "al-khaleej",
@@ -598,7 +598,7 @@
           "al-khaleej-p20"
         ]
       },
-      "logoUrl": "/logos/al-khaleej.png"
+      "logoUrl": "/logos/al-khaleej.webp"
     },
     {
       "id": "al-riyadh",
@@ -646,7 +646,7 @@
           "al-riyadh-p14"
         ]
       },
-      "logoUrl": "/logos/al-riyadh.png"
+      "logoUrl": "/logos/al-riyadh.webp"
     },
     {
       "id": "al-raed",
@@ -694,7 +694,7 @@
           "al-raed-p20"
         ]
       },
-      "logoUrl": "/logos/al-raed.png"
+      "logoUrl": "/logos/al-raed.webp"
     },
     {
       "id": "al-wehda",
@@ -742,7 +742,7 @@
           "al-wehda-p21"
         ]
       },
-      "logoUrl": "/logos/al-wehda.png"
+      "logoUrl": "/logos/al-wehda.webp"
     },
     {
       "id": "al-okhdood",
@@ -790,7 +790,7 @@
           "al-okhdood-p22"
         ]
       },
-      "logoUrl": "/logos/al-okhdood.png"
+      "logoUrl": "/logos/al-okhdood.webp"
     },
     {
       "id": "al-orobah",
@@ -837,7 +837,8 @@
           "al-orobah-p21",
           "al-orobah-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-orobah.webp"
     },
     {
       "id": "al-kholood",
@@ -885,7 +886,7 @@
           "al-kholood-p24"
         ]
       },
-      "logoUrl": "/logos/al-kholood.png"
+      "logoUrl": "/logos/al-kholood.webp"
     },
     {
       "id": "neom-sc",
@@ -932,7 +933,8 @@
           "neom-sc-p20",
           "neom-sc-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/neom-sc.webp"
     },
     {
       "id": "al-hazem",
@@ -979,7 +981,8 @@
           "al-hazem-p17",
           "al-hazem-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-hazem.webp"
     },
     {
       "id": "abha",
@@ -1026,7 +1029,8 @@
           "abha-p16",
           "abha-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/abha.webp"
     },
     {
       "id": "al-tai",
@@ -1073,7 +1077,8 @@
           "al-tai-p16",
           "al-tai-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-tai.webp"
     },
     {
       "id": "al-najma-sa",
@@ -1120,7 +1125,8 @@
           "al-najma-sa-p16",
           "al-najma-sa-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-najma-sa.webp"
     },
     {
       "id": "al-adalah",
@@ -1167,7 +1173,8 @@
           "al-adalah-p12",
           "al-adalah-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-adalah.webp"
     },
     {
       "id": "al-bukiryah",
@@ -1214,7 +1221,8 @@
           "al-bukiryah-p16",
           "al-bukiryah-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-bukiryah.webp"
     },
     {
       "id": "al-arabi-sa",
@@ -1261,7 +1269,8 @@
           "al-arabi-sa-p16",
           "al-arabi-sa-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-arabi-sa.webp"
     },
     {
       "id": "al-jabalain",
@@ -1308,7 +1317,8 @@
           "al-jabalain-p15",
           "al-jabalain-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-jabalain.webp"
     },
     {
       "id": "jeddah-club",
@@ -1355,7 +1365,8 @@
           "jeddah-club-p16",
           "jeddah-club-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/jeddah-club.webp"
     },
     {
       "id": "al-batin",
@@ -1402,7 +1413,8 @@
           "al-batin-p16",
           "al-batin-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-batin.webp"
     },
     {
       "id": "al-faisaly",
@@ -1449,7 +1461,8 @@
           "al-faisaly-p22",
           "al-faisaly-p18"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-faisaly.webp"
     },
     {
       "id": "al-zulfi",
@@ -1496,7 +1509,8 @@
           "al-zulfi-p21",
           "al-zulfi-p14"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-zulfi.webp"
     },
     {
       "id": "al-ain-sa",
@@ -1543,7 +1557,8 @@
           "al-ain-sa-p12",
           "al-ain-sa-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-ain-sa.webp"
     }
   ],
   "players": [

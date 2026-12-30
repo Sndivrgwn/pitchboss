@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 1,
-      "logoUrl": "/logos/competitions/hkg-liga-1.png"
+      "logoUrl": "/logos/competitions/hkg-liga-1.webp"
     },
     {
       "id": "hkg-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 1,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/hkg-liga-2.png"
+      "logoUrl": "/logos/competitions/hkg-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "lee-man-p18"
         ]
       },
-      "logoUrl": "/logos/lee-man.png"
+      "logoUrl": "/logos/lee-man.webp"
     },
     {
       "id": "kitchee",
@@ -118,7 +118,7 @@
           "kitchee-p17"
         ]
       },
-      "logoUrl": "/logos/kitchee.png"
+      "logoUrl": "/logos/kitchee.webp"
     },
     {
       "id": "eastern-hk",
@@ -166,7 +166,7 @@
           "eastern-hk-p28"
         ]
       },
-      "logoUrl": "/logos/eastern-hk.png"
+      "logoUrl": "/logos/eastern-hk.webp"
     },
     {
       "id": "tai-po",
@@ -214,7 +214,7 @@
           "tai-po-p15"
         ]
       },
-      "logoUrl": "/logos/tai-po.png"
+      "logoUrl": "/logos/tai-po.webp"
     },
     {
       "id": "southern-hk",
@@ -262,7 +262,7 @@
           "southern-hk-p22"
         ]
       },
-      "logoUrl": "/logos/southern-hk.png"
+      "logoUrl": "/logos/southern-hk.webp"
     },
     {
       "id": "rangers-hk",
@@ -310,7 +310,7 @@
           "rangers-hk-p19"
         ]
       },
-      "logoUrl": "/logos/rangers-hk.png"
+      "logoUrl": "/logos/rangers-hk.webp"
     },
     {
       "id": "north-district",
@@ -358,7 +358,7 @@
           "north-district-p14"
         ]
       },
-      "logoUrl": "/logos/north-district.png"
+      "logoUrl": "/logos/north-district.webp"
     },
     {
       "id": "kowloon-city",
@@ -405,7 +405,8 @@
           "kowloon-city-p16",
           "kowloon-city-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/kowloon-city.webp"
     },
     {
       "id": "hkfc",
@@ -452,7 +453,8 @@
           "hkfc-p17",
           "hkfc-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/hkfc.webp"
     },
     {
       "id": "sham-shui-po",
@@ -500,7 +502,7 @@
           "sham-shui-po-p21"
         ]
       },
-      "logoUrl": "/logos/sham-shui-po.png"
+      "logoUrl": "/logos/sham-shui-po.webp"
     },
     {
       "id": "south-china",
@@ -547,7 +549,8 @@
           "south-china-p17",
           "south-china-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/south-china.webp"
     },
     {
       "id": "citizen-aa",
@@ -594,7 +597,8 @@
           "citizen-aa-p20",
           "citizen-aa-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/citizen-aa.webp"
     },
     {
       "id": "central-western",
@@ -641,7 +645,8 @@
           "central-western-p17",
           "central-western-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/central-western.webp"
     },
     {
       "id": "yuen-long",
@@ -688,7 +693,8 @@
           "yuen-long-p16",
           "yuen-long-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/yuen-long.webp"
     },
     {
       "id": "shatin-sa",
@@ -735,7 +741,8 @@
           "shatin-sa-p16",
           "shatin-sa-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/shatin-sa.webp"
     },
     {
       "id": "wing-yee",
@@ -782,7 +789,8 @@
           "wing-yee-p12",
           "wing-yee-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/wing-yee.webp"
     },
     {
       "id": "hoi-king",
@@ -829,7 +837,8 @@
           "hoi-king-p12",
           "hoi-king-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/hoi-king.webp"
     },
     {
       "id": "wong-tai-sin",
@@ -876,7 +885,8 @@
           "wong-tai-sin-p17",
           "wong-tai-sin-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/wong-tai-sin.webp"
     }
   ],
   "players": [

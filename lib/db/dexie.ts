@@ -34,7 +34,15 @@ import type {
   TransferNewsItem,
   YouthProspect,
 } from '@/lib/engine/managementEngine';
-import type { Club, DomesticCupConfig, Fixture, League, Player } from '@/lib/types/game';
+import type {
+  AfcCompetitionId,
+  Club,
+  ContinentalTournamentConfig,
+  DomesticCupConfig,
+  Fixture,
+  League,
+  Player,
+} from '@/lib/types/game';
 import type { CustomDbPatch } from '@/lib/db/customDbPatch';
 
 export interface WeeklySnapshot {
@@ -111,6 +119,7 @@ export interface SaveSlotRecord {
   gameOverReason?: string | null;
   isCustomDb?: boolean;
   domesticCupConfigs?: Record<string, DomesticCupConfig[]>;
+  continentalConfigs?: Partial<Record<AfcCompetitionId, Partial<ContinentalTournamentConfig>>>;
 }
 
 export interface SaveSlotClubPreview {
@@ -208,8 +217,21 @@ export async function clearCustomDbPatch(): Promise<void> {
 }
 
 export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
+  const normalizeSlotLogo = (slot: SaveSlotSummary): SaveSlotSummary => {
+    const lu = slot.clubPreview?.logoUrl;
+    if (lu && lu.startsWith('/logos/') && /\.(png|jpe?g|gif)$/i.test(lu)) {
+      return {
+        ...slot,
+        clubPreview: {
+          ...slot.clubPreview!,
+          logoUrl: lu.replace(/\.(png|jpe?g|gif)$/i, '.webp'),
+        },
+      };
+    }
+    return slot;
+  };
   const metaList = await db.saveMeta.orderBy('updatedAt').reverse().toArray();
-  if (metaList.length > 0) return metaList;
+  if (metaList.length > 0) return metaList.map(normalizeSlotLogo);
 
   // One-time backfill for existing saves created before v3 saveMeta table
   const backfilled: SaveSlotSummary[] = [];

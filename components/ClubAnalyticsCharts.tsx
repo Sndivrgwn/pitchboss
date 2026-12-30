@@ -11,11 +11,21 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
 
 export function ClubAnalyticsCharts() {
-  const { weeklySnapshots, season, currency, clubs, leagues, userClubId } = useGameStore();
+  const { weeklySnapshots, season, currency, clubs, leagues, userClubId } = useGameStore(
+    useShallow((s) => ({
+      weeklySnapshots: s.weeklySnapshots,
+      season: s.season,
+      currency: s.currency,
+      clubs: s.clubs,
+      leagues: s.leagues,
+      userClubId: s.userClubId,
+    }))
+  );
   const userClub = clubs.find((c) => c.id === userClubId);
   const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
   const maxRank = (() => {

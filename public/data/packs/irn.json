@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/irn-liga-1.png"
+      "logoUrl": "/logos/competitions/irn-liga-1.webp"
     },
     {
       "id": "irn-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/irn-liga-2.png"
+      "logoUrl": "/logos/competitions/irn-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "persepolis-p15"
         ]
       },
-      "logoUrl": "/logos/persepolis.png"
+      "logoUrl": "/logos/persepolis.webp"
     },
     {
       "id": "esteghlal",
@@ -118,7 +118,7 @@
           "esteghlal-p22"
         ]
       },
-      "logoUrl": "/logos/esteghlal.png"
+      "logoUrl": "/logos/esteghlal.webp"
     },
     {
       "id": "sepahan",
@@ -166,7 +166,7 @@
           "sepahan-p22"
         ]
       },
-      "logoUrl": "/logos/sepahan.png"
+      "logoUrl": "/logos/sepahan.webp"
     },
     {
       "id": "tractor",
@@ -214,7 +214,7 @@
           "tractor-p17"
         ]
       },
-      "logoUrl": "/logos/tractor.png"
+      "logoUrl": "/logos/tractor.webp"
     },
     {
       "id": "foolad",
@@ -262,7 +262,7 @@
           "foolad-p15"
         ]
       },
-      "logoUrl": "/logos/foolad.png"
+      "logoUrl": "/logos/foolad.webp"
     },
     {
       "id": "gol-gohar",
@@ -310,7 +310,7 @@
           "gol-gohar-p20"
         ]
       },
-      "logoUrl": "/logos/gol-gohar.png"
+      "logoUrl": "/logos/gol-gohar.webp"
     },
     {
       "id": "malavan",
@@ -358,7 +358,7 @@
           "malavan-p24"
         ]
       },
-      "logoUrl": "/logos/malavan.png"
+      "logoUrl": "/logos/malavan.webp"
     },
     {
       "id": "aluminium-arak",
@@ -406,7 +406,7 @@
           "aluminium-arak-p15"
         ]
       },
-      "logoUrl": "/logos/aluminium-arak.png"
+      "logoUrl": "/logos/aluminium-arak.webp"
     },
     {
       "id": "zob-ahan",
@@ -454,7 +454,7 @@
           "zob-ahan-p24"
         ]
       },
-      "logoUrl": "/logos/zob-ahan.png"
+      "logoUrl": "/logos/zob-ahan.webp"
     },
     {
       "id": "mes-rafsanjan",
@@ -502,7 +502,7 @@
           "mes-rafsanjan-p21"
         ]
       },
-      "logoUrl": "/logos/mes-rafsanjan.png"
+      "logoUrl": "/logos/mes-rafsanjan.webp"
     },
     {
       "id": "shams-azar",
@@ -550,7 +550,7 @@
           "shams-azar-p18"
         ]
       },
-      "logoUrl": "/logos/shams-azar.png"
+      "logoUrl": "/logos/shams-azar.webp"
     },
     {
       "id": "nassaji",
@@ -598,7 +598,7 @@
           "nassaji-p27"
         ]
       },
-      "logoUrl": "/logos/nassaji.png"
+      "logoUrl": "/logos/nassaji.webp"
     },
     {
       "id": "kheybar",
@@ -646,7 +646,7 @@
           "kheybar-p16"
         ]
       },
-      "logoUrl": "/logos/kheybar.png"
+      "logoUrl": "/logos/kheybar.webp"
     },
     {
       "id": "chadormalu",
@@ -694,7 +694,7 @@
           "chadormalu-p12"
         ]
       },
-      "logoUrl": "/logos/chadormalu.png"
+      "logoUrl": "/logos/chadormalu.webp"
     },
     {
       "id": "esteghlal-khz",
@@ -742,7 +742,7 @@
           "esteghlal-khz-p19"
         ]
       },
-      "logoUrl": "/logos/esteghlal-khz.png"
+      "logoUrl": "/logos/esteghlal-khz.webp"
     },
     {
       "id": "havadar",
@@ -790,7 +790,7 @@
           "havadar-p18"
         ]
       },
-      "logoUrl": "/logos/havadar.png"
+      "logoUrl": "/logos/havadar.webp"
     },
     {
       "id": "fajr-sepasi",
@@ -837,7 +837,8 @@
           "fajr-sepasi-p16",
           "fajr-sepasi-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/fajr-sepasi.webp"
     },
     {
       "id": "paykan",
@@ -884,7 +885,8 @@
           "paykan-p20",
           "paykan-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/paykan.webp"
     },
     {
       "id": "sanat-naft",
@@ -931,7 +933,8 @@
           "sanat-naft-p12",
           "sanat-naft-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/sanat-naft.webp"
     },
     {
       "id": "saipa",
@@ -978,7 +981,8 @@
           "saipa-p19",
           "saipa-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/saipa.webp"
     },
     {
       "id": "mes-kerman",
@@ -1025,7 +1029,8 @@
           "mes-kerman-p20",
           "mes-kerman-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/mes-kerman.webp"
     },
     {
       "id": "pars-jonoubi",
@@ -1072,7 +1077,8 @@
           "pars-jonoubi-p15",
           "pars-jonoubi-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/pars-jonoubi.webp"
     },
     {
       "id": "naft-masjed",
@@ -1119,7 +1125,8 @@
           "naft-masjed-p12",
           "naft-masjed-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/naft-masjed.webp"
     },
     {
       "id": "damash",
@@ -1166,7 +1173,8 @@
           "damash-p15",
           "damash-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/damash.webp"
     },
     {
       "id": "mes-shahr-babak",
@@ -1213,7 +1221,8 @@
           "mes-shahr-babak-p15",
           "mes-shahr-babak-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/mes-shahr-babak.webp"
     },
     {
       "id": "palayesh-naft",
@@ -1307,7 +1316,8 @@
           "naft-gachsaran-p20",
           "naft-gachsaran-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/naft-gachsaran.webp"
     },
     {
       "id": "shahrdari-astara",
@@ -1354,7 +1364,8 @@
           "shahrdari-astara-p15",
           "shahrdari-astara-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/shahrdari-astara.webp"
     }
   ],
   "players": [

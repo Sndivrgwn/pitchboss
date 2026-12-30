@@ -22,7 +22,7 @@
       "city": "Herat",
       "stadiumName": "Herat Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/attack-energy.png",
+      "logoUrl": "/logos/attack-energy.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#111111",
       "reputation": 59,
@@ -70,7 +70,7 @@
       "city": "Farah",
       "stadiumName": "Ghazi Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/abu-muslim.png",
+      "logoUrl": "/logos/abu-muslim.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -155,7 +155,8 @@
           "shaheen-asmayee-p17",
           "shaheen-asmayee-p21"
         ]
-      }
+      },
+      "logoUrl": "/logos/shaheen-asmayee.webp"
     },
     {
       "id": "sorkh-poshan",
@@ -165,7 +166,7 @@
       "city": "Herat",
       "stadiumName": "Herat Stadium",
       "stadiumCapacity": 10000,
-      "logoUrl": "/logos/sorkh-poshan.png",
+      "logoUrl": "/logos/sorkh-poshan.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -213,7 +214,7 @@
       "city": "Kunduz",
       "stadiumName": "Ghazi Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/mawjhai-amu.png",
+      "logoUrl": "/logos/mawjhai-amu.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -298,7 +299,8 @@
           "toofan-harirod-p16",
           "toofan-harirod-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/toofan-harirod.webp"
     },
     {
       "id": "simorgh-alborz",
@@ -308,7 +310,7 @@
       "city": "Mazar-i-Sharif",
       "stadiumName": "Ghazi Stadium",
       "stadiumCapacity": 25000,
-      "logoUrl": "/logos/simorgh-alborz.png",
+      "logoUrl": "/logos/simorgh-alborz.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 61,
@@ -393,7 +395,8 @@
           "de-maiwind-p22",
           "de-maiwind-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/de-maiwind.webp"
     }
   ],
   "players": [

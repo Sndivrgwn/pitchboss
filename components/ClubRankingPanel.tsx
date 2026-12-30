@@ -5,6 +5,7 @@ import { Award, ChevronLeft, ChevronRight, Crosshair, Search, TrendingDown, Tren
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import { computeClubPowerRankings, type ClubRankingTier } from '@/lib/competition/clubRankingEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
@@ -32,7 +33,21 @@ export function ClubRankingPanel({ onInspectClub }: { onInspectClub: (clubId: st
     leagueChampionsHistory,
     afcCoefficients,
     clubRankings,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      currency: s.currency,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      players: s.players,
+      leagues: s.leagues,
+      fixtures: s.fixtures,
+      afcTournaments: s.afcTournaments,
+      afcChampionsHistory: s.afcChampionsHistory,
+      leagueChampionsHistory: s.leagueChampionsHistory,
+      afcCoefficients: s.afcCoefficients,
+      clubRankings: s.clubRankings,
+    }))
+  );
 
   const rankings = useMemo(() => {
     if (clubRankings && clubRankings.length > 0) return clubRankings;

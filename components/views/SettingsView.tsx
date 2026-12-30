@@ -1,10 +1,14 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { AlertTriangle, Check, Database, Download, LogOut, Moon, Play, RefreshCw, Save, Sun, Trash2, Upload } from 'lucide-react';
-import { DbEditorModal } from '@/components/DbEditorModal';
-import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
+import dynamic from 'next/dynamic';
+import { AlertTriangle, Check, Database, Download, Lock, LogOut, Moon, Play, Save, Sun, Trash2, Upload } from 'lucide-react';
+const DbEditorModal = dynamic(
+  () => import('@/components/DbEditorModal').then((m) => m.DbEditorModal),
+  { ssr: false }
+);
 import { getT } from '@/lib/i18n/translations';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { CURRENCY_CODES, type CurrencyCode, type LanguageCode } from '@/lib/types/game';
 
@@ -20,23 +24,42 @@ export function SettingsView() {
     saveId,
     saveSlots,
     lastSavedAt,
-    customDbPatch,
     setLanguage,
     setCurrency,
     setTheme,
     persistCurrentCareer,
-    applyDbPatchToActiveCareer,
     exportActiveSaveJson,
     importSaveJson,
     loadCareer,
     deleteCareer,
     exitToClubPicker,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      theme: s.theme,
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      saveId: s.saveId,
+      saveSlots: s.saveSlots,
+      lastSavedAt: s.lastSavedAt,
+      setLanguage: s.setLanguage,
+      setCurrency: s.setCurrency,
+      setTheme: s.setTheme,
+      persistCurrentCareer: s.persistCurrentCareer,
+      exportActiveSaveJson: s.exportActiveSaveJson,
+      importSaveJson: s.importSaveJson,
+      loadCareer: s.loadCareer,
+      deleteCareer: s.deleteCareer,
+      exitToClubPicker: s.exitToClubPicker,
+    }))
+  );
   const t = getT(language);
   const [justSaved, setJustSaved] = useState(false);
   const [ioMsg, setIoMsg] = useState<string | null>(null);
   const [dbEditorOpen, setDbEditorOpen] = useState(false);
-  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [pendingDeleteSlotId, setPendingDeleteSlotId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingDeleteSlot = saveSlots.find((s) => s.id === pendingDeleteSlotId) ?? null;
@@ -259,16 +282,19 @@ export function SettingsView() {
         </div>
       </section>
 
-      {/* DB Editor In-Career Safe Sync */}
+      {/* DB Editor Karier Aktif (Terpisah dari Global DB Editor) */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="text-sm font-bold flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-600" />
-              <span>DB Editor — Terapkan ke Karier Aktif</span>
+              <span>DB Editor Karier Aktif</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                KARIER
+              </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Terapkan perubahan kosmetik &amp; struktur (nama/logo liga, tambah/kurangi piala untuk musim depan, nama/warna/logo/stadion klub, serta nama/negara/posisi pemain) tanpa mengubah hadiah, reputasi, kapasitas stadion, atau OVR/stats/potensi.
+              Edit data karier yang sedang berjalan (nama/logo liga &amp; piala, identitas klub, nama/posisi/usia/negara pemain, serta tambah pemain baru). OVR, Potensi, Stats, Transfer klub, Hadiah, dan Reputasi dikunci untuk menjaga keseimbangan karier.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -277,31 +303,34 @@ export function SettingsView() {
               className="px-3 py-1.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Database className="w-3.5 h-3.5" />
-              Buka DB Editor
+              Buka DB Editor Karier
             </button>
-            {isPatchNonEmpty(customDbPatch) && (
-              <button
-                onClick={async () => {
-                  const res = await applyDbPatchToActiveCareer();
-                  setSyncMsg(res.message);
-                  setTimeout(() => setSyncMsg(null), 4000);
-                }}
-                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                Sinkronkan Patch ke Karier Ini
-              </button>
-            )}
+            <button
+              disabled
+              title="DB Editor Global (edit OVR, Potensi, Transfer, Patch & Backup) hanya dapat diakses dari Menu Utama sebelum masuk karier"
+              className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/60 text-zinc-400 dark:text-zinc-500 text-xs font-bold flex items-center gap-1.5 opacity-65 cursor-not-allowed"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              DB Editor Global (Menu Utama)
+            </button>
           </div>
         </div>
-        {syncMsg && (
-          <div className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {syncMsg}
-          </div>
-        )}
+        <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono text-zinc-400">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+            <Lock className="w-2.5 h-2.5" /> Edit OVR &amp; Potensi: Nonaktif
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+            <Lock className="w-2.5 h-2.5" /> Transfer Pemain: Nonaktif
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
+            <Lock className="w-2.5 h-2.5" /> Edit Reputasi &amp; Hadiah: Nonaktif
+          </span>
+        </div>
       </section>
 
-      <DbEditorModal open={dbEditorOpen} onClose={() => setDbEditorOpen(false)} />
+      {dbEditorOpen && (
+        <DbEditorModal open={dbEditorOpen} mode="career" onClose={() => setDbEditorOpen(false)} />
+      )}
 
       {/* Delete Saved Career Confirmation Modal */}
       {pendingDeleteSlot && (

@@ -2,10 +2,11 @@
 
 import { useMemo } from 'react';
 import { ArrowLeftRight, Award, BarChart3, Trophy, Wallet } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { BroadcastConfetti } from '@/components/BroadcastConfetti';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { BROADCAST_EASE } from '@/lib/motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
@@ -25,7 +26,18 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
     financeLedger,
     transferNews,
     cupMatches,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      season: s.season,
+      currency: s.currency,
+      userClubId: s.userClubId,
+      clubs: s.clubs,
+      players: s.players,
+      financeLedger: s.financeLedger,
+      transferNews: s.transferNews,
+      cupMatches: s.cupMatches,
+    }))
+  );
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
@@ -165,7 +177,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
       )}
 
       {hasTrophy && (
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: BROADCAST_EASE }}
@@ -184,7 +196,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           <span className="px-2 py-0.5 bg-amber-400 text-zinc-950 font-mono font-black text-[10px] uppercase tracking-widest">
             CHAMPIONS
           </span>
-        </motion.div>
+        </m.div>
       )}
 
       <div className="relative z-20 text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1.5">
@@ -194,7 +206,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
 
       <div className="relative z-20 grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* 1. Finance & Cashflow Report */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.02, ease: BROADCAST_EASE }}
@@ -266,10 +278,10 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               </span>
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* 2. Transfer Activity Report */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.08, ease: BROADCAST_EASE }}
@@ -340,10 +352,10 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               )}
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* 3. Club & League Stats / Awards */}
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.14, ease: BROADCAST_EASE }}
@@ -419,12 +431,12 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               </span>
             </div>
           </div>
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Academy Graduates Spotlight (Promoted Youth with Revealed Potential) */}
       {academyGraduates.length > 0 && (
-        <motion.div
+        <m.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, delay: 0.24, ease: BROADCAST_EASE }}
@@ -457,7 +469,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               </div>
             ))}
           </div>
-        </motion.div>
+        </m.div>
       )}
     </div>
   );

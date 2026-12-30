@@ -1,7 +1,7 @@
 'use client';
 
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { toastVariants } from '@/lib/motion';
 import { useToastStore, type ToastTone } from '@/lib/store/useToastStore';
 
@@ -51,7 +51,7 @@ export function BroadcastToaster() {
           const barColor = toast.accentColor ?? meta.bar;
 
           return (
-            <motion.div
+            <m.div
               key={toast.id}
               layout
               variants={toastVariants}
@@ -83,7 +83,7 @@ export function BroadcastToaster() {
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-            </motion.div>
+            </m.div>
           );
         })}
       </AnimatePresence>

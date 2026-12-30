@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/mac-liga-1.png"
+      "logoUrl": "/logos/competitions/mac-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Macau",
       "stadiumName": "Estádio Campo Desportivo",
       "stadiumCapacity": 16272,
-      "logoUrl": "/logos/must-cpk.png",
+      "logoUrl": "/logos/must-cpk.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 63,
@@ -70,7 +70,7 @@
       "city": "Macau",
       "stadiumName": "Estádio Campo Desportivo",
       "stadiumCapacity": 16272,
-      "logoUrl": "/logos/benfica-macau.png",
+      "logoUrl": "/logos/benfica-macau.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -118,7 +118,7 @@
       "city": "Macau",
       "stadiumName": "Estádio Campo Desportivo",
       "stadiumCapacity": 16272,
-      "logoUrl": "/logos/monte-carlo.png",
+      "logoUrl": "/logos/monte-carlo.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#0038A8",
       "reputation": 62,
@@ -166,7 +166,7 @@
       "city": "Macau",
       "stadiumName": "Lin Fong Stadium",
       "stadiumCapacity": 2200,
-      "logoUrl": "/logos/cheng-fung.png",
+      "logoUrl": "/logos/cheng-fung.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 63,
@@ -214,7 +214,7 @@
       "city": "Macau",
       "stadiumName": "Lin Fong Stadium",
       "stadiumCapacity": 2200,
-      "logoUrl": "/logos/hang-sai.png",
+      "logoUrl": "/logos/hang-sai.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 63,
@@ -299,7 +299,8 @@
           "lun-lok-p20",
           "lun-lok-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/lun-lok.webp"
     },
     {
       "id": "ka-i",
@@ -309,7 +310,7 @@
       "city": "Macau",
       "stadiumName": "Lin Fong Stadium",
       "stadiumCapacity": 2200,
-      "logoUrl": "/logos/ka-i.png",
+      "logoUrl": "/logos/ka-i.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#111111",
       "reputation": 62,
@@ -357,7 +358,7 @@
       "city": "Macau",
       "stadiumName": "Lin Fong Stadium",
       "stadiumCapacity": 2200,
-      "logoUrl": "/logos/gala-macau.png",
+      "logoUrl": "/logos/gala-macau.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 63,

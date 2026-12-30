@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 export const POSITIONS = [
   'GK',
   'LB', 'RB', 'CB',
@@ -7,20 +5,16 @@ export const POSITIONS = [
   'LW', 'RW', 'CF', 'ST',
 ] as const;
 
-export const PositionSchema = z.enum(POSITIONS);
-export type Position = z.infer<typeof PositionSchema>;
+export type Position = (typeof POSITIONS)[number];
 
 export const CURRENCY_CODES = ['EUR', 'GBP', 'USD', 'IDR'] as const;
-export const CurrencyCodeSchema = z.enum(CURRENCY_CODES);
-export type CurrencyCode = z.infer<typeof CurrencyCodeSchema>;
+export type CurrencyCode = (typeof CURRENCY_CODES)[number];
 
 export const LANGUAGE_CODES = ['id', 'en'] as const;
-export const LanguageCodeSchema = z.enum(LANGUAGE_CODES);
-export type LanguageCode = z.infer<typeof LanguageCodeSchema>;
+export type LanguageCode = (typeof LANGUAGE_CODES)[number];
 
 export const MENTALITIES = ['DEF', 'BAL', 'ATT'] as const;
-export const MentalitySchema = z.enum(MENTALITIES);
-export type Mentality = z.infer<typeof MentalitySchema>;
+export type Mentality = (typeof MENTALITIES)[number];
 
 export const FORMATION_IDS = [
   '4-3-3',
@@ -30,177 +24,233 @@ export const FORMATION_IDS = [
   '5-3-2',
   '4-1-4-1',
 ] as const;
-export const FormationIdSchema = z.enum(FORMATION_IDS);
-export type FormationId = z.infer<typeof FormationIdSchema>;
+export type FormationId = (typeof FORMATION_IDS)[number];
 
-export const LeagueGroupSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  clubIds: z.array(z.string()),
-});
-export type LeagueGroup = z.infer<typeof LeagueGroupSchema>;
+export interface LeagueGroup {
+  id: string;
+  name: string;
+  clubIds: string[];
+}
 
-export const LeagueSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  country: z.string(),
-  tier: z.number().int().min(1),
-  format: z.enum(['ROUND_ROBIN', 'REGIONAL_GROUPS_PLAYOFF']),
-  groups: z.array(LeagueGroupSchema).optional(),
-  promotionSpots: z.number().int().min(0),
-  relegationSpots: z.number().int().min(0),
-  logoUrl: z.string().optional(),
-  championPrizeEur: z.number().nonnegative().optional(),
-  promotionBonusEur: z.number().nonnegative().optional(),
-  meritPoolMultiplier: z.number().min(0.2).max(5).optional(),
-});
-export type League = z.infer<typeof LeagueSchema>;
+export type UniversalCompetitionFormat =
+  | 'LEAGUE_ROUND_ROBIN'
+  | 'GROUP_KNOCKOUT'
+  | 'KNOCKOUT'
+  | 'SWISS_LEAGUE_STAGE';
+
+export interface CompetitionFormatSpec {
+  format: UniversalCompetitionFormat;
+  /** Target participant count (e.g. 8, 12, 16, 18, 20, 24, 32, 36, 48) */
+  teamCount: number;
+  /** Number of rounds in league/group stage: 1 (single leg) or 2 (home & away) */
+  rounds: 1 | 2;
+  /** Number of groups for GROUP_KNOCKOUT (2..12) */
+  groupCount?: number;
+  /** Auto-qualifiers per group (1 or 2) */
+  qualifyPerGroup?: 1 | 2;
+  /** Best 3rd-place qualifiers advancing to knockout (0..8) */
+  bestThirdCount?: number;
+  /** Matches per team in SWISS_LEAGUE_STAGE (e.g. 6 or 8) */
+  swissMatchesPerTeam?: number;
+  /** Number of teams advancing from SWISS_LEAGUE_STAGE to knockout (e.g. 8, 16, 24) */
+  swissQualifyCount?: number;
+  /** Split into West/East regions (AFC) vs unified table (UEFA) */
+  regionSplit?: boolean;
+  /** Two-legged Home & Away aggregate ties in knockout rounds before Final */
+  knockoutTwoLegs: boolean;
+  /** Extra time (15'+15') before penalty shootout */
+  extraTime: boolean;
+  /** Include 3rd-place playoff match */
+  thirdPlaceMatch: boolean;
+  /** Regular penalty kicks in shootout (3 or 5) */
+  penaltyKicks?: 3 | 5;
+}
+
+export interface League {
+  id: string;
+  name: string;
+  country: string;
+  tier: number;
+  format: 'ROUND_ROBIN' | 'REGIONAL_GROUPS_PLAYOFF';
+  groups?: LeagueGroup[];
+  promotionSpots: number;
+  relegationSpots: number;
+  logoUrl?: string;
+  championPrizeEur?: number;
+  promotionBonusEur?: number;
+  meritPoolMultiplier?: number;
+  /** Dynamic competition rule overrides (defaults: 3/1/0 points, country default foreign quota) */
+  pointsWin?: number;
+  pointsDraw?: number;
+  pointsLoss?: number;
+  foreignPlayerLimit?: number;
+  /** Modular universal format specification (foundation for custom leagues & UEFA expansion) */
+  formatSpec?: CompetitionFormatSpec;
+}
+
+export type AfcCompetitionId = 'ACLE' | 'ACL2' | 'ACGL';
+
+export type ContinentalFormatType =
+  | 'SWISS_LEAGUE_STAGE'
+  | 'GROUPS_HOME_AWAY'
+  | 'GROUPS_CENTRALIZED_1LEG';
+
+export interface ContinentalTournamentConfig {
+  id: AfcCompetitionId;
+  enabled: boolean;
+  confederation: 'AFC' | 'UEFA';
+  tier: 1 | 2 | 3;
+  name: string;
+  shortName: string;
+  logoUrl?: string;
+  formatType: ContinentalFormatType;
+  formatLabel: string;
+  formatSpec?: CompetitionFormatSpec;
+  regionSplit: boolean;
+  knockoutTwoLegs: boolean;
+  prizeParticipationEur: number;
+  travelSubsidyEur: number;
+  prizeGroupWinEur: number;
+  prizeR16Eur: number;
+  prizeQfEur: number;
+  prizeSfEur: number;
+  prizeRunnerUpEur: number;
+  prizeChampionEur: number;
+  coeffMultiplier?: number;
+}
 
 export const DOMESTIC_CUP_FORMATS = [
   'KNOCKOUT_SINGLE',
   'KNOCKOUT_TWO_LEGS',
   'GROUP_KNOCKOUT',
 ] as const;
-export const DomesticCupFormatSchema = z.enum(DOMESTIC_CUP_FORMATS);
-export type DomesticCupFormat = z.infer<typeof DomesticCupFormatSchema>;
+export type DomesticCupFormat = (typeof DOMESTIC_CUP_FORMATS)[number];
 
 export const DOMESTIC_CUP_ELIGIBILITIES = [
   'ALL_TIERS',
   'TIER_1_ONLY',
   'TIER_2_ONLY',
 ] as const;
-export const DomesticCupEligibilitySchema = z.enum(DOMESTIC_CUP_ELIGIBILITIES);
-export type DomesticCupEligibility = z.infer<typeof DomesticCupEligibilitySchema>;
+export type DomesticCupEligibility = (typeof DOMESTIC_CUP_ELIGIBILITIES)[number];
 
-export const DomesticCupConfigSchema = z.object({
-  id: z.string(),
-  countryCode: z.string(),
-  name: z.string(),
-  format: DomesticCupFormatSchema,
-  eligibility: DomesticCupEligibilitySchema,
-  prizeEur: z.number().nonnegative(),
-  logoUrl: z.string().optional(),
-});
-export type DomesticCupConfig = z.infer<typeof DomesticCupConfigSchema>;
+export interface DomesticCupConfig {
+  id: string;
+  countryCode: string;
+  name: string;
+  format: DomesticCupFormat;
+  eligibility: DomesticCupEligibility;
+  prizeEur: number;
+  logoUrl?: string;
+  formatSpec?: CompetitionFormatSpec;
+}
 
-export const ClubFacilitiesSchema = z.object({
-  stadium: z.number().int().min(1).max(20),
-  training: z.number().int().min(1).max(20),
-  academy: z.number().int().min(1).max(20),
-});
-export type ClubFacilities = z.infer<typeof ClubFacilitiesSchema>;
+export interface ClubFacilities {
+  stadium: number;
+  training: number;
+  academy: number;
+}
 
-export const ClubTacticsSchema = z.object({
-  formation: FormationIdSchema,
-  mentality: MentalitySchema,
-  lineup: z.record(z.string(), z.string()),
-  bench: z.array(z.string()),
-});
-export type ClubTactics = z.infer<typeof ClubTacticsSchema>;
+export interface ClubTactics {
+  formation: FormationId;
+  mentality: Mentality;
+  lineup: Record<string, string>;
+  bench: string[];
+}
 
-export const ClubSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  shortCode: z.string().min(2).max(5),
-  leagueId: z.string(),
-  groupId: z.string().optional(),
-  city: z.string().optional(),
-  stadiumName: z.string().optional(),
-  stadiumCapacity: z.number().int().positive().optional(),
-  logoUrl: z.string().optional(),
-  primaryColor: z.string(),
-  secondaryColor: z.string(),
-  reputation: z.number().int().min(1).max(100),
-  budget: z.number(),
-  wageBudget: z.number().nonnegative(),
-  facilities: ClubFacilitiesSchema,
+export interface Club {
+  id: string;
+  name: string;
+  shortCode: string;
+  leagueId: string;
+  groupId?: string;
+  city?: string;
+  stadiumName?: string;
+  stadiumCapacity?: number;
+  logoUrl?: string;
+  primaryColor: string;
+  secondaryColor: string;
+  reputation: number;
+  budget: number;
+  wageBudget: number;
+  facilities: ClubFacilities;
   /** Tracks the last season each facility was upgraded (enforces max 1 upgrade per facility per year/season) */
-  facilityUpgradedSeason: z
-    .object({
-      stadium: z.string().optional(),
-      training: z.string().optional(),
-      academy: z.string().optional(),
-    })
-    .optional(),
-  recentForm: z.array(z.enum(['W', 'D', 'L'])).optional(),
-  tactics: ClubTacticsSchema,
-});
-export type Club = z.infer<typeof ClubSchema>;
+  facilityUpgradedSeason?: {
+    stadium?: string;
+    training?: string;
+    academy?: string;
+  };
+  recentForm?: ('W' | 'D' | 'L')[];
+  tactics: ClubTactics;
+}
 
-export const PlayerStatsSchema = z.object({
-  atk: z.number().int().min(1).max(99),
-  mid: z.number().int().min(1).max(99),
-  def: z.number().int().min(1).max(99),
-  gk: z.number().int().min(1).max(99),
-});
-export type PlayerStats = z.infer<typeof PlayerStatsSchema>;
+export interface PlayerStats {
+  atk: number;
+  mid: number;
+  def: number;
+  gk: number;
+}
 
-export const PlayerSeasonStatsSchema = z.object({
-  appearances: z.number().int().min(0),
-  starts: z.number().int().min(0).optional(),
-  subAppearances: z.number().int().min(0).optional(),
-  goals: z.number().int().min(0),
-  assists: z.number().int().min(0),
-  cleanSheets: z.number().int().min(0),
-  avgRating: z.number().min(0).max(10),
-});
-export type PlayerSeasonStats = z.infer<typeof PlayerSeasonStatsSchema>;
+export interface PlayerSeasonStats {
+  appearances: number;
+  starts?: number;
+  subAppearances?: number;
+  goals: number;
+  assists: number;
+  cleanSheets: number;
+  avgRating: number;
+}
 
 export const GROWTH_RATES = ['FAST', 'STANDARD', 'SLOW'] as const;
-export const GrowthRateSchema = z.enum(GROWTH_RATES);
-export type GrowthRate = z.infer<typeof GrowthRateSchema>;
+export type GrowthRate = (typeof GROWTH_RATES)[number];
 
-export const PlayerLoanInfoSchema = z.object({
-  fromClubId: z.string(),
-  fromClubName: z.string(),
-  toClubId: z.string(),
-  toClubName: z.string(),
-  endSeason: z.string(),
-  wageSharePct: z.number().min(0).max(100),
-  optionToBuyEur: z.number().nonnegative().optional(),
-});
-export type PlayerLoanInfo = z.infer<typeof PlayerLoanInfoSchema>;
+export interface PlayerLoanInfo {
+  fromClubId: string;
+  fromClubName: string;
+  toClubId: string;
+  toClubName: string;
+  endSeason: string;
+  wageSharePct: number;
+  optionToBuyEur?: number;
+}
 
-export const PlayerSchema = z.object({
-  id: z.string(),
-  clubId: z.string().nullable(),
-  name: z.string(),
-  age: z.number().int().min(15).max(50),
-  nationality: z.string(),
-  position: PositionSchema,
-  secondaryPositions: z.array(PositionSchema),
-  adaptability: z.number().int().min(1).max(100),
-  stats: PlayerStatsSchema,
-  overall: z.number().int().min(1).max(99),
-  potential: z.number().int().min(1).max(99),
-  basePotential: z.number().int().min(1).max(99).optional(),
-  growthRate: GrowthRateSchema.optional(),
-  stamina: z.number().min(0).max(100),
-  morale: z.number().min(0).max(100),
-  form: z.number().min(0).max(100),
-  marketValue: z.number().nonnegative(),
-  wage: z.number().nonnegative(),
-  contractYears: z.number().int().min(0),
-  injuryWeeks: z.number().int().min(0),
-  yellowCards: z.number().int().min(0),
-  redCards: z.number().int().min(0),
-  suspendedMatches: z.number().int().min(0),
-  loanInfo: PlayerLoanInfoSchema.optional(),
+export interface Player {
+  id: string;
+  clubId: string | null;
+  name: string;
+  age: number;
+  nationality: string;
+  position: Position;
+  secondaryPositions: Position[];
+  adaptability: number;
+  stats: PlayerStats;
+  overall: number;
+  potential: number;
+  basePotential?: number;
+  growthRate?: GrowthRate;
+  stamina: number;
+  morale: number;
+  form: number;
+  marketValue: number;
+  wage: number;
+  contractYears: number;
+  injuryWeeks: number;
+  yellowCards: number;
+  redCards: number;
+  suspendedMatches: number;
+  loanInfo?: PlayerLoanInfo;
   /** Club ID where this player graduated from the Youth Academy (potential remains visible while at this club) */
-  academyOriginClubId: z.string().optional(),
-  seasonStats: PlayerSeasonStatsSchema,
-});
-export type Player = z.infer<typeof PlayerSchema>;
+  academyOriginClubId?: string;
+  seasonStats: PlayerSeasonStats;
+}
 
-export const DatabaseSchema = z.object({
-  version: z.string(),
-  season: z.string(),
-  generatedAt: z.string(),
-  leagues: z.array(LeagueSchema),
-  clubs: z.array(ClubSchema),
-  players: z.array(PlayerSchema),
-});
-export type PitchBossDatabase = z.infer<typeof DatabaseSchema>;
+export interface PitchBossDatabase {
+  version: string;
+  season: string;
+  generatedAt: string;
+  leagues: League[];
+  clubs: Club[];
+  players: Player[];
+}
 
 // ---------------------------------------------------------------------------
 // Match & Competition Types

@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/tha-liga-1.png"
+      "logoUrl": "/logos/competitions/tha-liga-1.webp"
     },
     {
       "id": "tha-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 3,
       "relegationSpots": 3,
-      "logoUrl": "/logos/competitions/tha-liga-2.png"
+      "logoUrl": "/logos/competitions/tha-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "buriram-p15"
         ]
       },
-      "logoUrl": "/logos/buriram.png"
+      "logoUrl": "/logos/buriram.webp"
     },
     {
       "id": "bangkok-utd",
@@ -118,7 +118,7 @@
           "bangkok-utd-p19"
         ]
       },
-      "logoUrl": "/logos/bangkok-utd.png"
+      "logoUrl": "/logos/bangkok-utd.webp"
     },
     {
       "id": "bg-pathum",
@@ -166,7 +166,7 @@
           "bg-pathum-p22"
         ]
       },
-      "logoUrl": "/logos/bg-pathum.png"
+      "logoUrl": "/logos/bg-pathum.webp"
     },
     {
       "id": "port-fc",
@@ -214,7 +214,7 @@
           "port-fc-p16"
         ]
       },
-      "logoUrl": "/logos/port-fc.png"
+      "logoUrl": "/logos/port-fc.webp"
     },
     {
       "id": "muangthong",
@@ -262,7 +262,7 @@
           "muangthong-p21"
         ]
       },
-      "logoUrl": "/logos/muangthong.png"
+      "logoUrl": "/logos/muangthong.webp"
     },
     {
       "id": "ratchaburi",
@@ -310,7 +310,7 @@
           "ratchaburi-p24"
         ]
       },
-      "logoUrl": "/logos/ratchaburi.png"
+      "logoUrl": "/logos/ratchaburi.webp"
     },
     {
       "id": "chiangrai",
@@ -358,7 +358,7 @@
           "chiangrai-p14"
         ]
       },
-      "logoUrl": "/logos/chiangrai.png"
+      "logoUrl": "/logos/chiangrai.webp"
     },
     {
       "id": "lamphun",
@@ -406,7 +406,7 @@
           "lamphun-p15"
         ]
       },
-      "logoUrl": "/logos/lamphun.png"
+      "logoUrl": "/logos/lamphun.webp"
     },
     {
       "id": "prachuap",
@@ -454,7 +454,7 @@
           "prachuap-p19"
         ]
       },
-      "logoUrl": "/logos/prachuap.png"
+      "logoUrl": "/logos/prachuap.webp"
     },
     {
       "id": "uthai-thani",
@@ -502,7 +502,7 @@
           "uthai-thani-p15"
         ]
       },
-      "logoUrl": "/logos/uthai-thani.png"
+      "logoUrl": "/logos/uthai-thani.webp"
     },
     {
       "id": "nakhon-ratchasima",
@@ -550,7 +550,7 @@
           "nakhon-ratchasima-p14"
         ]
       },
-      "logoUrl": "/logos/nakhon-ratchasima.png"
+      "logoUrl": "/logos/nakhon-ratchasima.webp"
     },
     {
       "id": "sukho",
@@ -598,7 +598,7 @@
           "sukho-p14"
         ]
       },
-      "logoUrl": "/logos/sukho.png"
+      "logoUrl": "/logos/sukho.webp"
     },
     {
       "id": "rayong",
@@ -646,7 +646,7 @@
           "rayong-p19"
         ]
       },
-      "logoUrl": "/logos/rayong.png"
+      "logoUrl": "/logos/rayong.webp"
     },
     {
       "id": "nongbua",
@@ -694,7 +694,7 @@
           "nongbua-p20"
         ]
       },
-      "logoUrl": "/logos/nongbua.png"
+      "logoUrl": "/logos/nongbua.webp"
     },
     {
       "id": "khonkaen",
@@ -742,7 +742,7 @@
           "khonkaen-p17"
         ]
       },
-      "logoUrl": "/logos/khonkaen.png"
+      "logoUrl": "/logos/khonkaen.webp"
     },
     {
       "id": "nakhon-pathom",
@@ -790,7 +790,7 @@
           "nakhon-pathom-p16"
         ]
       },
-      "logoUrl": "/logos/nakhon-pathom.png"
+      "logoUrl": "/logos/nakhon-pathom.webp"
     },
     {
       "id": "chonburi",
@@ -837,7 +837,8 @@
           "chonburi-p18",
           "chonburi-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/chonburi.webp"
     },
     {
       "id": "police-tero",
@@ -884,7 +885,8 @@
           "police-tero-p12",
           "police-tero-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/police-tero.webp"
     },
     {
       "id": "trat",
@@ -931,7 +933,8 @@
           "trat-p16",
           "trat-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/trat.webp"
     },
     {
       "id": "phrae",
@@ -978,7 +981,8 @@
           "phrae-p12",
           "phrae-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/phrae.webp"
     },
     {
       "id": "ayutthaya",
@@ -1025,7 +1029,8 @@
           "ayutthaya-p12",
           "ayutthaya-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/ayutthaya.webp"
     },
     {
       "id": "kanchanaburi",
@@ -1072,7 +1077,8 @@
           "kanchanaburi-p17",
           "kanchanaburi-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/kanchanaburi.webp"
     },
     {
       "id": "chiangmai-utd",
@@ -1119,7 +1125,8 @@
           "chiangmai-utd-p20",
           "chiangmai-utd-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/chiangmai-utd.webp"
     },
     {
       "id": "lampang",
@@ -1166,7 +1173,8 @@
           "lampang-p21",
           "lampang-p13"
         ]
-      }
+      },
+      "logoUrl": "/logos/lampang.webp"
     },
     {
       "id": "sisaket",
@@ -1213,7 +1221,8 @@
           "sisaket-p15",
           "sisaket-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/sisaket.webp"
     },
     {
       "id": "mahasarakham",
@@ -1260,7 +1269,8 @@
           "mahasarakham-p19",
           "mahasarakham-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/mahasarakham.webp"
     },
     {
       "id": "bangkok-fc",
@@ -1307,7 +1317,8 @@
           "bangkok-fc-p15",
           "bangkok-fc-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/bangkok-fc.webp"
     },
     {
       "id": "kasetsart",
@@ -1354,7 +1365,8 @@
           "kasetsart-p20",
           "kasetsart-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/kasetsart.webp"
     },
     {
       "id": "chainat",
@@ -1401,7 +1413,8 @@
           "chainat-p20",
           "chainat-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/chainat.webp"
     },
     {
       "id": "suphanburi",
@@ -1448,7 +1461,8 @@
           "suphanburi-p18",
           "suphanburi-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/suphanburi.webp"
     }
   ],
   "players": [

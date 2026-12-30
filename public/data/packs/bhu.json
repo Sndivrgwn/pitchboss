@@ -10,7 +10,7 @@
       "format": "DOUBLE_ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/bhu-liga-1.png"
+      "logoUrl": "/logos/competitions/bhu-liga-1.webp"
     }
   ],
   "clubs": [
@@ -22,7 +22,7 @@
       "city": "Paro",
       "stadiumName": "Woochu Sports Arena",
       "stadiumCapacity": 5000,
-      "logoUrl": "/logos/paro-fc.png",
+      "logoUrl": "/logos/paro-fc.webp",
       "primaryColor": "#C8102E",
       "secondaryColor": "#F4C430",
       "reputation": 62,
@@ -70,7 +70,7 @@
       "city": "Thimphu",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/thimphu-city.png",
+      "logoUrl": "/logos/thimphu-city.webp",
       "primaryColor": "#0038A8",
       "secondaryColor": "#FFFFFF",
       "reputation": 60,
@@ -118,7 +118,7 @@
       "city": "Thimphu",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/transport-utd.png",
+      "logoUrl": "/logos/transport-utd.webp",
       "primaryColor": "#00843D",
       "secondaryColor": "#FFFFFF",
       "reputation": 59,
@@ -166,7 +166,7 @@
       "city": "Thimphu",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/rtc-fc.png",
+      "logoUrl": "/logos/rtc-fc.webp",
       "primaryColor": "#F26522",
       "secondaryColor": "#111111",
       "reputation": 59,
@@ -214,7 +214,7 @@
       "city": "Wangdue",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/tensung-fc.png",
+      "logoUrl": "/logos/tensung-fc.webp",
       "primaryColor": "#002366",
       "secondaryColor": "#F4C430",
       "reputation": 61,
@@ -262,7 +262,7 @@
       "city": "Thimphu",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/bff-academy.png",
+      "logoUrl": "/logos/bff-academy.webp",
       "primaryColor": "#F4C430",
       "secondaryColor": "#111111",
       "reputation": 60,
@@ -347,7 +347,8 @@
           "daga-united-p16",
           "daga-united-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/daga-united.webp"
     },
     {
       "id": "samtse-fc",
@@ -357,7 +358,7 @@
       "city": "Samtse",
       "stadiumName": "Changlimithang Stadium",
       "stadiumCapacity": 15000,
-      "logoUrl": "/logos/samtse-fc.png",
+      "logoUrl": "/logos/samtse-fc.webp",
       "primaryColor": "#0055A4",
       "secondaryColor": "#FFFFFF",
       "reputation": 61,

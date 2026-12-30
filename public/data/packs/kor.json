@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/kor-liga-1.png"
+      "logoUrl": "/logos/competitions/kor-liga-1.webp"
     },
     {
       "id": "kor-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/kor-liga-2.png"
+      "logoUrl": "/logos/competitions/kor-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "ulsan-hd-p22"
         ]
       },
-      "logoUrl": "/logos/ulsan-hd.png"
+      "logoUrl": "/logos/ulsan-hd.webp"
     },
     {
       "id": "pohang",
@@ -118,7 +118,7 @@
           "pohang-p24"
         ]
       },
-      "logoUrl": "/logos/pohang.png"
+      "logoUrl": "/logos/pohang.webp"
     },
     {
       "id": "jeonbuk",
@@ -166,7 +166,7 @@
           "jeonbuk-p17"
         ]
       },
-      "logoUrl": "/logos/jeonbuk.png"
+      "logoUrl": "/logos/jeonbuk.webp"
     },
     {
       "id": "fc-seoul",
@@ -214,7 +214,7 @@
           "fc-seoul-p26"
         ]
       },
-      "logoUrl": "/logos/fc-seoul.png"
+      "logoUrl": "/logos/fc-seoul.webp"
     },
     {
       "id": "gangwon",
@@ -262,7 +262,7 @@
           "gangwon-p24"
         ]
       },
-      "logoUrl": "/logos/gangwon.png"
+      "logoUrl": "/logos/gangwon.webp"
     },
     {
       "id": "gwangju",
@@ -310,7 +310,7 @@
           "gwangju-p19"
         ]
       },
-      "logoUrl": "/logos/gwangju.png"
+      "logoUrl": "/logos/gwangju.webp"
     },
     {
       "id": "gimcheon",
@@ -358,7 +358,7 @@
           "gimcheon-p14"
         ]
       },
-      "logoUrl": "/logos/gimcheon.png"
+      "logoUrl": "/logos/gimcheon.webp"
     },
     {
       "id": "suwon-fc",
@@ -406,7 +406,7 @@
           "suwon-fc-p22"
         ]
       },
-      "logoUrl": "/logos/suwon-fc.png"
+      "logoUrl": "/logos/suwon-fc.webp"
     },
     {
       "id": "jeju-utd",
@@ -454,7 +454,7 @@
           "jeju-utd-p24"
         ]
       },
-      "logoUrl": "/logos/jeju-utd.png"
+      "logoUrl": "/logos/jeju-utd.webp"
     },
     {
       "id": "daejeon",
@@ -502,7 +502,7 @@
           "daejeon-p14"
         ]
       },
-      "logoUrl": "/logos/daejeon.png"
+      "logoUrl": "/logos/daejeon.webp"
     },
     {
       "id": "daegu",
@@ -550,7 +550,7 @@
           "daegu-p21"
         ]
       },
-      "logoUrl": "/logos/daegu.png"
+      "logoUrl": "/logos/daegu.webp"
     },
     {
       "id": "fc-anyang",
@@ -598,7 +598,7 @@
           "fc-anyang-p25"
         ]
       },
-      "logoUrl": "/logos/fc-anyang.png"
+      "logoUrl": "/logos/fc-anyang.webp"
     },
     {
       "id": "incheon",
@@ -645,7 +645,8 @@
           "incheon-p20",
           "incheon-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/incheon.webp"
     },
     {
       "id": "suwon-bluewings",
@@ -692,7 +693,8 @@
           "suwon-bluewings-p20",
           "suwon-bluewings-p15"
         ]
-      }
+      },
+      "logoUrl": "/logos/suwon-bluewings.webp"
     },
     {
       "id": "seoul-eland",
@@ -739,7 +741,8 @@
           "seoul-eland-p12",
           "seoul-eland-p17"
         ]
-      }
+      },
+      "logoUrl": "/logos/seoul-eland.webp"
     },
     {
       "id": "busan-ipark",
@@ -786,7 +789,8 @@
           "busan-ipark-p16",
           "busan-ipark-p14"
         ]
-      }
+      },
+      "logoUrl": "/logos/busan-ipark.webp"
     },
     {
       "id": "chungnam-asan",
@@ -833,7 +837,8 @@
           "chungnam-asan-p21",
           "chungnam-asan-p19"
         ]
-      }
+      },
+      "logoUrl": "/logos/chungnam-asan.webp"
     },
     {
       "id": "jeonnam",
@@ -880,7 +885,8 @@
           "jeonnam-p15",
           "jeonnam-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/jeonnam.webp"
     },
     {
       "id": "bucheon",
@@ -927,7 +933,8 @@
           "bucheon-p12",
           "bucheon-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/bucheon.webp"
     },
     {
       "id": "gimpo",
@@ -974,7 +981,8 @@
           "gimpo-p15",
           "gimpo-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/gimpo.webp"
     },
     {
       "id": "gyeongnam",
@@ -1021,7 +1029,8 @@
           "gyeongnam-p17",
           "gyeongnam-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/gyeongnam.webp"
     },
     {
       "id": "seongnam",
@@ -1068,7 +1077,8 @@
           "seongnam-p17",
           "seongnam-p22"
         ]
-      }
+      },
+      "logoUrl": "/logos/seongnam.webp"
     },
     {
       "id": "cheongju",
@@ -1115,7 +1125,8 @@
           "cheongju-p20",
           "cheongju-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/cheongju.webp"
     },
     {
       "id": "ansan",
@@ -1162,7 +1173,8 @@
           "ansan-p20",
           "ansan-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/ansan.webp"
     }
   ],
   "players": [

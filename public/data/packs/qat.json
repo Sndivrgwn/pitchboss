@@ -10,7 +10,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 0,
       "relegationSpots": 2,
-      "logoUrl": "/logos/competitions/qat-liga-1.jpg"
+      "logoUrl": "/logos/competitions/qat-liga-1.webp"
     },
     {
       "id": "qat-liga-2",
@@ -20,7 +20,7 @@
       "format": "ROUND_ROBIN",
       "promotionSpots": 2,
       "relegationSpots": 0,
-      "logoUrl": "/logos/competitions/qat-liga-2.png"
+      "logoUrl": "/logos/competitions/qat-liga-2.webp"
     }
   ],
   "clubs": [
@@ -70,7 +70,7 @@
           "al-sadd-p15"
         ]
       },
-      "logoUrl": "/logos/al-sadd.png"
+      "logoUrl": "/logos/al-sadd.webp"
     },
     {
       "id": "al-duhail",
@@ -118,7 +118,7 @@
           "al-duhail-p17"
         ]
       },
-      "logoUrl": "/logos/al-duhail.png"
+      "logoUrl": "/logos/al-duhail.webp"
     },
     {
       "id": "al-gharafa",
@@ -166,7 +166,7 @@
           "al-gharafa-p15"
         ]
       },
-      "logoUrl": "/logos/al-gharafa.png"
+      "logoUrl": "/logos/al-gharafa.webp"
     },
     {
       "id": "al-rayyan",
@@ -214,7 +214,7 @@
           "al-rayyan-p22"
         ]
       },
-      "logoUrl": "/logos/al-rayyan.png"
+      "logoUrl": "/logos/al-rayyan.webp"
     },
     {
       "id": "al-wakrah",
@@ -262,7 +262,7 @@
           "al-wakrah-p25"
         ]
       },
-      "logoUrl": "/logos/al-wakrah.png"
+      "logoUrl": "/logos/al-wakrah.webp"
     },
     {
       "id": "al-arabi-qat",
@@ -310,7 +310,7 @@
           "al-arabi-qat-p19"
         ]
       },
-      "logoUrl": "/logos/al-arabi-qat.png"
+      "logoUrl": "/logos/al-arabi-qat.webp"
     },
     {
       "id": "umm-salal",
@@ -358,7 +358,7 @@
           "umm-salal-p21"
         ]
       },
-      "logoUrl": "/logos/umm-salal.png"
+      "logoUrl": "/logos/umm-salal.webp"
     },
     {
       "id": "qatar-sc",
@@ -406,7 +406,7 @@
           "qatar-sc-p20"
         ]
       },
-      "logoUrl": "/logos/qatar-sc.png"
+      "logoUrl": "/logos/qatar-sc.webp"
     },
     {
       "id": "al-ahli-doha",
@@ -454,7 +454,7 @@
           "al-ahli-doha-p15"
         ]
       },
-      "logoUrl": "/logos/al-ahli-doha.png"
+      "logoUrl": "/logos/al-ahli-doha.webp"
     },
     {
       "id": "al-shamal",
@@ -502,7 +502,7 @@
           "al-shamal-p25"
         ]
       },
-      "logoUrl": "/logos/al-shamal.png"
+      "logoUrl": "/logos/al-shamal.webp"
     },
     {
       "id": "al-khor",
@@ -550,7 +550,7 @@
           "al-khor-p16"
         ]
       },
-      "logoUrl": "/logos/al-khor.png"
+      "logoUrl": "/logos/al-khor.webp"
     },
     {
       "id": "al-shahania",
@@ -598,7 +598,7 @@
           "al-shahania-p21"
         ]
       },
-      "logoUrl": "/logos/al-shahania.png"
+      "logoUrl": "/logos/al-shahania.webp"
     },
     {
       "id": "al-sailiya",
@@ -645,7 +645,8 @@
           "al-sailiya-p12",
           "al-sailiya-p13"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-sailiya.webp"
     },
     {
       "id": "al-markhiya",
@@ -692,7 +693,8 @@
           "al-markhiya-p13",
           "al-markhiya-p16"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-markhiya.webp"
     },
     {
       "id": "muaither",
@@ -739,7 +741,8 @@
           "muaither-p17",
           "muaither-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/muaither.webp"
     },
     {
       "id": "al-kharaitiyat",
@@ -786,7 +789,8 @@
           "al-kharaitiyat-p17",
           "al-kharaitiyat-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-kharaitiyat.webp"
     },
     {
       "id": "lusail-sc",
@@ -833,7 +837,8 @@
           "lusail-sc-p17",
           "lusail-sc-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/lusail-sc.webp"
     },
     {
       "id": "al-waab",
@@ -880,7 +885,8 @@
           "al-waab-p12",
           "al-waab-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-waab.webp"
     },
     {
       "id": "al-bidda",
@@ -927,7 +933,8 @@
           "al-bidda-p16",
           "al-bidda-p20"
         ]
-      }
+      },
+      "logoUrl": "/logos/al-bidda.webp"
     },
     {
       "id": "mesaimeer",
@@ -974,7 +981,8 @@
           "mesaimeer-p17",
           "mesaimeer-p12"
         ]
-      }
+      },
+      "logoUrl": "/logos/mesaimeer.webp"
     }
   ],
   "players": [
