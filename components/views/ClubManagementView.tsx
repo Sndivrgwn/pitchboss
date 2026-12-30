@@ -323,19 +323,19 @@ export function ClubManagementView() {
       </section>
 
       {/* Sub Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-3">
-        <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2.5">
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {[
-            { id: 'finance', label: 'Keuangan, Sponsor & Bank', icon: Landmark },
-            { id: 'operations', label: 'Latihan, Fasilitas & Akademi', icon: Dumbbell },
-            { id: 'history', label: `Sejarah & Trofi (${seasonHistory.length})`, icon: History },
+            { id: 'finance', label: 'Keuangan & Sponsor', icon: Landmark },
+            { id: 'operations', label: 'Latihan & Akademi', icon: Dumbbell },
+            { id: 'history', label: `Sejarah (${seasonHistory.length})`, icon: History },
           ].map((item) => {
             const Icon = item.icon;
             return (
               <button
                 key={item.id}
                 onClick={() => setTab(item.id as 'finance' | 'operations' | 'history')}
-                className={`px-3.5 py-2 text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-2 rounded-xl sm:rounded-none text-xs font-bold border flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                   tab === item.id
                     ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
                     : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -1246,13 +1246,13 @@ export function ClubManagementView() {
             )}
           </section>
 
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-                Akademi Pemain Muda ({youthProspects.length} / {MAX_ACADEMY_SIZE} Prospek)
+                Akademi Pemain Muda ({youthProspects.length} / {MAX_ACADEMY_SIZE})
               </h2>
-              <span className="text-[11px] font-mono text-zinc-500">
-                +4 prospek/musim • Usia 22 otomatis promosi ke tim utama
+              <span className="text-[10px] sm:text-[11px] font-mono text-zinc-500">
+                +4 prospek/musim • Usia 22 otomatis promosi
               </span>
             </div>
             {youthProspects.length === 0 ? (
@@ -1260,51 +1260,131 @@ export function ClubManagementView() {
                 Angkatan akademi baru (+4 pemain) akan hadir pada awal musim berikutnya.
               </div>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
-                {youthProspects.map((y) => (
-                  <div
-                    key={y.id}
-                    className="px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold flex flex-wrap items-center gap-2">
-                        <span>{y.name}</span>
-                        <span className="font-mono text-[11px] px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800">
-                          {y.position}
-                        </span>
-                        <span className="font-mono text-zinc-400">{y.age} th</span>
-                        {y.age >= 21 && (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
-                            Otomatis promosi musim depan
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] font-mono text-zinc-500">
-                        OVR <strong>{y.overall}</strong> • Potensi{' '}
-                        <strong className="text-emerald-600 dark:text-emerald-400">
-                          {y.potential}
-                        </strong>{' '}
-                        • Adaptability {y.adaptability}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => promoteYouthProspect(y.id)}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              <>
+                {/* Mobile FM-Style Squad List for Academy */}
+                <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800/80">
+                  {[...youthProspects]
+                    .sort((a, b) => b.potential - a.potential || b.overall - a.overall)
+                    .map((y) => (
+                      <div
+                        key={y.id}
+                        className="p-3 flex items-center justify-between gap-2"
                       >
-                        <UserPlus className="w-3.5 h-3.5" /> Promosikan
-                      </button>
-                      <button
-                        onClick={() => releaseYouthProspect(y.id)}
-                        title="Buang pemain dari akademi"
-                        className="px-2.5 py-1.5 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:border-red-300 dark:hover:border-red-800 text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Buang
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <div className="w-10 h-10 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
+                            <span className="text-sm font-mono font-black leading-none">
+                              {y.overall}
+                            </span>
+                            <span className="text-[8px] font-mono uppercase text-zinc-400 mt-0.5">
+                              {y.position}
+                            </span>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold truncate">{y.name}</span>
+                              {y.age >= 21 && (
+                                <span className="text-[9px] font-mono font-bold px-1 py-0.5 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
+                                  Auto ↑
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-zinc-500">
+                              <span>{y.age}th</span>
+                              <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                POT {y.potential}
+                              </span>
+                              <span>ADP {y.adaptability}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => promoteYouthProspect(y.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-[0.98]"
+                          >
+                            <UserPlus className="w-3 h-3" /> Promosi
+                          </button>
+                          <button
+                            onClick={() => releaseYouthProspect(y.id)}
+                            title="Buang pemain dari akademi"
+                            aria-label="Buang pemain dari akademi"
+                            className="p-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:border-red-300 dark:hover:border-red-800 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+
+                {/* Desktop Squad-Style Table for Academy */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                        <th className="py-2 pl-4 pr-1.5 text-left">Pemain</th>
+                        <th className="py-2 px-1.5 text-left">Pos</th>
+                        <th className="py-2 px-1.5 text-right">Usia</th>
+                        <th className="py-2 px-1.5 text-right">OVR</th>
+                        <th className="py-2 px-1.5 text-right">Potensi</th>
+                        <th className="py-2 px-1.5 text-right">Adp</th>
+                        <th className="py-2 pl-1.5 pr-4 text-right">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...youthProspects]
+                        .sort((a, b) => b.potential - a.potential || b.overall - a.overall)
+                        .map((y) => (
+                          <tr
+                            key={y.id}
+                            className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                          >
+                            <td className="py-2.5 pl-4 pr-1.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold">{y.name}</span>
+                                {y.age >= 21 && (
+                                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                                    Otomatis promosi musim depan
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-1.5 font-mono font-bold">{y.position}</td>
+                            <td className="py-2.5 px-1.5 text-right font-mono tabular-nums text-zinc-500">
+                              {y.age} th
+                            </td>
+                            <td className="py-2.5 px-1.5 text-right font-mono font-black tabular-nums">
+                              {y.overall}
+                            </td>
+                            <td className="py-2.5 px-1.5 text-right font-mono font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                              {y.potential}
+                            </td>
+                            <td className="py-2.5 px-1.5 text-right font-mono tabular-nums text-zinc-500">
+                              {y.adaptability}
+                            </td>
+                            <td className="py-2.5 pl-1.5 pr-4 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  onClick={() => promoteYouthProspect(y.id)}
+                                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <UserPlus className="w-3 h-3" /> Promosikan
+                                </button>
+                                <button
+                                  onClick={() => releaseYouthProspect(y.id)}
+                                  title="Buang pemain dari akademi"
+                                  className="px-2 py-1 border border-zinc-200 dark:border-zinc-700 text-zinc-500 hover:text-red-600 hover:border-red-300 dark:hover:border-red-800 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" /> Buang
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </div>

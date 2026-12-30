@@ -1,16 +1,18 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, Search, Users, X } from 'lucide-react';
+import { ChevronDown, Globe2, Search, Trophy, Users, X } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
+import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   AFC_COUNTRIES,
+  AFC_ZONE_LABELS,
   AFC_ZONES_ORDER,
   getCountryByLeagueId,
   type AfcZone,
 } from '@/lib/constants/countries';
-import type { Club } from '@/lib/types/game';
+import type { Club, League } from '@/lib/types/game';
 import { getAllWorldCountries, getCountryName } from '@/lib/utils/flags';
 
 /**
@@ -19,21 +21,32 @@ import { getAllWorldCountries, getCountryName } from '@/lib/utils/flags';
 export function AfcCountryPicker({
   value,
   onChange,
+  availableCountryCodes,
 }: {
   value: string;
   onChange: (code: string) => void;
+  availableCountryCodes?: Set<string>;
 }) {
   const [open, setOpen] = useState(false);
   const [zone, setZone] = useState<AfcZone | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
 
-  const selected = AFC_COUNTRIES.find((c) => c.code === value) ?? AFC_COUNTRIES[0];
+  const pool = useMemo(
+    () =>
+      availableCountryCodes
+        ? AFC_COUNTRIES.filter((c) => availableCountryCodes.has(c.code))
+        : AFC_COUNTRIES,
+    [availableCountryCodes]
+  );
+  const selected = pool.find((c) => c.code === value) ?? AFC_COUNTRIES[0];
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return AFC_COUNTRIES.filter((c) => (zone === 'ALL' ? true : c.zone === zone)).filter(
-      (c) => !q || c.name.toLowerCase().includes(q) || c.fifaCode.toLowerCase().includes(q)
-    );
-  }, [zone, query]);
+    return pool
+      .filter((c) => (zone === 'ALL' ? true : c.zone === zone))
+      .filter(
+        (c) => !q || c.name.toLowerCase().includes(q) || c.fifaCode.toLowerCase().includes(q)
+      );
+  }, [pool, zone, query]);
 
   return (
     <>
@@ -130,18 +143,40 @@ export function AfcCountryPicker({
 
 /**
  * Visual searchable World Nationality Picker (all world countries with flags + Indonesian names).
+ * Supports optional "Semua Negara" and "Lokal / Asing" quick filters for Transfer Market & Scouting.
  */
 export function WorldNationalityPicker({
   value,
   onChange,
+  allowAll = false,
+  allLabel = 'Semua Negara',
+  allowLocalForeign = false,
+  localFifaCode,
+  options,
+  title = 'Pilih Negara',
 }: {
   value: string;
   onChange: (code: string) => void;
+  allowAll?: boolean;
+  allLabel?: string;
+  allowLocalForeign?: boolean;
+  localFifaCode?: string;
+  options?: { code: string; name: string; count?: number }[];
+  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
-  const allCountries = useMemo(() => getAllWorldCountries(), []);
+  const allCountries = useMemo(
+    () =>
+      options ??
+      getAllWorldCountries().map((c) => ({
+        code: c.code,
+        name: c.name,
+        count: undefined as number | undefined,
+      })),
+    [options]
+  );
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return allCountries;
@@ -155,11 +190,30 @@ export function WorldNationalityPicker({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 hover:border-emerald-500 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
+        className="w-full px-2.5 py-2 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 hover:border-emerald-500 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
       >
         <span className="flex items-center gap-2 min-w-0">
-          <CountryFlag code={value} size="xs" />
-          <span className="truncate">{getCountryName(value)}</span>
+          {value === 'ALL' && allowAll ? (
+            <>
+              <Globe2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="truncate">{allLabel}</span>
+            </>
+          ) : value === 'LOCAL' && allowLocalForeign ? (
+            <>
+              {localFifaCode && <CountryFlag code={localFifaCode} size="xs" />}
+              <span className="truncate">Pemain Lokal ({localFifaCode ?? 'Lokal'})</span>
+            </>
+          ) : value === 'FOREIGN' && allowLocalForeign ? (
+            <>
+              <Globe2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="truncate">Semua Pemain Asing</span>
+            </>
+          ) : (
+            <>
+              <CountryFlag code={value} size="xs" />
+              <span className="truncate">{getCountryName(value)}</span>
+            </>
+          )}
         </span>
         <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
       </button>
@@ -170,11 +224,11 @@ export function WorldNationalityPicker({
           onClick={() => setOpen(false)}
         >
           <div
-            className="w-full max-w-xl bg-white dark:bg-[#13161B] border border-zinc-300 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col max-h-[75vh]"
+            className="w-full max-w-xl bg-white dark:bg-[#13161B] border border-zinc-300 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <span className="text-sm font-black tracking-tight">Pilih Kebangsaan</span>
+              <span className="text-sm font-black tracking-tight">{title}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -183,7 +237,7 @@ export function WorldNationalityPicker({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800">
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 space-y-2">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
                 <input
@@ -191,10 +245,66 @@ export function WorldNationalityPicker({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari negara..."
+                  placeholder="Cari nama negara atau kode (mis. Jepang, JPN, Brasil)..."
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
+              {(allowAll || allowLocalForeign) && (
+                <div className="flex flex-wrap gap-1.5">
+                  {allowAll && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onChange('ALL');
+                        setOpen(false);
+                        setQuery('');
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
+                        value === 'ALL'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {allLabel}
+                    </button>
+                  )}
+                  {allowLocalForeign && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange('LOCAL');
+                          setOpen(false);
+                          setQuery('');
+                        }}
+                        className={`px-2.5 py-1 text-[11px] font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
+                          value === 'LOCAL'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        {localFifaCode && <CountryFlag code={localFifaCode} size="xs" />}
+                        <span>Pemain Lokal</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange('FOREIGN');
+                          setOpen(false);
+                          setQuery('');
+                        }}
+                        className={`px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
+                          value === 'FOREIGN'
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                        }`}
+                      >
+                        Semua Pemain Asing
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             <div className="p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">
               {filtered.map((c) => {
@@ -208,17 +318,236 @@ export function WorldNationalityPicker({
                       setOpen(false);
                       setQuery('');
                     }}
+                    className={`px-2.5 py-2 border text-left flex items-center justify-between gap-1.5 text-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-emerald-600 text-white border-emerald-600 font-bold'
+                        : 'border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <CountryFlag code={c.code} size="xs" />
+                      <span className="truncate">{c.name}</span>
+                    </span>
+                    {typeof c.count === 'number' && (
+                      <span
+                        className={`text-[10px] font-mono shrink-0 ${
+                          active ? 'text-emerald-100' : 'text-zinc-400'
+                        }`}
+                      >
+                        {c.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
+ * Visual searchable League Picker (with AFC zone pills, search, country flags & league logos).
+ */
+export function VisualLeaguePicker({
+  leagues,
+  value,
+  onChange,
+  allowAll = true,
+  allLabel = 'Semua Liga',
+  allowFreeAgent = false,
+  title = 'Pilih Liga / Kompetisi',
+}: {
+  leagues: League[];
+  value: string;
+  onChange: (leagueId: string) => void;
+  allowAll?: boolean;
+  allLabel?: string;
+  allowFreeAgent?: boolean;
+  title?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [zone, setZone] = useState<AfcZone | 'ALL'>('ALL');
+  const [query, setQuery] = useState('');
+
+  const selectedLeague = leagues.find((l) => l.id === value) ?? null;
+  const selectedCountry = selectedLeague ? getCountryByLeagueId(selectedLeague.id) : null;
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return leagues.filter((lg) => {
+      const ct = getCountryByLeagueId(lg.id);
+      if (zone !== 'ALL' && ct.zone !== zone) return false;
+      if (!q) return true;
+      return (
+        lg.name.toLowerCase().includes(q) ||
+        lg.country.toLowerCase().includes(q) ||
+        ct.name.toLowerCase().includes(q) ||
+        ct.fifaCode.toLowerCase().includes(q)
+      );
+    });
+  }, [leagues, zone, query]);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="w-full px-2.5 py-2 bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 hover:border-emerald-500 text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          {selectedLeague ? (
+            <>
+              {selectedCountry && <CountryFlag code={selectedCountry.fifaCode} size="xs" />}
+              <CompetitionLogo
+                logoUrl={selectedLeague.logoUrl}
+                name={selectedLeague.name}
+                size="xs"
+              />
+              <span className="truncate">{selectedLeague.name}</span>
+            </>
+          ) : value === 'FREE' && allowFreeAgent ? (
+            <>
+              <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate">Free Agent (Tanpa Klub)</span>
+            </>
+          ) : (
+            <>
+              <Trophy className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+              <span className="truncate">{allLabel}</span>
+            </>
+          )}
+        </span>
+        <ChevronDown className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/65 flex items-center justify-center p-3"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white dark:bg-[#13161B] border border-zinc-300 dark:border-zinc-700 shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+              <span className="text-sm font-black tracking-tight">{title}</span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 space-y-2.5">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Cari nama liga atau negara (mis. J2, Liga 1, Jepang)..."
+                  className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {allowAll && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange('ALL');
+                      setOpen(false);
+                      setQuery('');
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
+                      value === 'ALL'
+                        ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {allLabel}
+                  </button>
+                )}
+                {allowFreeAgent && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange('FREE');
+                      setOpen(false);
+                      setQuery('');
+                    }}
+                    className={`px-2.5 py-1 text-[11px] font-bold border cursor-pointer ${
+                      value === 'FREE'
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    Free Agent
+                  </button>
+                )}
+                <span className="w-px bg-zinc-200 dark:bg-zinc-800 mx-0.5" />
+                {(['ALL', ...AFC_ZONES_ORDER] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setZone(z)}
+                    className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer ${
+                      zone === z
+                        ? 'bg-emerald-600 text-white border-emerald-600'
+                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {z === 'ALL' ? 'Semua Zona' : AFC_ZONE_LABELS[z].split(' ')[0]}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-3 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {filtered.map((lg) => {
+                const ct = getCountryByLeagueId(lg.id);
+                const active = lg.id === value;
+                return (
+                  <button
+                    key={lg.id}
+                    type="button"
+                    onClick={() => {
+                      onChange(lg.id);
+                      setOpen(false);
+                      setQuery('');
+                    }}
                     className={`px-2.5 py-2 border text-left flex items-center gap-2 text-xs transition-colors cursor-pointer ${
                       active
                         ? 'bg-emerald-600 text-white border-emerald-600 font-bold'
                         : 'border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 hover:bg-zinc-50 dark:hover:bg-zinc-800/60'
                     }`}
                   >
-                    <CountryFlag code={c.code} size="xs" />
-                    <span className="truncate">{c.name}</span>
+                    <CountryFlag code={ct.fifaCode} size="xs" />
+                    <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="xs" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-semibold">{lg.name}</div>
+                      <div
+                        className={`text-[10px] font-mono truncate ${
+                          active ? 'text-emerald-100' : 'text-zinc-400'
+                        }`}
+                      >
+                        {ct.name} • Tier {lg.tier}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
+              {filtered.length === 0 && (
+                <div className="col-span-full py-6 text-center text-xs text-zinc-400">
+                  Tidak ada liga yang cocok dengan pencarian.
+                </div>
+              )}
             </div>
           </div>
         </div>

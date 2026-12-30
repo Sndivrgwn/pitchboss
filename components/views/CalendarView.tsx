@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Globe2, Play, Trophy } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
-import { ClubProfileModal } from '@/components/ClubProfileModal';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { isTransferWindowOpen } from '@/lib/engine/managementEngine';
 import { useGameStore } from '@/lib/store/useGameStore';
@@ -41,6 +40,7 @@ export function CalendarView() {
     cupMatches,
     afcTournaments,
     setActiveTab,
+    openClubProfile,
   } = useGameStore();
 
   const userClub = clubs.find((c) => c.id === userClubId);
@@ -61,7 +61,9 @@ export function CalendarView() {
   }, [months, currentDate]);
 
   const [monthIdx, setMonthIdx] = useState<number>(initialMonthIdx);
-  const [inspectClubId, setInspectClubId] = useState<string | null>(null);
+  const setInspectClubId = (cid: string | null) => {
+    if (cid) openClubProfile(cid);
+  };
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEventItem[]>();
@@ -182,9 +184,7 @@ export function CalendarView() {
   const currentKey = toDateKey(currentDate);
 
   return (
-    <div className="space-y-5">
-      <ClubProfileModal clubId={inspectClubId} onClose={() => setInspectClubId(null)} />
-
+    <div className="space-y-4 sm:space-y-5">
       {/* Header */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">

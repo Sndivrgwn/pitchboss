@@ -11,8 +11,9 @@ function shuffleArray<T>(items: T[], rand: () => number = Math.random): T[] {
 
 /**
  * Generates a randomized, balanced double round-robin schedule (Berger circle method)
- * for any even number of clubs. Shuffles club seeding and round order every season
- * so Matchday 1 matchups are always freshly drawn.
+ * for any number of clubs. Shuffles club seeding every season so Matchday 1 matchups
+ * are freshly drawn while strictly preserving Home/Away alternation (max 2 consecutive
+ * home or away matches per team across the entire season).
  */
 export function generateDoubleRoundRobinFixtures(
   leagueId: string,
@@ -26,42 +27,43 @@ export function generateDoubleRoundRobinFixtures(
   }
   const n = teams.length;
   const half = n / 2;
-  const rawFirstHalfRounds: { home: string; away: string }[][] = [];
+  const m = n - 1;
+  const firstHalfRounds: { home: string; away: string }[][] = [];
 
-  const rotating = teams.slice(1);
-  for (let round = 0; round < n - 1; round++) {
+  // Canonical Berger Table algorithm:
+  // Stepping the pivot by `half` mod (n - 1) each round guarantees every club
+  // strictly alternates Home/Away with at most 2 consecutive home or away matches
+  // across the entire double round-robin season.
+  const fixed = teams[m];
+  for (let round = 0; round < m; round++) {
     const roundPairs: { home: string; away: string }[] = [];
-    const fixed = teams[0];
-    const firstOpponent = rotating[0];
+    const p0 = (round * half) % m;
+    const opp = teams[p0];
 
-    if (fixed !== 'BYE' && firstOpponent !== 'BYE') {
+    if (fixed !== 'BYE' && opp !== 'BYE') {
       roundPairs.push(
         round % 2 === 0
-          ? { home: fixed, away: firstOpponent }
-          : { home: firstOpponent, away: fixed }
+          ? { home: opp, away: fixed }
+          : { home: fixed, away: opp }
       );
     }
 
     for (let i = 1; i < half; i++) {
-      const t1 = rotating[i];
-      const t2 = rotating[n - 1 - i];
+      const t1 = teams[(p0 + i) % m];
+      const t2 = teams[(p0 - i + m) % m];
       if (t1 === 'BYE' || t2 === 'BYE') continue;
-      roundPairs.push(
-        (round + i) % 2 === 0 ? { home: t1, away: t2 } : { home: t2, away: t1 }
-      );
+      roundPairs.push({ home: t1, away: t2 });
     }
 
-    rawFirstHalfRounds.push(roundPairs);
-    // Rotate clockwise
-    const last = rotating.pop()!;
-    rotating.unshift(last);
+    firstHalfRounds.push(roundPairs);
   }
 
-  // Shuffle round order in first half so MD 1 is randomized each season
-  const firstHalfRounds = shuffleArray(rawFirstHalfRounds);
-  const secondHalfRounds = shuffleArray(
-    firstHalfRounds.map((pairs) => pairs.map((p) => ({ home: p.away, away: p.home })))
-  );
+  // Second half mirrors the first half in reverse round order with Home/Away swapped,
+  // guaranteeing an immediate H/A flip at the mid-season boundary and strictly at most
+  // 2 consecutive home or away matches per club across the entire season.
+  const secondHalfRounds = [...firstHalfRounds]
+    .reverse()
+    .map((pairs) => pairs.map((p) => ({ home: p.away, away: p.home })));
 
   const fixtures: Fixture[] = [];
   const totalFirstHalf = firstHalfRounds.length;

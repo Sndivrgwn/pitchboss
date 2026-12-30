@@ -15,13 +15,10 @@ import {
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
+import { VisualLeaguePicker, WorldNationalityPicker } from '@/components/DbEditorPickers';
 import { NegotiationModal } from '@/components/NegotiationModal';
 import { PlayerProfileModal } from '@/components/PlayerProfileModal';
-import {
-  AFC_ZONE_LABELS,
-  AFC_ZONES_ORDER,
-  getCountryByLeagueId,
-} from '@/lib/constants/countries';
+import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
   countForeignPlayers,
   EXTERNAL_CLUB_ID,
@@ -92,7 +89,7 @@ export function TransferView() {
   const [scoutMaxMvEur, setScoutMaxMvEur] = useState<number>(0);
   const [scoutFeedback, setScoutFeedback] = useState<string | null>(null);
   const [autoSellMsg, setAutoSellMsg] = useState<string | null>(null);
-  const availableScouts = useMemo(() => generateAvailableScouts(), []);
+  const availableScouts = useMemo(() => generateAvailableScouts(season), [season]);
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('ALL');
   const [exactPos, setExactPos] = useState<string>('ALL');
@@ -391,8 +388,8 @@ export function TransferView() {
         </section>
       )}
 
-      {/* Sub Tabs */}
-      <div className="flex flex-wrap gap-1.5 border-b border-zinc-200 dark:border-zinc-800 pb-3">
+      {/* Sub Tabs — Single-row horizontal scroll on mobile */}
+      <div className="flex overflow-x-auto no-scrollbar gap-1.5 border-b border-zinc-200 dark:border-zinc-800 pb-2.5">
         {[
           { id: 'market', label: `Bursa (${filteredMarket.length})`, icon: ArrowLeftRight },
           { id: 'contracts', label: `Jual & Kontrak (${userSquad.length})`, icon: FileSignature },
@@ -404,7 +401,7 @@ export function TransferView() {
             <button
               key={item.id}
               onClick={() => setTab(item.id as 'market' | 'contracts' | 'scouting' | 'news')}
-              className={`px-3 py-2 rounded-xl sm:rounded-none text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-2 rounded-xl sm:rounded-none text-xs font-bold border flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === item.id
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
                   : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -472,53 +469,32 @@ export function TransferView() {
                 />
               </div>
 
-              <select
+              <VisualLeaguePicker
+                leagues={leagues}
                 value={leagueFilter}
-                onChange={(e) => {
-                  setLeagueFilter(e.target.value);
+                onChange={(val) => {
+                  setLeagueFilter(val);
                   setPage(1);
                 }}
-                className="px-2.5 py-2 text-xs bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-              >
-                <option value="ALL">Semua Liga & Free Agent</option>
-                <option value="FREE">Free Agent (Tanpa Klub)</option>
-                {AFC_ZONES_ORDER.map((z) => {
-                  const zoneLeagues = leagues.filter((lg) => {
-                    const ct = getCountryByLeagueId(lg.id);
-                    return ct.zone === z;
-                  });
-                  if (zoneLeagues.length === 0) return null;
-                  return (
-                    <optgroup key={z} label={AFC_ZONE_LABELS[z]}>
-                      {zoneLeagues.map((lg) => (
-                        <option key={lg.id} value={lg.id}>
-                          {lg.country} — {lg.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
+                allowAll
+                allLabel="Semua Liga & Free Agent"
+                allowFreeAgent
+                title="Filter Liga / Kompetisi"
+              />
 
-              <select
+              <WorldNationalityPicker
                 value={natFilter}
-                onChange={(e) => {
-                  setNatFilter(e.target.value);
+                onChange={(val) => {
+                  setNatFilter(val);
                   setPage(1);
                 }}
-                className="px-2.5 py-2 text-xs bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-              >
-                <option value="ALL">Semua Negara ({allNationalities.length})</option>
-                <option value="LOCAL">Pemain Lokal ({localFifaCode})</option>
-                <option value="FOREIGN">Semua Pemain Asing</option>
-                <optgroup label="Pilih Negara Spesifik">
-                  {allNationalities.map((n) => (
-                    <option key={n.code} value={n.code}>
-                      {n.name} ({n.count})
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+                allowAll
+                allLabel={`Semua Negara (${allNationalities.length})`}
+                allowLocalForeign
+                localFifaCode={localFifaCode}
+                options={allNationalities}
+                title="Filter Negara Pemain"
+              />
 
               <select
                 value={exactPos}
@@ -1291,21 +1267,17 @@ export function TransferView() {
                         className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
                       />
                     </label>
-                    <label className="space-y-1">
-                      <span className="text-[10px] font-mono text-zinc-500">NEGARA</span>
-                      <select
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500 block">NEGARA</span>
+                      <WorldNationalityPicker
                         value={scoutNationality}
-                        onChange={(e) => setScoutNationality(e.target.value)}
-                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
-                      >
-                        <option value="ALL">Semua Negara</option>
-                        {allNationalities.map((nat) => (
-                          <option key={nat.code} value={nat.code}>
-                            {nat.name} ({nat.code})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        onChange={(val) => setScoutNationality(val)}
+                        allowAll
+                        allLabel="Semua Negara"
+                        options={allNationalities}
+                        title="Pilih Negara Target Scouting"
+                      />
+                    </div>
                     <label className="space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500">MAX HARGA</span>
                       <select
@@ -1394,9 +1366,14 @@ export function TransferView() {
 
           {/* Hire Available Scouts */}
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Rekrut Pencari Bakat Baru
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Rekrut Pencari Bakat Baru ({season})
+              </h2>
+              <span className="text-[10px] font-mono text-zinc-400">
+                Daftar &amp; kualitas pencari bakat diperbarui tiap musim
+              </span>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {availableScouts
                 .filter((sc) => !hiredScouts.some((h) => h.id === sc.id))
@@ -1661,18 +1638,16 @@ export function TransferView() {
                 ))}
               </div>
               {activeNewsLeagues.length > 0 && (
-                <select
-                  value={newsLeagueFilter}
-                  onChange={(e) => setNewsLeagueFilter(e.target.value)}
-                  className="px-2.5 py-1 text-xs font-mono bg-white dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
-                >
-                  <option value="ALL">Semua Liga</option>
-                  {activeNewsLeagues.map((lg) => (
-                    <option key={lg.id} value={lg.id}>
-                      {lg.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="w-full sm:w-56">
+                  <VisualLeaguePicker
+                    leagues={activeNewsLeagues}
+                    value={newsLeagueFilter}
+                    onChange={(val) => setNewsLeagueFilter(val)}
+                    allowAll
+                    allLabel="Semua Liga"
+                    title="Filter Liga Berita Transfer"
+                  />
+                </div>
               )}
             </div>
 

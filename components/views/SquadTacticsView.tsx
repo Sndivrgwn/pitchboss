@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import { ArrowUpDown, GripVertical, RefreshCw, Sparkles, X } from 'lucide-react';
 import { CountryFlag } from '@/components/CountryFlag';
 import { FormationPitchCard, type PitchBadgeMode } from '@/components/FormationPitchCard';
-import { PlayerProfileModal } from '@/components/PlayerProfileModal';
 import { FORMATIONS } from '@/lib/constants/formations';
 import {
   countForeignPlayers,
@@ -47,6 +46,7 @@ type SortKey =
   | 'default'
   | 'name'
   | 'position'
+  | 'age'
   | 'overall'
   | 'adaptability'
   | 'stamina'
@@ -82,6 +82,7 @@ export function SquadTacticsView() {
     setAutoPickMode,
     autoPickUserLineup,
     toggleForeignRegistration,
+    openPlayerProfile,
   } = useGameStore();
   const t = getT(language);
 
@@ -89,8 +90,10 @@ export function SquadTacticsView() {
   const [pitchBadgeMode, setPitchBadgeMode] = useState<PitchBadgeMode>('ovr');
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null);
   const [dragOverSlotKey, setDragOverSlotKey] = useState<string | null>(null);
-  const [inspectPlayerId, setInspectPlayerId] = useState<string | null>(null);
   const [regMsg, setRegMsg] = useState<string | null>(null);
+  const setInspectPlayerId = (pid: string | null) => {
+    if (pid) openPlayerProfile(pid);
+  };
   const [posFilter, setPosFilter] = useState<string>('ALL');
   const [sortKey, setSortKey] = useState<SortKey>('default');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -163,7 +166,7 @@ export function SquadTacticsView() {
       setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     } else {
       setSortKey(key);
-      setSortDir(key === 'name' || key === 'position' ? 'asc' : 'desc');
+      setSortDir(key === 'name' || key === 'position' || key === 'age' ? 'asc' : 'desc');
     }
   };
 
@@ -201,6 +204,8 @@ export function SquadTacticsView() {
           return a.name.localeCompare(b.name) * mult;
         case 'position':
           return (POSITION_ORDER[a.position] - POSITION_ORDER[b.position]) * mult;
+        case 'age':
+          return (a.age - b.age) * mult || b.overall - a.overall;
         case 'overall':
           return (a.overall - b.overall) * mult;
         case 'adaptability':
@@ -310,7 +315,6 @@ export function SquadTacticsView() {
 
   return (
     <div className="space-y-3 sm:space-y-5">
-      <PlayerProfileModal playerId={inspectPlayerId} onClose={() => setInspectPlayerId(null)} />
       {squadBelowMin && (
         <div className="bg-red-50 dark:bg-red-950/50 border-l-4 border-l-red-600 rounded-r-xl sm:rounded-none px-3.5 py-2.5 text-xs font-semibold text-red-900 dark:text-red-100">
           Jumlah skuad di bawah batas minimal kompetisi ({squad.length} / min. {MIN_SQUAD_SIZE}{' '}
@@ -755,8 +759,8 @@ export function SquadTacticsView() {
             )}
 
             {/* Mobile Sort-By Bar */}
-            <div className="md:hidden flex items-center gap-2 pt-1">
-              <div className="flex items-center gap-1.5 flex-1">
+            <div className="md:hidden flex items-center gap-2 pt-1 w-full">
+              <div className="flex items-center gap-1.5 flex-1 min-w-0">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 shrink-0">
                   Urutkan:
                 </span>
@@ -765,22 +769,23 @@ export function SquadTacticsView() {
                   onChange={(e) => {
                     const next = e.target.value as SortKey;
                     setSortKey(next);
-                    setSortDir(next === 'name' || next === 'position' ? 'asc' : 'desc');
+                    setSortDir(next === 'name' || next === 'position' || next === 'age' ? 'asc' : 'desc');
                   }}
                   aria-label="Urutkan daftar skuad"
-                  className="flex-1 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
                 >
                   <option value="default">Default (XI → Cadangan)</option>
                   <option value="overall">OVR</option>
+                  <option value="age">Umur</option>
+                  <option value="marketValue">Market Value (MV)</option>
+                  <option value="wage">Gaji / Minggu</option>
                   <option value="stamina">Stamina</option>
                   <option value="appearances">Main (Starter/Cadangan)</option>
-                  <option value="position">Posisi</option>
-                  <option value="name">Nama</option>
-                  <option value="marketValue">Market Value</option>
-                  <option value="wage">Gaji</option>
                   <option value="contractYears">Sisa Kontrak</option>
                   <option value="rating">Rating Musim</option>
                   <option value="adaptability">Adaptabilitas</option>
+                  <option value="position">Posisi</option>
+                  <option value="name">Nama</option>
                 </select>
               </div>
               {sortKey !== 'default' && (
@@ -806,17 +811,50 @@ export function SquadTacticsView() {
               const canPlay = p.injuryWeeks === 0 && p.suspendedMatches === 0 && isRegistered;
               const previewFit = selectedSlotDef ? getPositionFit(p, selectedSlotDef.position) : null;
 
+              const sortedStatPill: { label: string; value: string } | null = (() => {
+                switch (sortKey) {
+                  case 'marketValue':
+                    return { label: 'MV', value: formatMoney(p.marketValue, currency) };
+                  case 'age':
+                    return { label: 'UMUR', value: `${p.age} th` };
+                  case 'wage':
+                    return { label: 'GAJI', value: `${formatMoney(p.wage, currency)}/mgg` };
+                  case 'overall':
+                    return { label: 'OVR', value: String(p.overall) };
+                  case 'stamina':
+                    return { label: 'STM', value: `${Math.round(p.stamina)}%` };
+                  case 'appearances':
+                    return {
+                      label: 'MAIN',
+                      value: `${p.seasonStats.starts ?? p.seasonStats.appearances}/${p.seasonStats.subAppearances ?? 0}`,
+                    };
+                  case 'contractYears':
+                    return { label: 'KONTRAK', value: `${p.contractYears} thn` };
+                  case 'rating':
+                    return {
+                      label: 'RTG',
+                      value: p.seasonStats.avgRating > 0 ? p.seasonStats.avgRating.toFixed(1) : '—',
+                    };
+                  case 'adaptability':
+                    return { label: 'ADP', value: String(p.adaptability) };
+                  case 'position':
+                    return { label: 'POS', value: p.position };
+                  default:
+                    return null;
+                }
+              })();
+
               return (
                 <div
                   key={p.id}
-                  className={`p-3 flex items-center justify-between gap-2.5 ${
+                  className={`p-3 flex items-center justify-between gap-2 ${
                     slotKey ? 'bg-emerald-50/40 dark:bg-emerald-950/15' : ''
                   } ${!canPlay ? 'opacity-65' : ''}`}
                 >
                   <button
                     type="button"
                     onClick={() => setInspectPlayerId(p.id)}
-                    className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
                   >
                     <div className="w-10 h-10 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
                       <span className="text-sm font-mono font-black leading-none">{p.overall}</span>
@@ -824,10 +862,10 @@ export function SquadTacticsView() {
                         {p.position}
                       </span>
                     </div>
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <CountryFlag code={p.nationality} size="xs" />
-                        <span className="text-xs font-bold truncate max-w-[140px]">{p.name}</span>
+                        <span className="text-xs font-bold truncate">{p.name}</span>
                         <span
                           className={`text-[9px] font-mono font-bold px-1 py-0.5 rounded shrink-0 ${
                             slotKey
@@ -840,7 +878,7 @@ export function SquadTacticsView() {
                           {slotKey ? 'XI' : isBench ? 'CDG' : 'RES'}
                         </span>
                       </div>
-                      <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-zinc-500">
+                      <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-zinc-500 flex-wrap">
                         <span>{p.age}th</span>
                         <span
                           className={
@@ -867,7 +905,17 @@ export function SquadTacticsView() {
                     </div>
                   </button>
 
-                  <div className="shrink-0">
+                  <div className="shrink-0 flex items-center gap-1.5">
+                    {sortedStatPill && !selectedSlotDef && (
+                      <div className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-right">
+                        <div className="text-[8px] font-mono uppercase text-emerald-700 dark:text-emerald-400 leading-none">
+                          {sortedStatPill.label}
+                        </div>
+                        <div className="text-[11px] font-mono font-black tabular-nums text-emerald-900 dark:text-emerald-200 leading-tight">
+                          {sortedStatPill.value}
+                        </div>
+                      </div>
+                    )}
                     {selectedSlotDef ? (
                       <button
                         onClick={() => handleAssign(p.id)}

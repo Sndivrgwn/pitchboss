@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useShallow } from 'zustand/react/shallow';
 import {
   ArrowLeftRight,
   Bell,
@@ -32,18 +33,26 @@ export function AppShell({ children }: { children: ReactNode }) {
     setTheme,
     season,
     currentMatchday,
-    userClubId,
-    clubs,
-    newsItems,
-    incomingOffers,
-    jobOffers,
-  } = useGameStore();
+    userClub,
+    unreadNewsCount,
+    pendingOfferCount,
+    jobOffersCount,
+  } = useGameStore(
+    useShallow((s) => ({
+      language: s.language,
+      currency: s.currency,
+      theme: s.theme,
+      setTheme: s.setTheme,
+      season: s.season,
+      currentMatchday: s.currentMatchday,
+      userClub: s.clubs.find((c) => c.id === s.userClubId),
+      unreadNewsCount: s.newsItems.filter((n) => !n.read).length,
+      pendingOfferCount: s.incomingOffers.filter((o) => o.status === 'PENDING').length,
+      jobOffersCount: s.jobOffers.length,
+    }))
+  );
   const t = getT(language);
-  const userClub = clubs.find((c) => c.id === userClubId);
-
-  const unreadNewsCount = newsItems.filter((n) => !n.read).length;
-  const pendingOfferCount = incomingOffers.filter((o) => o.status === 'PENDING').length;
-  const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffers.length;
+  const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffersCount;
 
   const primaryNav: { id: NavTab; href: string; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
     { id: 'dashboard', href: getRouteForTab('dashboard'), label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },

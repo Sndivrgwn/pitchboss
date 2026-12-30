@@ -229,69 +229,213 @@ export function getScoutRemainingSeasons(scoutedSeason: string, currentSeason: s
   return Math.max(0, 2 - Math.max(0, diff));
 }
 
-export function generateAvailableScouts(): Scout[] {
-  return [
-    {
-      id: 'scout-1',
-      name: 'Bambang Suryanto',
-      nationality: 'IDN',
-      stars: 1,
-      judgingPotential: 48,
-      weeklyWageEur: 1_200,
-      hiringFeeEur: 15_000,
-      status: 'IDLE',
-    },
-    {
-      id: 'scout-2',
-      name: 'Hendra Wijaya',
-      nationality: 'IDN',
-      stars: 2,
-      judgingPotential: 62,
-      weeklyWageEur: 3_200,
-      hiringFeeEur: 35_000,
-      status: 'IDLE',
-    },
-    {
-      id: 'scout-3',
-      name: 'Kenji Takahashi',
-      nationality: 'JPN',
-      stars: 3,
-      judgingPotential: 76,
-      weeklyWageEur: 8_500,
-      hiringFeeEur: 90_000,
-      status: 'IDLE',
-    },
-    {
-      id: 'scout-4',
-      name: 'Park Ji-hoon',
-      nationality: 'KOR',
-      stars: 4,
-      judgingPotential: 87,
-      weeklyWageEur: 16_500,
-      hiringFeeEur: 180_000,
-      status: 'IDLE',
-    },
-    {
-      id: 'scout-5',
-      name: 'Marco Rossi',
-      nationality: 'ITA',
-      stars: 5,
-      judgingPotential: 96,
-      weeklyWageEur: 30_000,
-      hiringFeeEur: 350_000,
-      status: 'IDLE',
-    },
-    {
-      id: 'scout-6',
-      name: 'Carlos Mendes',
-      nationality: 'PRT',
-      stars: 5,
-      judgingPotential: 98,
-      weeklyWageEur: 36_000,
-      hiringFeeEur: 420_000,
-      status: 'IDLE',
-    },
+function hashStringSeed(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function createSeededRand(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const SCOUT_POOL_BY_REGION: {
+  nationality: string;
+  firstNames: string[];
+  lastNames: string[];
+}[] = [
+  {
+    nationality: 'IDN',
+    firstNames: ['Bambang', 'Hendra', 'Agus', 'Rudi', 'Dedi', 'Fajar', 'Yusuf', 'Bagus'],
+    lastNames: ['Suryanto', 'Wijaya', 'Pratama', 'Santoso', 'Kurniawan', 'Nugroho', 'Saputra', 'Hidayat'],
+  },
+  {
+    nationality: 'JPN',
+    firstNames: ['Kenji', 'Hiroshi', 'Takashi', 'Satoshi', 'Daiki', 'Koji', 'Masato'],
+    lastNames: ['Takahashi', 'Nakamura', 'Kobayashi', 'Yamamoto', 'Watanabe', 'Tanaka', 'Sato'],
+  },
+  {
+    nationality: 'KOR',
+    firstNames: ['Ji-hoon', 'Min-su', 'Sung-ho', 'Tae-yang', 'Hyun-woo', 'Dong-hyun'],
+    lastNames: ['Park', 'Kim', 'Lee', 'Choi', 'Jung', 'Kang'],
+  },
+  {
+    nationality: 'AUS',
+    firstNames: ['Liam', 'Callum', 'Lachlan', 'Mitchell', 'Grant', 'Brett'],
+    lastNames: ['O’Connor', 'Henderson', 'Gallagher', 'Reid', 'Campbell', 'Fraser'],
+  },
+  {
+    nationality: 'ITA',
+    firstNames: ['Marco', 'Lorenzo', 'Matteo', 'Alessandro', 'Fabio', 'Davide'],
+    lastNames: ['Rossi', 'Conti', 'Moretti', 'Bianchi', 'Esposito', 'Romano'],
+  },
+  {
+    nationality: 'POR',
+    firstNames: ['Carlos', 'Tiago', 'Diogo', 'Rui', 'Nuno', 'Henrique'],
+    lastNames: ['Mendes', 'Ferreira', 'Silva', 'Costa', 'Sousa', 'Almeida'],
+  },
+  {
+    nationality: 'ESP',
+    firstNames: ['Javier', 'Álvaro', 'Sergio', 'Raúl', 'Diego', 'Ignacio'],
+    lastNames: ['Navarro', 'Domínguez', 'Vázquez', 'Serrano', 'Ortega', 'Morales'],
+  },
+  {
+    nationality: 'GER',
+    firstNames: ['Lukas', 'Stefan', 'Tobias', 'Florian', 'Markus', 'Matthias'],
+    lastNames: ['Weber', 'Schneider', 'Fischer', 'Hoffmann', 'Richter', 'Bauer'],
+  },
+  {
+    nationality: 'BRA',
+    firstNames: ['Rafael', 'Lucas', 'Eduardo', 'Marcelo', 'Gustavo', 'Thiago'],
+    lastNames: ['Oliveira', 'Pereira', 'Carvalho', 'Ribeiro', 'Martins', 'Barbosa'],
+  },
+  {
+    nationality: 'NED',
+    firstNames: ['Bram', 'Jeroen', 'Sander', 'Willem', 'Pieter', 'Daan'],
+    lastNames: ['De Vries', 'Van Dijk', 'Bakker', 'Jansen', 'Visser', 'Smit'],
+  },
+  {
+    nationality: 'FRA',
+    firstNames: ['Julien', 'Thomas', 'Antoine', 'Romain', 'Nicolas', 'Cédric'],
+    lastNames: ['Laurent', 'Moreau', 'Lefèvre', 'Mercier', 'Blanc', 'Garnier'],
+  },
+];
+
+/**
+ * Generates a season-rotating pool of 6 available scouts.
+ * Both quality distribution (1★–5★) and pricing vary each season, with elite
+ * 5★ world-class chief scouts scaling up to €80,000,000.
+ */
+export function generateAvailableScouts(season = '2025/2026'): Scout[] {
+  const rand = createSeededRand(hashStringSeed(`pitchboss-scouts-${season}`));
+  const pick = <T,>(arr: T[]): T => arr[Math.floor(rand() * arr.length)];
+
+  // Varying yearly star quality profiles (always includes entry-level + rotating elite availability)
+  const starProfiles: (1 | 2 | 3 | 4 | 5)[][] = [
+    [1, 2, 3, 4, 4, 5],
+    [1, 2, 3, 3, 4, 5],
+    [1, 2, 2, 3, 5, 5],
+    [2, 2, 3, 4, 5, 5],
+    [1, 3, 3, 4, 4, 5],
+    [1, 2, 3, 4, 5, 5],
   ];
+  const starsList = pick(starProfiles);
+
+  const tierConfig: Record<
+    1 | 2 | 3 | 4 | 5,
+    {
+      judgingMin: number;
+      judgingMax: number;
+      feeMin: number;
+      feeMax: number;
+      wageMin: number;
+      wageMax: number;
+      regionIndices: number[];
+    }
+  > = {
+    1: {
+      judgingMin: 45,
+      judgingMax: 55,
+      feeMin: 250_000,
+      feeMax: 650_000,
+      wageMin: 2_500,
+      wageMax: 5_500,
+      regionIndices: [0, 1, 2],
+    },
+    2: {
+      judgingMin: 58,
+      judgingMax: 68,
+      feeMin: 1_200_000,
+      feeMax: 2_800_000,
+      wageMin: 8_000,
+      wageMax: 15_000,
+      regionIndices: [0, 1, 2, 3],
+    },
+    3: {
+      judgingMin: 71,
+      judgingMax: 80,
+      feeMin: 5_000_000,
+      feeMax: 12_000_000,
+      wageMin: 22_000,
+      wageMax: 38_000,
+      regionIndices: [1, 2, 3, 8, 9],
+    },
+    4: {
+      judgingMin: 83,
+      judgingMax: 90,
+      feeMin: 18_000_000,
+      feeMax: 38_000_000,
+      wageMin: 55_000,
+      wageMax: 95_000,
+      regionIndices: [1, 2, 4, 5, 6, 7, 8, 9, 10],
+    },
+    5: {
+      judgingMin: 92,
+      judgingMax: 99,
+      feeMin: 52_000_000,
+      feeMax: 80_000_000,
+      wageMin: 125_000,
+      wageMax: 220_000,
+      regionIndices: [4, 5, 6, 7, 8, 9, 10],
+    },
+  };
+
+  const usedNames = new Set<string>();
+  const seasonSlug = season.replace(/[^0-9]/g, '');
+
+  return starsList.map((stars, idx) => {
+    const cfg = tierConfig[stars];
+    const isTopEliteSlot = idx === starsList.length - 1 && stars === 5;
+    const region = SCOUT_POOL_BY_REGION[pick(cfg.regionIndices)];
+
+    let fullName = '';
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const fn = pick(region.firstNames);
+      const ln = pick(region.lastNames);
+      const candidate = region.nationality === 'KOR' ? `${ln} ${fn}` : `${fn} ${ln}`;
+      if (!usedNames.has(candidate)) {
+        fullName = candidate;
+        usedNames.add(candidate);
+        break;
+      }
+    }
+    if (!fullName) {
+      fullName = `${pick(region.firstNames)} ${pick(region.lastNames)}`;
+    }
+
+    const tQuality = isTopEliteSlot ? 0.78 + rand() * 0.22 : rand();
+    const judgingPotential = Math.min(
+      99,
+      Math.round(cfg.judgingMin + tQuality * (cfg.judgingMax - cfg.judgingMin))
+    );
+    const rawFee = cfg.feeMin + tQuality * (cfg.feeMax - cfg.feeMin);
+    const step = rawFee >= 10_000_000 ? 1_000_000 : rawFee >= 1_000_000 ? 250_000 : 50_000;
+    const hiringFeeEur = isTopEliteSlot && judgingPotential >= 98
+      ? 80_000_000
+      : Math.min(80_000_000, Math.round(rawFee / step) * step);
+    const rawWage = cfg.wageMin + tQuality * (cfg.wageMax - cfg.wageMin);
+    const weeklyWageEur = Math.round(rawWage / 1_000) * 1_000;
+
+    return {
+      id: `scout-${seasonSlug}-${idx + 1}`,
+      name: fullName,
+      nationality: region.nationality,
+      stars,
+      judgingPotential,
+      weeklyWageEur,
+      hiringFeeEur,
+      status: 'IDLE',
+    };
+  });
 }
 
 export function evaluateScoutReportForPlayer(
@@ -538,11 +682,17 @@ export function computeGlobalMarketValue(
   avgRating = 0,
   goalsAndAssists = 0
 ): number {
-  // Smooth two-segment curve: realistic Liga 2 (€25K) through top Asian/European elites (capped realistically)
+  // Smooth three-segment curve:
+  // - OVR <= 76: Liga 2 (€25K) up to Asian/regional stars (~€5.7M)
+  // - OVR 77..90: +20% per OVR up to World-Class OVR 90 (~€73.2M base)
+  // - OVR 91..99: +15% per OVR above OVR 90, hard-capped at €280M
+  const base90 = 5_700_000 * Math.pow(1.2, 90 - 76);
   const basePeak =
     overall <= 76
       ? 25_000 * Math.pow(10, (overall - 51) / 10.6)
-      : 5_700_000 * Math.pow(1.2, overall - 76);
+      : overall <= 90
+      ? 5_700_000 * Math.pow(1.2, overall - 76)
+      : base90 * Math.pow(1.15, overall - 90);
 
   const ageMult = getAgeValueMultiplier(age);
   const posMult = getPositionValueMultiplier(position);
@@ -558,8 +708,8 @@ export function computeGlobalMarketValue(
   else if (goalsAndAssists >= 10) formMult += 0.06;
 
   const raw = basePeak * ageMult * posMult * potMult * formMult;
-  // Realistic hard cap (€185M max even for generational 95+ OVR Ballon d'Or season)
-  const capped = Math.min(185_000_000, raw);
+  // Realistic hard cap (€280M max at OVR 99 peak)
+  const capped = Math.min(280_000_000, raw);
   return Math.max(25_000, Math.round(capped / 5_000) * 5_000);
 }
 

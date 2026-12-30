@@ -1,25 +1,19 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
 import { AfcContinentalPanel } from '@/components/AfcContinentalPanel';
 import { ClubBadge } from '@/components/ClubBadge';
-import { ClubProfileModal } from '@/components/ClubProfileModal';
 import { ClubRankingPanel } from '@/components/ClubRankingPanel';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
-import { CountryFlag } from '@/components/CountryFlag';
+import { AfcCountryPicker } from '@/components/DbEditorPickers';
 import {
   buildDynamicSlotsByLeague,
   computeAfcCoefficientRankings,
 } from '@/lib/competition/afcCoefficientEngine';
 import { computeStandings } from '@/lib/competition/competitionEngine';
-import {
-  AFC_COUNTRIES,
-  AFC_ZONE_LABELS,
-  AFC_ZONES_ORDER,
-  getCountryByLeagueId,
-} from '@/lib/constants/countries';
+import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
+import { getNonLeagueId } from '@/lib/db/customDbPatch';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
@@ -39,6 +33,7 @@ export function CompetitionsView() {
     afcTournaments,
     afcCoefficients,
     leagueChampionsHistory,
+    openClubProfile,
   } = useGameStore();
 
   const dynamicSlotsByLeague = useMemo(
@@ -56,7 +51,6 @@ export function CompetitionsView() {
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>(
     userClub?.leagueId ?? 'idn-liga-1'
   );
-  const [countryDropdownOpen, setCountryDropdownOpen] = useState(false);
   const [showCup, setShowCup] = useState(false);
   const [activeCupIdx, setActiveCupIdx] = useState(0);
   const [showAfc, setShowAfc] = useState(false);
@@ -67,7 +61,9 @@ export function CompetitionsView() {
   >('mv');
   const [clubStatsSortDir, setClubStatsSortDir] = useState<'asc' | 'desc'>('desc');
   const [fixtureMd, setFixtureMd] = useState<number>(currentMatchday);
-  const [inspectClubId, setInspectClubId] = useState<string | null>(null);
+  const setInspectClubId = (cid: string | null) => {
+    if (cid) openClubProfile(cid);
+  };
 
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const selectedLeague = leagues.find((l) => l.id === selectedLeagueId) ?? leagues[0];
@@ -120,6 +116,23 @@ export function CompetitionsView() {
     [leagueFixtures, fixtureMd, maxMatchday]
   );
 
+  const effectiveRelegSpots = useMemo(() => {
+    if (!selectedLeague) return 0;
+    const rawReleg = selectedLeague.relegationSpots ?? 0;
+    if (rawReleg <= 0) return 0;
+    if (selectedLeague.tier === 1) {
+      const hasLowerTier = leagues.some(
+        (l) => l.id.startsWith(`${selectedCountryCode}-`) && l.tier > 1
+      );
+      if (hasLowerTier) return rawReleg;
+    }
+    // For lowest active tier (e.g. J2 or single-tier leagues), relegation only applies if a non-league pool exists
+    const nlId = getNonLeagueId(selectedCountryCode);
+    const nonLeagueCount = clubs.filter((c) => c.leagueId === nlId).length;
+    if (selectedLeague.format === 'REGIONAL_GROUPS_PLAYOFF') return rawReleg;
+    return nonLeagueCount > 0 ? Math.min(rawReleg, nonLeagueCount) : 0;
+  }, [selectedLeague, selectedCountryCode, leagues, clubs]);
+
   const getZoneBar = (idx: number, total: number, isLiga2Group: boolean) => {
     if (isLiga2Group) {
       if (idx === 0) return 'border-l-4 border-l-emerald-600';
@@ -128,16 +141,21 @@ export function CompetitionsView() {
       if (idx === total - 1) return 'border-l-4 border-l-red-600';
       return 'border-l-4 border-l-transparent';
     }
-    const afcSlots = selectedLeague ? dynamicSlotsByLeague[selectedLeague.id] : undefined;
-    if (afcSlots) {
-      if (idx < afcSlots.acle) return 'border-l-4 border-l-emerald-600';
-      if (idx < afcSlots.acle + afcSlots.acl2) return 'border-l-4 border-l-sky-500';
-      if (idx < afcSlots.acle + afcSlots.acl2 + afcSlots.acgl) return 'border-l-4 border-l-amber-500';
-    } else if (idx === 0) {
-      return 'border-l-4 border-l-emerald-600';
+    if (selectedLeague && selectedLeague.tier > 1 && selectedLeague.promotionSpots > 0) {
+      if (idx < selectedLeague.promotionSpots) return 'border-l-4 border-l-emerald-600';
+    } else {
+      const afcSlots = selectedLeague ? dynamicSlotsByLeague[selectedLeague.id] : undefined;
+      if (afcSlots) {
+        if (idx < afcSlots.acle) return 'border-l-4 border-l-emerald-600';
+        if (idx < afcSlots.acle + afcSlots.acl2) return 'border-l-4 border-l-sky-500';
+        if (idx < afcSlots.acle + afcSlots.acl2 + afcSlots.acgl) return 'border-l-4 border-l-amber-500';
+      } else if (idx === 0) {
+        return 'border-l-4 border-l-emerald-600';
+      }
     }
-    const releg = selectedLeague?.relegationSpots ?? 3;
-    if (releg > 0 && idx >= total - releg) return 'border-l-4 border-l-red-600';
+    if (effectiveRelegSpots > 0 && idx >= total - effectiveRelegSpots) {
+      return 'border-l-4 border-l-red-600';
+    }
     return 'border-l-4 border-l-transparent';
   };
 
@@ -246,24 +264,31 @@ export function CompetitionsView() {
     () => leagues.filter((l) => l.id.startsWith(`${selectedCountryCode}-`)),
     [leagues, selectedCountryCode]
   );
+  const availableCountryCodes = useMemo(
+    () =>
+      new Set(
+        AFC_COUNTRIES.filter((ct) =>
+          leagues.some((l) => l.id.startsWith(`${ct.code}-`))
+        ).map((ct) => ct.code)
+      ),
+    [leagues]
+  );
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : AFC_COUNTRIES[0];
 
   return (
-    <div className="space-y-5">
-      <ClubProfileModal clubId={inspectClubId} onClose={() => setInspectClubId(null)} />
-
-      {/* Compact Single-Row Competition Bar (Scales cleanly to 50+ countries) */}
-      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Compact Single-Row Competition Bar (FM Mobile horizontal scroll on small screens) */}
+      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 space-y-2.5 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
           {/* Primary Scope: Domestic League / Domestic Cup / AFC Continental */}
-          <div className="inline-flex flex-wrap border border-zinc-200 dark:border-zinc-700">
+          <div className="flex overflow-x-auto no-scrollbar border border-zinc-200 dark:border-zinc-700 rounded-xl sm:rounded-none">
             <button
               onClick={() => {
                 setShowAfc(false);
                 setShowCup(false);
                 setShowRankings(false);
               }}
-              className={`px-3 py-1.5 text-xs font-bold cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                 !showAfc && !showCup && !showRankings
                   ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
                   : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -277,7 +302,7 @@ export function CompetitionsView() {
                 setShowCup(true);
                 setShowRankings(false);
               }}
-              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 whitespace-nowrap shrink-0 cursor-pointer ${
                 showCup
                   ? 'bg-amber-500 text-zinc-950'
                   : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
@@ -291,7 +316,7 @@ export function CompetitionsView() {
                 setShowCup(false);
                 setShowRankings(false);
               }}
-              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 whitespace-nowrap shrink-0 cursor-pointer ${
                 showAfc
                   ? 'bg-sky-700 text-white'
                   : 'text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30'
@@ -305,7 +330,7 @@ export function CompetitionsView() {
                 setShowCup(false);
                 setShowRankings(true);
               }}
-              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 whitespace-nowrap shrink-0 cursor-pointer ${
                 showRankings
                   ? 'bg-emerald-600 text-white'
                   : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
@@ -315,97 +340,20 @@ export function CompetitionsView() {
             </button>
           </div>
 
-          {/* Country Dropdown + Tier Switcher (only in Domestic League mode) */}
+          {/* Country Picker + Tier Switcher (only in Domestic League mode) */}
           {!showAfc && !showCup && !showRankings && (
-            <>
-              <div className="relative flex items-center gap-1.5 pl-2 border-l border-zinc-200 dark:border-zinc-800">
-                {(() => {
-                  const selCt = AFC_COUNTRIES.find((c) => c.code === selectedCountryCode);
-                  const selT1 = selCt ? leagues.find((l) => l.id === selCt.tier1LeagueId) : undefined;
-                  return (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setCountryDropdownOpen((o) => !o)}
-                        className="px-2.5 py-1.5 text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 hover:border-zinc-400 inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <CountryFlag code={selCt?.fifaCode ?? 'IDN'} size="sm" />
-                        <CompetitionLogo
-                          logoUrl={selT1?.logoUrl}
-                          name={selT1?.name ?? selCt?.name ?? 'Liga'}
-                          size="xs"
-                        />
-                        <span>{selCt?.name ?? 'Indonesia'}</span>
-                        <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-                      </button>
-
-                      {countryDropdownOpen && (
-                        <>
-                          <div
-                            className="fixed inset-0 z-30"
-                            onClick={() => setCountryDropdownOpen(false)}
-                          />
-                          <div className="absolute left-2 top-full mt-1 z-40 w-72 max-h-96 overflow-y-auto bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 shadow-xl py-1">
-                            {AFC_ZONES_ORDER.map((zone) => {
-                              const zoneCountries = AFC_COUNTRIES.filter(
-                                (ct) =>
-                                  ct.zone === zone &&
-                                  leagues.some((l) => l.id.startsWith(`${ct.code}-`))
-                              );
-                              if (zoneCountries.length === 0) return null;
-                              return (
-                                <div key={zone} className="py-1">
-                                  <div className="px-3 py-1 text-[10px] font-mono font-bold uppercase text-zinc-400 bg-zinc-50 dark:bg-zinc-900/70">
-                                    {AFC_ZONE_LABELS[zone]}
-                                  </div>
-                                  {zoneCountries.map((ct) => {
-                                    const t1Lg = leagues.find((l) => l.id === ct.tier1LeagueId);
-                                    const isSel = ct.code === selectedCountryCode;
-                                    return (
-                                      <button
-                                        key={ct.code}
-                                        type="button"
-                                        onClick={() => {
-                                          setSelectedCountryCode(ct.code);
-                                          setSelectedLeagueId(ct.tier1LeagueId);
-                                          setFixtureMd(Math.min(currentMatchday, 34));
-                                          setCountryDropdownOpen(false);
-                                        }}
-                                        className={`w-full px-3 py-1.5 text-xs text-left flex items-center gap-2 cursor-pointer ${
-                                          isSel
-                                            ? 'bg-emerald-600 text-white font-bold'
-                                            : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                                        }`}
-                                      >
-                                        <CountryFlag code={ct.fifaCode} size="xs" />
-                                        <CompetitionLogo
-                                          logoUrl={t1Lg?.logoUrl}
-                                          name={t1Lg?.name ?? ct.name}
-                                          size="xs"
-                                        />
-                                        <span className="truncate flex-1">{ct.name}</span>
-                                        {t1Lg && (
-                                          <span
-                                            className={`text-[10px] font-mono truncate max-w-[110px] ${
-                                              isSel ? 'text-emerald-100' : 'text-zinc-400'
-                                            }`}
-                                          >
-                                            {t1Lg.name}
-                                          </span>
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
+            <div className="flex flex-wrap items-center gap-2 sm:pl-2 sm:border-l sm:border-zinc-200 sm:dark:border-zinc-800">
+              <AfcCountryPicker
+                value={selectedCountryCode}
+                availableCountryCodes={availableCountryCodes}
+                onChange={(code) => {
+                  const ct = AFC_COUNTRIES.find((c) => c.code === code);
+                  if (!ct) return;
+                  setSelectedCountryCode(ct.code);
+                  setSelectedLeagueId(ct.tier1LeagueId);
+                  setFixtureMd(Math.min(currentMatchday, 34));
+                }}
+              />
 
               <div className="flex flex-wrap gap-1">
                 {visibleLeagues.map((lg) => (
@@ -426,16 +374,16 @@ export function CompetitionsView() {
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
         </div>
 
         {/* SubView Switcher */}
         {!showAfc && !showCup && !showRankings && (
-        <div className="flex gap-1">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
           <button
             onClick={() => setSubView('standings')}
-            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'standings'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
@@ -445,7 +393,7 @@ export function CompetitionsView() {
           </button>
           <button
             onClick={() => setSubView('clubStats')}
-            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'clubStats'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
@@ -455,7 +403,7 @@ export function CompetitionsView() {
           </button>
           <button
             onClick={() => setSubView('fixtures')}
-            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'fixtures'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
@@ -465,7 +413,7 @@ export function CompetitionsView() {
           </button>
           <button
             onClick={() => setSubView('stats')}
-            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'stats'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
@@ -475,7 +423,7 @@ export function CompetitionsView() {
           </button>
           <button
             onClick={() => setSubView('info')}
-            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border whitespace-nowrap shrink-0 cursor-pointer ${
               subView === 'info'
                 ? 'bg-emerald-600 text-white border-emerald-600'
                 : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
@@ -638,13 +586,13 @@ export function CompetitionsView() {
           </div>
 
           {/* Zone Legend */}
-          <div className="flex flex-wrap gap-4 text-[11px] font-mono text-zinc-500">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
-              {t.competitions.zoneChamp}
-            </span>
-            {selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' && (
+          <div className="flex flex-wrap gap-3 sm:gap-4 text-[11px] font-mono text-zinc-500">
+            {selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' ? (
               <>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
+                  Juara Grup &amp; Promosi
+                </span>
                 <span className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 bg-sky-500 inline-block" />
                   {t.competitions.zonePlayoff}
@@ -653,12 +601,67 @@ export function CompetitionsView() {
                   <span className="w-2.5 h-2.5 bg-amber-500 inline-block" />
                   {t.competitions.zoneRelegPlayoff}
                 </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
+                  {t.competitions.zoneReleg}
+                </span>
+              </>
+            ) : selectedLeague && selectedLeague.tier > 1 && selectedLeague.promotionSpots > 0 ? (
+              <>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
+                  Zona Promosi (Top {selectedLeague.promotionSpots})
+                </span>
+                {effectiveRelegSpots > 0 && (
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
+                    {t.competitions.zoneReleg} ({effectiveRelegSpots})
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                {(() => {
+                  const afcSlots = selectedLeague ? dynamicSlotsByLeague[selectedLeague.id] : undefined;
+                  if (afcSlots) {
+                    return (
+                      <>
+                        {afcSlots.acle > 0 && (
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
+                            AFC Champions League Elite ({afcSlots.acle})
+                          </span>
+                        )}
+                        {afcSlots.acl2 > 0 && (
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 bg-sky-500 inline-block" />
+                            AFC Champions League Two ({afcSlots.acl2})
+                          </span>
+                        )}
+                        {afcSlots.acgl > 0 && (
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 bg-amber-500 inline-block" />
+                            AFC Challenge League ({afcSlots.acgl})
+                          </span>
+                        )}
+                      </>
+                    );
+                  }
+                  return (
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
+                      {t.competitions.zoneChamp}
+                    </span>
+                  );
+                })()}
+                {effectiveRelegSpots > 0 && (
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
+                    {t.competitions.zoneReleg} ({effectiveRelegSpots})
+                  </span>
+                )}
               </>
             )}
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
-              {t.competitions.zoneReleg}
-            </span>
           </div>
 
           {/* Liga 2 Playoff Box */}

@@ -2466,8 +2466,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       };
     }
 
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
     const bClub = clubs.find((c) => c.id === buyer.id)!;
     const sClub = clubs.find((c) => c.id === seller.id)!;
     const pl = players.find((p) => p.id === player.id)!;
@@ -2569,8 +2569,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { ok: false, message: 'Belum ada klub peminat yang cocok untuk peminjaman saat ini.' };
     }
 
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
     const uClub = clubs.find((c) => c.id === userClub.id)!;
     const dClub = clubs.find((c) => c.id === destClub.id)!;
     const pl = players.find((p) => p.id === player.id)!;
@@ -2645,7 +2645,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (plRef.loanInfo.fromClubId !== s.userClubId) {
       return { ok: false, message: 'Hanya klub pemilik yang dapat menarik kembali pemain pinjaman.' };
     }
-    const players = structuredClone(s.players);
+    const players = s.players.map(clonePlayerFast);
     const pl = players.find((p) => p.id === playerId)!;
     const fromClubName = pl.loanInfo!.toClubName;
     const nextPlayerHistory: Record<string, PlayerClubHistoryEntry[]> = { ...s.playerHistory };
@@ -2669,8 +2669,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!buyer || buyer.budget < buyFee) {
       return { ok: false, message: 'Anggaran kas klub tidak mencukupi untuk menebus klausul opsi beli.' };
     }
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
     const bClub = clubs.find((c) => c.id === s.userClubId)!;
     const sClub = clubs.find((c) => c.id === plRef.loanInfo!.fromClubId);
     const pl = players.find((p) => p.id === playerId)!;
@@ -3168,7 +3168,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   setWageAllocationPct: (pct) => {
     const clamped = Math.max(10, Math.min(80, Math.round(pct)));
     const s = get();
-    const clubs = structuredClone(s.clubs);
+    const clubs = s.clubs.map(cloneClubFast);
     const userClub = clubs.find((c) => c.id === s.userClubId);
     if (userClub) {
       const squad = s.players.filter((p) => p.clubId === userClub.id);
@@ -3203,7 +3203,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const cfg = s.autoRenewConfig;
     const listedSet = new Set(s.transferListedIds);
-    const players = structuredClone(s.players);
+    const players = s.players.map(clonePlayerFast);
     const squad = players.filter((p) => p.clubId === userClub.id);
     let currentWeeklyWages = squad.reduce((sum, p) => sum + p.wage, 0);
 
@@ -3333,8 +3333,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!newClub) return { ok: false, message: 'Klub tujuan tidak ditemukan.' };
 
     const leagues = structuredClone(s.leagues);
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
     let fixtures = structuredClone(s.fixtures);
 
     // If the new club's league wasn't simulated yet this season, generate its fixtures & simulate up to currentMatchday - 1
@@ -3423,9 +3423,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const fm = s.friendlyMatches.find((m) => m.id === friendlyId);
     if (!fm || fm.played || !s.userClubId) return;
 
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
-    const friendlyMatches = structuredClone(s.friendlyMatches);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
+    const friendlyMatches = s.friendlyMatches.map((m) => ({ ...m }));
     const targetFm = friendlyMatches.find((m) => m.id === friendlyId)!;
     const hClub = clubs.find((c) => c.id === targetFm.homeClubId);
     const aClub = clubs.find((c) => c.id === targetFm.awayClubId);
@@ -3525,13 +3525,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       newsItems: [...preOfferNews, ...aiTransferNewsItems, ...s.newsItems].slice(0, 80),
       financeLedger: [...newLedgerEntries, ...s.financeLedger].slice(0, 120),
     });
-    await get().persistCurrentCareer();
+    // Non-blocking background persistence so match completion responds immediately
+    schedulePersist(() => get().persistCurrentCareer(), 300);
   },
 
   skipAllFriendlies: () => {
     const s = get();
-    const clubs = structuredClone(s.clubs);
-    const players = structuredClone(s.players);
+    const clubs = s.clubs.map(cloneClubFast);
+    const players = s.players.map(clonePlayerFast);
     const friendlyMatches = s.friendlyMatches.map((m) => {
       if (m.played) return m;
       const hClub = clubs.find((c) => c.id === m.homeClubId);
@@ -3577,7 +3578,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       clubSpendBySeason: nextClubSpend,
       transferNews: [...aiPreSeasonNews, ...s.transferNews].slice(0, 200),
     });
-    void get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer(), 300);
   },
 
   toggleForeignRegistration: (playerId) => {
@@ -5041,8 +5042,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   completeUserAfcMatch: async (tournamentId, matchId, userResult) => {
     const state = get();
     const md = state.currentMatchday;
-    const clubs = structuredClone(state.clubs);
-    const players = structuredClone(state.players);
+    const clubs = state.clubs.map(cloneClubFast);
+    const players = state.players.map(clonePlayerFast);
     const clubsById = new Map(clubs.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
     const getSquad = (cid: string) => players.filter((p) => p.clubId === cid);
@@ -5289,14 +5290,14 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? [...afcChampNews, ...state.newsItems].slice(0, 80)
           : state.newsItems,
     });
-    await get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer(), 350);
   },
 
   completeUserCupMatch: async (cupMatchId, userResult) => {
     const state = get();
     const md = state.currentMatchday;
-    const clubs = structuredClone(state.clubs);
-    const players = structuredClone(state.players);
+    const clubs = state.clubs.map(cloneClubFast);
+    const players = state.players.map(clonePlayerFast);
     const clubsById = new Map(clubs.map((c) => [c.id, c]));
     const playersById = new Map(players.map((p) => [p.id, p]));
     const getSquad = (cid: string) => players.filter((p) => p.clubId === cid);
@@ -5434,7 +5435,7 @@ export const useGameStore = create<GameState>((set, get) => ({
           ? [...cupChampNews, ...state.newsItems].slice(0, 80)
           : state.newsItems,
     });
-    await get().persistCurrentCareer();
+    schedulePersist(() => get().persistCurrentCareer(), 350);
   },
 
   startNextSeason: async (switchToClubId) => {
@@ -5443,8 +5444,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!res) return;
 
     const leagues = structuredClone(state.leagues);
-    const clubs = structuredClone(state.clubs);
-    const players = structuredClone(state.players);
+    const clubs = state.clubs.map(cloneClubFast);
+    const players = state.players.map(clonePlayerFast);
     const userClubBefore = clubs.find((c) => c.id === state.userClubId);
     const userLeagueBefore = leagues.find((l) => l.id === userClubBefore?.leagueId);
 

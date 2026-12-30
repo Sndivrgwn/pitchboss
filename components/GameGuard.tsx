@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { useShallow } from 'zustand/react/shallow';
 import { motion } from 'motion/react';
 import { AppShell } from '@/components/AppShell';
 import { getT } from '@/lib/i18n/translations';
@@ -28,7 +29,20 @@ export function GameGuard({ children }: { children: ReactNode }) {
     gameOverReason,
     loadCareer,
     exitToClubPicker,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      initApp: s.initApp,
+      baseDb: s.baseDb,
+      loadingBaseDb: s.loadingBaseDb,
+      baseDbError: s.baseDbError,
+      userClubId: s.userClubId,
+      saveSlots: s.saveSlots,
+      language: s.language,
+      gameOverReason: s.gameOverReason,
+      loadCareer: s.loadCareer,
+      exitToClubPicker: s.exitToClubPicker,
+    }))
+  );
 
   const t = getT(language);
   const [resumingCareer, setResumingCareer] = useState(false);

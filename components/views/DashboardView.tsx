@@ -16,7 +16,6 @@ import {
   Trophy,
 } from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
-import { ClubProfileModal } from '@/components/ClubProfileModal';
 import { CountryFlag } from '@/components/CountryFlag';
 import { NegotiationModal } from '@/components/NegotiationModal';
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
@@ -110,6 +109,7 @@ export function DashboardView() {
     completeFriendlyMatch,
     skipAllFriendlies,
     startNextSeason,
+    openClubProfile,
   } = useGameStore();
   const t = getT(language);
 
@@ -118,10 +118,13 @@ export function DashboardView() {
 
   const [autoPickedFlash, setAutoPickedFlash] = useState(false);
   const [quickSimming, setQuickSimming] = useState(false);
+  const [skippingFriendlies, setSkippingFriendlies] = useState(false);
   const [quickSimBanner, setQuickSimBanner] = useState<string | null>(null);
-  const [inspectClubId, setInspectClubId] = useState<string | null>(null);
   const [renewPlayerId, setRenewPlayerId] = useState<string | null>(null);
   const [autoRenewMsg, setAutoRenewMsg] = useState<string | null>(null);
+  const setInspectClubId = (clubId: string | null) => {
+    if (clubId) openClubProfile(clubId);
+  };
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
@@ -363,6 +366,8 @@ export function DashboardView() {
   const handleQuickSimNextMatch = async () => {
     if (!nextMatch || !homeClub || !awayClub || quickSimming || squadBelowMin) return;
     setQuickSimming(true);
+    // Yield one frame so the button immediately displays "Simulasi..." before CPU work starts
+    await new Promise((r) => setTimeout(r, 0));
     try {
       const hSquad = players.filter((p) => p.clubId === homeClub.id);
       const aSquad = players.filter((p) => p.clubId === awayClub.id);
@@ -443,8 +448,7 @@ export function DashboardView() {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Club Profile & Inline Contract Renewal Modal (stays on Dashboard!) */}
-      <ClubProfileModal clubId={inspectClubId} onClose={() => setInspectClubId(null)} />
+      {/* Inline Contract Renewal Modal (stays on Dashboard!) */}
       <NegotiationModal
         open={renewPlayerId !== null}
         mode="renew"
@@ -502,10 +506,19 @@ export function DashboardView() {
               </div>
             </div>
             <button
-              onClick={skipAllFriendlies}
-              className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold cursor-pointer"
+              disabled={skippingFriendlies}
+              onClick={async () => {
+                setSkippingFriendlies(true);
+                await new Promise((r) => setTimeout(r, 0));
+                try {
+                  skipAllFriendlies();
+                } finally {
+                  setSkippingFriendlies(false);
+                }
+              }}
+              className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-50 text-[11px] font-bold cursor-pointer active:scale-[0.98]"
             >
-              Sim Cepat Semua Uji Coba
+              {skippingFriendlies ? 'Menyimulasikan...' : 'Sim Cepat Semua Uji Coba'}
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
@@ -1295,8 +1308,8 @@ export function DashboardView() {
           </div>
         </div>
 
-        {/* Right: Clickable Mini Standings */}
-        <section className="lg:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+        {/* Right: Compact Clickable Mini Standings (4 above + user + 4 below) */}
+        <section className="lg:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
           <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
             <span className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
               {t.dashboard.miniTable}
@@ -1321,39 +1334,60 @@ export function DashboardView() {
                 </tr>
               </thead>
               <tbody>
-                {standings.map((row, idx) => {
-                  const club = clubMap.get(row.clubId);
-                  if (!club) return null;
-                  const isUser = row.clubId === userClubId;
-                  return (
-                    <tr
-                      key={row.clubId}
-                      onClick={() => setInspectClubId(club.id)}
-                      className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 ${
-                        isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
-                      }`}
-                    >
-                      <td className="py-1.5 pl-3 pr-1 font-mono tabular-nums text-zinc-500">
-                        {idx + 1}
-                      </td>
-                      <td className="py-1.5 px-1">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <ClubBadge club={club} size="xs" />
-                          <span className="truncate hover:underline">{club.name}</span>
-                        </div>
-                      </td>
-                      <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
-                        {row.played}
-                      </td>
-                      <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
-                        {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
-                      </td>
-                      <td className="py-1.5 pl-1.5 pr-3 text-right font-mono font-bold tabular-nums">
-                        {row.points}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {(() => {
+                  const total = standings.length;
+                  const userIdx = Math.max(0, standings.findIndex((r) => r.clubId === userClubId));
+                  let start = Math.max(0, userIdx - 4);
+                  let end = Math.min(total, userIdx + 5);
+                  if (end - start < 9 && total > 0) {
+                    if (start === 0) end = Math.min(total, 9);
+                    else if (end === total) start = Math.max(0, total - 9);
+                  }
+                  const promoSpots =
+                    userLeague.format === 'REGIONAL_GROUPS_PLAYOFF'
+                      ? 1
+                      : userLeague.tier > 1
+                      ? userLeague.promotionSpots
+                      : 1;
+                  return standings.slice(start, end).map((row, localIdx) => {
+                    const rank = start + localIdx + 1;
+                    const club = clubMap.get(row.clubId);
+                    if (!club) return null;
+                    const isUser = row.clubId === userClubId;
+                    const zoneBorder =
+                      rank <= promoSpots
+                        ? 'border-l-3 border-l-emerald-600'
+                        : 'border-l-3 border-l-transparent';
+                    return (
+                      <tr
+                        key={row.clubId}
+                        onClick={() => setInspectClubId(club.id)}
+                        className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 ${zoneBorder} ${
+                          isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
+                        }`}
+                      >
+                        <td className="py-1.5 pl-2.5 pr-1 font-mono tabular-nums text-zinc-500">
+                          {rank}
+                        </td>
+                        <td className="py-1.5 px-1">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <ClubBadge club={club} size="xs" />
+                            <span className="truncate hover:underline">{club.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                          {row.played}
+                        </td>
+                        <td className="py-1.5 px-1.5 text-right font-mono tabular-nums">
+                          {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
+                        </td>
+                        <td className="py-1.5 pl-1.5 pr-3 text-right font-mono font-bold tabular-nums">
+                          {row.points}
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
               </tbody>
             </table>
           </div>

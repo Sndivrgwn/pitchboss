@@ -389,7 +389,7 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 text-right">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-3 sm:gap-4 text-left sm:text-right w-full sm:w-auto">
             <div>
               <div className="text-[10px] font-mono uppercase text-zinc-500">OVR XI</div>
               <div className="text-lg font-mono font-black">{xiOvr}</div>
@@ -420,21 +420,21 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
           </div>
         </div>
 
-        {/* Sub Tabs */}
-        <div className="px-5 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap gap-1">
+        {/* Sub Tabs — Single-row horizontal scroll on mobile (FM Mobile style) */}
+        <div className="px-3 sm:px-5 border-t border-zinc-200 dark:border-zinc-800 flex overflow-x-auto no-scrollbar gap-1">
           {(
             [
-              ['overview', 'Ringkasan & Grafik'],
-              ['xi', `Starting XI (${club.tactics.formation})`],
+              ['overview', 'Ringkasan'],
+              ['xi', `XI (${club.tactics.formation})`],
               ['squad', `Skuad (${squad.length})`],
-              ['matches', `Jadwal & Hasil (${clubMatches.length})`],
-              ['transfers', 'Riwayat Transfer'],
+              ['matches', `Jadwal (${clubMatches.length})`],
+              ['transfers', 'Transfer'],
             ] as const
           ).map(([k, label]) => (
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`px-3.5 py-2.5 text-xs font-bold border-b-2 cursor-pointer ${
+              className={`px-3 sm:px-3.5 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap shrink-0 cursor-pointer ${
                 tab === k
                   ? 'border-zinc-950 dark:border-emerald-400 text-zinc-950 dark:text-white'
                   : 'border-transparent text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -946,7 +946,98 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
 
       {/* TAB 3: FULL SQUAD */}
       {tab === 'squad' && (
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 overflow-x-auto">
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
+          {/* Mobile Sort Bar + FM-Style Player List */}
+          <div className="md:hidden">
+            <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center gap-2">
+              <span className="text-[10px] font-mono uppercase text-zinc-500 shrink-0">Urutkan:</span>
+              <select
+                value={squadSortBy}
+                onChange={(e) => {
+                  const f = e.target.value as typeof squadSortBy;
+                  setSquadSortBy(f);
+                  setSquadSortDir(f === 'name' || f === 'position' || f === 'age' ? 'asc' : 'desc');
+                }}
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+              >
+                <option value="overall">OVR</option>
+                <option value="marketValue">Market Value (MV)</option>
+                <option value="age">Umur</option>
+                <option value="wage">Gaji / Minggu</option>
+                <option value="apps">Main</option>
+                <option value="position">Posisi</option>
+                <option value="nationality">Negara</option>
+                <option value="name">Nama</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setSquadSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B0D10] text-xs font-mono font-bold shrink-0 cursor-pointer"
+              >
+                {squadSortDir === 'desc' ? '↓' : '↑'}
+              </button>
+            </div>
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              {squad.map((p) => {
+                const statPill =
+                  squadSortBy === 'marketValue'
+                    ? { label: 'MV', value: formatMoney(p.marketValue, currency) }
+                    : squadSortBy === 'age'
+                    ? { label: 'UMUR', value: `${p.age} th` }
+                    : squadSortBy === 'wage'
+                    ? { label: 'GAJI', value: `${formatMoney(p.wage, currency)}/mgg` }
+                    : squadSortBy === 'apps'
+                    ? { label: 'MAIN', value: String(p.seasonStats.appearances) }
+                    : { label: 'MV', value: formatMoney(p.marketValue, currency) };
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => openPlayerProfile(p.id)}
+                    className="w-full p-3 flex items-center justify-between gap-2 text-left hover:bg-zinc-50 dark:hover:bg-zinc-800/40 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div className="w-10 h-10 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
+                        <span className="text-sm font-mono font-black leading-none">{p.overall}</span>
+                        <span className="text-[8px] font-mono uppercase text-zinc-400 mt-0.5">
+                          {p.position}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <CountryFlag code={p.nationality} size="xs" />
+                          <span className="text-xs font-bold truncate">{p.name}</span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono text-zinc-500">
+                          <span>{p.age}th</span>
+                          <span>{p.seasonStats.appearances} main</span>
+                          {isOwnClub ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                              POT {p.potential}
+                            </span>
+                          ) : scoutReports[p.id] ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                              POT {scoutReports[p.id].estimatedPotMin}–{scoutReports[p.id].estimatedPotMax}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="px-2 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800/90 text-right shrink-0">
+                      <div className="text-[8px] font-mono uppercase text-zinc-500 leading-none">
+                        {statPill.label}
+                      </div>
+                      <div className="text-[11px] font-mono font-black tabular-nums leading-tight">
+                        {statPill.value}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500 select-none">
@@ -1043,6 +1134,7 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
               ))}
             </tbody>
           </table>
+          </div>
         </section>
       )}
 
@@ -1058,24 +1150,39 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
               const isHome = f.homeClubId === club.id;
               const opp = clubMap.get(isHome ? f.awayClubId : f.homeClubId);
               if (!opp) return null;
+              const shortComp = f.compLabel.startsWith('Piala')
+                ? 'Piala'
+                : f.compLabel.includes(' • ')
+                ? f.compLabel.split(' • ')[0]
+                : f.compLabel;
               return (
                 <div
                   key={f.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                  className="px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
                 >
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-zinc-400 w-10">P{f.matchday}</span>
+                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <span className="font-mono text-zinc-400 w-7 sm:w-9 text-[11px]">
+                      P{f.matchday}
+                    </span>
                     <span
-                      className={`px-1.5 py-0.5 text-[10px] font-mono font-bold truncate max-w-[130px] ${f.compBadgeCls}`}
+                      title={f.compLabel}
+                      className={`px-1.5 py-0.5 text-[10px] font-mono font-bold shrink-0 ${f.compBadgeCls}`}
                     >
-                      {f.compLabel}
+                      <span className="sm:hidden">{shortComp}</span>
+                      <span className="hidden sm:inline truncate max-w-[130px]">{f.compLabel}</span>
                     </span>
                   </div>
                   <button
                     onClick={() => openClubProfile(opp.id)}
-                    className="flex items-center gap-2 flex-1 min-w-0 cursor-pointer hover:underline"
+                    className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 cursor-pointer hover:underline"
                   >
-                    <span className="text-[10px] font-mono text-zinc-400 w-8 shrink-0">
+                    <span
+                      className={`text-[9px] sm:text-[10px] font-mono font-bold px-1 py-0.5 rounded shrink-0 ${
+                        isHome
+                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'
+                      }`}
+                    >
                       {isHome ? 'KDG' : 'TDG'}
                     </span>
                     <ClubBadge club={opp} size="xs" />
@@ -1092,13 +1199,13 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
                           ? 'bg-red-600 text-white'
                           : 'bg-zinc-500 text-white';
                       return (
-                        <span className={`px-2 py-0.5 font-mono font-black text-[11px] min-w-[52px] text-center ${badgeCls}`}>
-                          {f.homeGoals} – {f.awayGoals}
+                        <span className={`px-2 py-0.5 rounded sm:rounded-none font-mono font-black text-[11px] min-w-[46px] sm:min-w-[52px] text-center shrink-0 ${badgeCls}`}>
+                          {f.homeGoals}–{f.awayGoals}
                         </span>
                       );
                     })()
                   ) : (
-                    <span className="font-mono text-zinc-400 text-[11px] min-w-[52px] text-center">
+                    <span className="font-mono text-zinc-400 text-[11px] min-w-[32px] sm:min-w-[52px] text-right sm:text-center shrink-0">
                       vs
                     </span>
                   )}

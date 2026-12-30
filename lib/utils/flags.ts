@@ -229,6 +229,11 @@ const NATIONALITY_ALIAS_TO_CANONICAL: Record<string, string> = {
   KVX: 'KOS',
   GIN: 'GUI',
   GDL: 'GLP',
+  NLD: 'NED',
+  DEU: 'GER',
+  PRT: 'POR',
+  CHE: 'SUI',
+  HRV: 'CRO',
 };
 
 /**
