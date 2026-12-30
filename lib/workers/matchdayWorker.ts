@@ -8,6 +8,8 @@ export interface WorkerSimRequest {
   fixtures: Fixture[];
   clubsById: Record<string, Club>;
   squadsByClubId: Record<string, Player[]>;
+  /** League IDs that require full playerDeltas (user's domestic leagues); all others run score-only */
+  detailedLeagueIds?: string[];
 }
 
 export interface WorkerFixtureOutcome {
@@ -24,7 +26,8 @@ export interface WorkerSimResponse {
 }
 
 self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
-  const { requestId, fixtures, clubsById, squadsByClubId } = e.data;
+  const { requestId, fixtures, clubsById, squadsByClubId, detailedLeagueIds } = e.data;
+  const detailedSet = detailedLeagueIds ? new Set(detailedLeagueIds) : null;
   const outcomes: WorkerFixtureOutcome[] = [];
 
   for (const f of fixtures) {
@@ -35,6 +38,7 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       f.stage === 'FINAL' ||
       f.stage === 'PROMOTION_PLAYOFF' ||
       f.stage === 'RELEGATION_PLAYOFF';
+    const skipPlayerDeltas = detailedSet !== null && !detailedSet.has(f.leagueId);
 
     const res = simulateMatchWeightedFast(
       homeClub,
@@ -44,6 +48,7 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       {
         neutralVenue: isPlayoff,
         allowPenalties: isPlayoff,
+        skipPlayerDeltas,
       }
     );
 

@@ -380,6 +380,8 @@ export interface MatchSimulationOptions {
   userClubId?: string | null;
   /** Defaults to true: picks AI's Best XI adapted to opponent with match-only fatigue rotation */
   autoPickAILineup?: boolean;
+  /** When true, skips generating per-player deltas (used for foreign background leagues where only scores & standings are needed) */
+  skipPlayerDeltas?: boolean;
 }
 
 export interface PlayerMatchDelta {
@@ -1739,102 +1741,104 @@ export function simulateMatchWeightedFast(
 
   const playerDeltas: Record<string, PlayerMatchDelta> = {};
 
-  const buildSideDeltas = (
-    starters: Player[],
-    subs: Player[],
-    mentality: Mentality,
-    goalsFor: number,
-    goalsAgainst: number
-  ) => {
-    const participants = [...starters, ...subs];
-    const starterSet = new Set(starters.map((p) => p.id));
-    const goalMap: Record<string, number> = {};
-    const assistMap: Record<string, number> = {};
-    const yellowMap: Record<string, number> = {};
-    const redMap: Record<string, number> = {};
-    const injMap: Record<string, number> = {};
+  if (!options.skipPlayerDeltas) {
+    const buildSideDeltas = (
+      starters: Player[],
+      subs: Player[],
+      mentality: Mentality,
+      goalsFor: number,
+      goalsAgainst: number
+    ) => {
+      const participants = [...starters, ...subs];
+      const starterSet = new Set(starters.map((p) => p.id));
+      const goalMap: Record<string, number> = {};
+      const assistMap: Record<string, number> = {};
+      const yellowMap: Record<string, number> = {};
+      const redMap: Record<string, number> = {};
+      const injMap: Record<string, number> = {};
 
-    // Distribute goals & assists weighted by position + OVR
-    for (let g = 0; g < goalsFor; g++) {
-      const scorer = pickWeightedFromList(participants, 'ATK', rng);
-      if (scorer) {
-        goalMap[scorer.id] = (goalMap[scorer.id] ?? 0) + 1;
-        if (nextRandSeeded(rng) < 0.76) {
-          const assister = pickWeightedFromList(participants, 'MID', rng, scorer.id);
-          if (assister) assistMap[assister.id] = (assistMap[assister.id] ?? 0) + 1;
+      // Distribute goals & assists weighted by position + OVR
+      for (let g = 0; g < goalsFor; g++) {
+        const scorer = pickWeightedFromList(participants, 'ATK', rng);
+        if (scorer) {
+          goalMap[scorer.id] = (goalMap[scorer.id] ?? 0) + 1;
+          if (nextRandSeeded(rng) < 0.76) {
+            const assister = pickWeightedFromList(participants, 'MID', rng, scorer.id);
+            if (assister) assistMap[assister.id] = (assistMap[assister.id] ?? 0) + 1;
+          }
         }
       }
-    }
 
-    // Realistic yellow cards (~1.45/team), red cards (~0.05/team), injuries (~0.032/team)
-    const yellows = samplePoisson(1.45, rng);
-    for (let y = 0; y < yellows; y++) {
-      const p = pickWeightedFromList(participants, 'ANY', rng);
-      if (p) {
-        yellowMap[p.id] = (yellowMap[p.id] ?? 0) + 1;
-        if (yellowMap[p.id] >= 2) {
-          redMap[p.id] = 1;
+      // Realistic yellow cards (~1.45/team), red cards (~0.05/team), injuries (~0.032/team)
+      const yellows = samplePoisson(1.45, rng);
+      for (let y = 0; y < yellows; y++) {
+        const p = pickWeightedFromList(participants, 'ANY', rng);
+        if (p) {
+          yellowMap[p.id] = (yellowMap[p.id] ?? 0) + 1;
+          if (yellowMap[p.id] >= 2) {
+            redMap[p.id] = 1;
+          }
         }
       }
-    }
-    if (nextRandSeeded(rng) < 0.045) {
-      const p = pickWeightedFromList(participants, 'ANY', rng);
-      if (p) redMap[p.id] = 1;
-    }
-    if (nextRandSeeded(rng) < 0.032) {
-      const p = pickWeightedFromList(participants, 'ANY', rng);
-      if (p) injMap[p.id] = 1 + Math.floor(nextRandSeeded(rng) * 3);
-    }
+      if (nextRandSeeded(rng) < 0.045) {
+        const p = pickWeightedFromList(participants, 'ANY', rng);
+        if (p) redMap[p.id] = 1;
+      }
+      if (nextRandSeeded(rng) < 0.032) {
+        const p = pickWeightedFromList(participants, 'ANY', rng);
+        if (p) injMap[p.id] = 1 + Math.floor(nextRandSeeded(rng) * 3);
+      }
 
-    const baseDrain = mentality === 'ATT' ? 24 : mentality === 'DEF' ? 18 : 21;
-    const resultMod = goalsFor > goalsAgainst ? 0.35 : goalsFor < goalsAgainst ? -0.35 : 0;
+      const baseDrain = mentality === 'ATT' ? 24 : mentality === 'DEF' ? 18 : 21;
+      const resultMod = goalsFor > goalsAgainst ? 0.35 : goalsFor < goalsAgainst ? -0.35 : 0;
 
-    for (let i = 0; i < participants.length; i++) {
-      const p = participants[i];
-      const isStarter = starterSet.has(p.id);
-      const isGk = p.position === 'GK';
-      const drainBase = isGk ? 8 : isStarter ? baseDrain : Math.round(baseDrain * 0.45);
-      const ageExtra = p.age >= 33 ? 3 : p.age <= 22 ? -2 : 0;
-      const drain = Math.max(4, drainBase + ageExtra + Math.round((nextRandSeeded(rng) - 0.5) * 6));
-      const staminaAfter = Math.max(25, Math.min(100, p.stamina - drain));
+      for (let i = 0; i < participants.length; i++) {
+        const p = participants[i];
+        const isStarter = starterSet.has(p.id);
+        const isGk = p.position === 'GK';
+        const drainBase = isGk ? 8 : isStarter ? baseDrain : Math.round(baseDrain * 0.45);
+        const ageExtra = p.age >= 33 ? 3 : p.age <= 22 ? -2 : 0;
+        const drain = Math.max(4, drainBase + ageExtra + Math.round((nextRandSeeded(rng) - 0.5) * 6));
+        const staminaAfter = Math.max(25, Math.min(100, p.stamina - drain));
 
-      const g = goalMap[p.id] ?? 0;
-      const a = assistMap[p.id] ?? 0;
-      const yc = yellowMap[p.id] ?? 0;
-      const rc = redMap[p.id] ?? 0;
-      const inj = injMap[p.id] ?? 0;
+        const g = goalMap[p.id] ?? 0;
+        const a = assistMap[p.id] ?? 0;
+        const yc = yellowMap[p.id] ?? 0;
+        const rc = redMap[p.id] ?? 0;
+        const inj = injMap[p.id] ?? 0;
 
-      const cleanSheetBonus =
-        goalsAgainst === 0 && (isGk || POSITION_ZONE[p.position] === 'DEF') ? 0.45 : 0;
-      const noise = (nextRandSeeded(rng) - 0.5) * 0.7;
-      const rawRating =
-        6.4 +
-        resultMod +
-        g * 0.85 +
-        a * 0.5 +
-        cleanSheetBonus -
-        yc * 0.25 -
-        rc * 1.1 +
-        noise;
-      const rating = Number(Math.max(4.5, Math.min(9.8, rawRating)).toFixed(1));
+        const cleanSheetBonus =
+          goalsAgainst === 0 && (isGk || POSITION_ZONE[p.position] === 'DEF') ? 0.45 : 0;
+        const noise = (nextRandSeeded(rng) - 0.5) * 0.7;
+        const rawRating =
+          6.4 +
+          resultMod +
+          g * 0.85 +
+          a * 0.5 +
+          cleanSheetBonus -
+          yc * 0.25 -
+          rc * 1.1 +
+          noise;
+        const rating = Number(Math.max(4.5, Math.min(9.8, rawRating)).toFixed(1));
 
-      playerDeltas[p.id] = {
-        playerId: p.id,
-        played: true,
-        started: isStarter,
-        staminaAfter,
-        goals: g,
-        assists: a,
-        yellowCards: yc,
-        redCards: rc,
-        injuryWeeksAdded: inj,
-        rating,
-      };
-    }
-  };
+        playerDeltas[p.id] = {
+          playerId: p.id,
+          played: true,
+          started: isStarter,
+          staminaAfter,
+          goals: g,
+          assists: a,
+          yellowCards: yc,
+          redCards: rc,
+          injuryWeeksAdded: inj,
+          rating,
+        };
+      }
+    };
 
-  buildSideDeltas(hBuilt.starters, hBuilt.subs, homeMentality, homeGoals, awayGoals);
-  buildSideDeltas(aBuilt.starters, aBuilt.subs, awayMentality, awayGoals, homeGoals);
+    buildSideDeltas(hBuilt.starters, hBuilt.subs, homeMentality, homeGoals, awayGoals);
+    buildSideDeltas(aBuilt.starters, aBuilt.subs, awayMentality, awayGoals, homeGoals);
+  }
 
   const homePoss = Math.max(30, Math.min(70, Math.round(50 + midDiff * 1.3)));
   return {

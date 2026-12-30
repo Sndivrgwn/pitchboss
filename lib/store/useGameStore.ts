@@ -647,6 +647,30 @@ function getSimulatedLeagueIds(
  * PURE Best XI (ranked by OVR & position fit, ignoring temporary fatigue) so
  * Club Profile views always display the opponent's genuine Best Starting XI.
  */
+// Cached AFC coefficient rankings keyed by object reference (only recomputed when AFC tournaments/coefficients change)
+type AfcCoeffArg = Parameters<typeof computeAfcCoefficientRankings>[0];
+let cachedAfcCoeffRef: AfcCoeffArg | null = null;
+let cachedAfcTournRef: AfcTournament[] | null = null;
+let cachedAfcRankings: ReturnType<typeof computeAfcCoefficientRankings> | null = null;
+
+function getCachedAfcCoefficientRankings(
+  afcCoefficients: AfcCoeffArg,
+  afcTournaments: AfcTournament[],
+  clubs: Club[]
+): ReturnType<typeof computeAfcCoefficientRankings> {
+  if (
+    cachedAfcRankings &&
+    cachedAfcCoeffRef === afcCoefficients &&
+    cachedAfcTournRef === afcTournaments
+  ) {
+    return cachedAfcRankings;
+  }
+  cachedAfcCoeffRef = afcCoefficients;
+  cachedAfcTournRef = afcTournaments;
+  cachedAfcRankings = computeAfcCoefficientRankings(afcCoefficients, afcTournaments, clubs);
+  return cachedAfcRankings;
+}
+
 function syncAllAIBestLineups(
   clubs: Club[],
   players: Player[],
@@ -3819,31 +3843,119 @@ export const useGameStore = create<GameState>((set, get) => ({
   advanceMatchday: async (userFixtureId, userResult) => {
     const state = get();
     const md = state.currentMatchday;
+
+    // Identify active leagues & user's domestic leagues (Tier 1 & Tier 2) up front
+    const activeLeagueIds = new Set<string>();
+    const dueFixtureIndices: number[] = [];
+    for (let i = 0; i < state.fixtures.length; i++) {
+      const f = state.fixtures[i];
+      activeLeagueIds.add(f.leagueId);
+      if (f.matchday === md && !f.played) {
+        dueFixtureIndices.push(i);
+      }
+    }
+
+    const rawUserClub = state.userClubId
+      ? state.clubs.find((c) => c.id === state.userClubId)
+      : undefined;
+    const userCountryLeagueIds = new Set<string>();
+    if (rawUserClub) {
+      const uct = getCountryByLeagueId(rawUserClub.leagueId);
+      userCountryLeagueIds.add(uct.tier1LeagueId);
+      if (uct.hasTier2) userCountryLeagueIds.add(uct.tier2LeagueId);
+      userCountryLeagueIds.add(rawUserClub.leagueId);
+    }
+
+    // Run full AI Club Management during open transfer windows, and lightweight every 4 matchdays when closed
+    const windowOpen = isTransferWindowOpen(md);
+    const shouldRunAiMgmt = Boolean(state.userClubId) && (windowOpen || md % 4 === 0);
+
+    // Collect extra club/player IDs touched by due cup, AFC, or imminent pending transfers
+    const extraMutableClubIds = new Set<string>();
+    if (state.userClubId) extraMutableClubIds.add(state.userClubId);
+    const extraMutablePlayerIds = new Set<string>();
+    for (const cm of state.cupMatches) {
+      if (!cm.played && cm.matchdayTrigger === md) {
+        extraMutableClubIds.add(cm.homeClubId);
+        extraMutableClubIds.add(cm.awayClubId);
+      }
+    }
+    for (const t of state.afcTournaments) {
+      for (const am of t.matches) {
+        if (!am.played && am.matchdayTrigger === md) {
+          extraMutableClubIds.add(am.homeClubId);
+          extraMutableClubIds.add(am.awayClubId);
+        }
+      }
+    }
+    for (const pt of state.pendingTransfers) {
+      if (pt.effectiveSeason === state.season && pt.effectiveMatchday <= md + 1) {
+        extraMutableClubIds.add(pt.fromClubId);
+        extraMutableClubIds.add(pt.toClubId);
+        extraMutablePlayerIds.add(pt.playerId);
+      }
+    }
+    if (userResult) {
+      for (const pid of Object.keys(userResult.playerDeltas)) {
+        extraMutablePlayerIds.add(pid);
+      }
+    }
+
+    // Selective cloning: only clone clubs in active leagues (or cup/AFC/pending transfers)
     const clubsById = new Map<string, Club>();
+    const activeClubIds = new Set<string>();
+    const userCountryClubIds = new Set<string>();
     for (let i = 0; i < state.clubs.length; i++) {
-      const c = cloneClubFast(state.clubs[i]);
+      const orig = state.clubs[i];
+      const isActive = activeLeagueIds.has(orig.leagueId);
+      const isUserCountry = userCountryLeagueIds.has(orig.leagueId);
+      if (isActive) activeClubIds.add(orig.id);
+      if (isUserCountry) userCountryClubIds.add(orig.id);
+      const shouldClone =
+        windowOpen || isActive || isUserCountry || extraMutableClubIds.has(orig.id);
+      const c = shouldClone ? cloneClubFast(orig) : orig;
       clubsById.set(c.id, c);
     }
-    const playersById = new Map<string, Player>();
-    for (let i = 0; i < state.players.length; i++) {
-      const p = clonePlayerFast(state.players[i]);
-      playersById.set(p.id, p);
-    }
-    const fixtures = state.fixtures.map(cloneFixtureFast);
 
-    // Build fast squadsByClubId map once for O(1) lookup & Web Worker simulation
+    // Selective player cloning:
+    // - On AI management weeks (open window or md % 4 === 0): clone active-league players + free agents
+    // - On normal weeks (~20+ of 34): ONLY clone user's domestic country players (~900 instead of 15,294!)
+    const playersById = new Map<string, Player>();
+    const mutablePlayers: Player[] = [];
     const squadsByClubId = new Map<string, Player[]>();
-    for (const p of playersById.values()) {
-      if (!p.clubId) continue;
-      const list = squadsByClubId.get(p.clubId) ?? [];
-      list.push(p);
-      squadsByClubId.set(p.clubId, list);
+    for (let i = 0; i < state.players.length; i++) {
+      const orig = state.players[i];
+      const cid = orig.clubId;
+      const isUserCountryPlayer = Boolean(cid && userCountryClubIds.has(cid));
+      const isActivePlayer = Boolean(cid && activeClubIds.has(cid));
+      const shouldClone =
+        windowOpen ||
+        isUserCountryPlayer ||
+        extraMutablePlayerIds.has(orig.id) ||
+        (shouldRunAiMgmt && (isActivePlayer || cid === null));
+      const p = shouldClone ? clonePlayerFast(orig) : orig;
+      playersById.set(p.id, p);
+      if (shouldClone) mutablePlayers.push(p);
+      if (p.clubId) {
+        let list = squadsByClubId.get(p.clubId);
+        if (!list) {
+          list = [];
+          squadsByClubId.set(p.clubId, list);
+        }
+        list.push(p);
+      }
     }
     const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
 
-    // Due fixtures for this matchday (AI matchday rotation is handled ephemerally inside simulateMatchInstant
-    // so stored club.tactics.lineup always remains each AI club's pure Best Starting XI!)
-    const dueFixtures = fixtures.filter((f) => f.matchday === md && !f.played);
+    // Shallow-copy fixtures array and ONLY clone the ~150-200 due fixtures for this matchday (skip cloning 6,000+ others!)
+    const fixtures = state.fixtures.slice();
+    const dueFixtures: Fixture[] = [];
+    for (let i = 0; i < dueFixtureIndices.length; i++) {
+      const idx = dueFixtureIndices[i];
+      const cloned = cloneFixtureFast(fixtures[idx]);
+      fixtures[idx] = cloned;
+      dueFixtures.push(cloned);
+    }
 
     const allDeltas: Record<string, PlayerMatchDelta> = {};
 
@@ -3869,14 +3981,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     })();
 
-    // Offload ALL AI fixtures across all 9 AFC countries to our Web Worker!
+    // Offload ALL AI fixtures across active AFC countries to our Web Worker!
+    // User's domestic country leagues get full playerDeltas; foreign leagues run ultra-fast score-only mode.
     const aiFixturesToSim = dueFixtures.filter(
       (f) => !(f.id === userFixtureId && userResult)
     );
     const workerOutcomes = await simulateFixturesOffThread(
       aiFixturesToSim,
       clubsById,
-      squadsByClubId
+      squadsByClubId,
+      userCountryLeagueIds
     );
     const outcomeMap = new Map(workerOutcomes.map((o) => [o.fixtureId, o]));
 
@@ -3963,10 +4077,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
         hClub.budget +=
           hReward.winBonusEur + hReward.cleanSheetBonusEur + ticketEur - hReward.redCardFineEur;
-        for (const p of getSquad(hClub.id)) {
-          p.morale = Math.max(20, Math.min(100, p.morale + hReward.moraleDelta));
-          if (p.position === 'GK' && allDeltas[p.id]?.played && aGoals === 0) {
-            p.seasonStats.cleanSheets += 1;
+        if (userCountryLeagueIds.has(f.leagueId)) {
+          for (const p of getSquad(hClub.id)) {
+            p.morale = Math.max(20, Math.min(100, p.morale + hReward.moraleDelta));
+            if (p.position === 'GK' && allDeltas[p.id]?.played && aGoals === 0) {
+              p.seasonStats.cleanSheets += 1;
+            }
           }
         }
       }
@@ -3996,20 +4112,22 @@ export const useGameStore = create<GameState>((set, get) => ({
           }
         }
         aClub.budget += aReward.netCashEur;
-        for (const p of getSquad(aClub.id)) {
-          p.morale = Math.max(20, Math.min(100, p.morale + aReward.moraleDelta));
-          if (p.position === 'GK' && allDeltas[p.id]?.played && hGoals === 0) {
-            p.seasonStats.cleanSheets += 1;
+        if (userCountryLeagueIds.has(f.leagueId)) {
+          for (const p of getSquad(aClub.id)) {
+            p.morale = Math.max(20, Math.min(100, p.morale + aReward.moraleDelta));
+            if (p.position === 'GK' && allDeltas[p.id]?.played && hGoals === 0) {
+              p.seasonStats.cleanSheets += 1;
+            }
           }
         }
       }
     }
 
-    // Apply weekly sponsor + TV broadcast + merchandise income & weekly wage deduction (full parity for User & AI!)
-    let updatedLoans = structuredClone(state.bankLoans);
+    // Apply weekly sponsor + TV broadcast + merchandise income & weekly wage deduction (full parity for User & AI in active leagues!)
+    let updatedLoans = state.bankLoans.length > 0 ? structuredClone(state.bankLoans) : state.bankLoans;
     const seasonNumber = state.seasonHistory.length + 1;
     const allClubsArr = Array.from(clubsById.values());
-    const afcRankings = computeAfcCoefficientRankings(
+    const afcRankings = getCachedAfcCoefficientRankings(
       state.afcCoefficients,
       state.afcTournaments,
       allClubsArr
@@ -4038,6 +4156,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     for (const club of clubsById.values()) {
+      // Skip weekly economy processing for clubs in non-simulated leagues
+      if (!activeClubIds.has(club.id) && club.id !== state.userClubId) continue;
       const squad = getSquad(club.id);
       const totalWages = squad.reduce((sum, p) => sum + p.wage, 0);
       club.budget -= totalWages;
@@ -4155,8 +4275,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
-    for (const p of playersById.values()) {
+    // Only process weekly stats/stamina/injury recovery for cloned/active players (skips ~14,000 idle players!)
+    for (let i = 0; i < mutablePlayers.length; i++) {
+      const p = mutablePlayers[i];
       const delta = allDeltas[p.id];
+      if (!delta && (!p.clubId || !userCountryClubIds.has(p.clubId))) continue;
       const club = p.clubId ? clubsById.get(p.clubId) : undefined;
       const trainingLvl = club?.facilities.training ?? 1;
 
@@ -4366,26 +4489,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Smart AI Club Management (transfers, financial balancing, facility upgrades, training)
-    // Focused on currently simulated leagues for lightweight performance
+    // Runs every week during open transfer windows, and every 4 matchdays when closed
     const aiClubsList = Array.from(clubsById.values());
     const allPlayersList = Array.from(playersById.values());
     const nextRecentlySigned = { ...state.recentlySignedPlayers };
     const nextClubSpend = cloneClubSpendShallow(state.clubSpendBySeason);
     const nextPlayerHistoryMd: Record<string, PlayerClubHistoryEntry[]> = { ...state.playerHistory };
-    const activeLeagueIds = new Set(fixtures.map((f) => f.leagueId));
-    const aiNews = state.userClubId
-      ? runAIClubManagement(
-          aiClubsList,
-          allPlayersList,
-          state.userClubId,
-          state.season,
-          md,
-          nextRecentlySigned,
-          activeLeagueIds,
-          nextClubSpend,
-          nextPlayerHistoryMd
-        )
-      : [];
+    const aiNews =
+      shouldRunAiMgmt && state.userClubId
+        ? runAIClubManagement(
+            aiClubsList,
+            allPlayersList,
+            state.userClubId,
+            state.season,
+            md,
+            nextRecentlySigned,
+            activeLeagueIds,
+            nextClubSpend,
+            nextPlayerHistoryMd
+          )
+        : [];
     // Only re-sync Best XI for AI clubs whose squad actually changed this matchday (or have incomplete lineups)
     const dirtyAiClubIds = new Set<string>();
     if (aiNews.length > 0) {

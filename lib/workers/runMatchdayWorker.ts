@@ -49,24 +49,43 @@ function getOrCreateWorker(): Worker {
 export async function simulateFixturesOffThread(
   fixtures: Fixture[],
   clubsById: Map<string, Club>,
-  squadsByClubId: Map<string, Player[]>
+  squadsByClubId: Map<string, Player[]>,
+  detailedLeagueIds?: Set<string>
 ): Promise<WorkerFixtureOutcome[]> {
   if (fixtures.length === 0) return [];
+
+  const detailedArr = detailedLeagueIds ? Array.from(detailedLeagueIds) : undefined;
 
   if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
     try {
       const clubsObj: Record<string, Club> = {};
       const squadsObj: Record<string, Player[]> = {};
       const neededClubs = new Set<string>();
+      const detailedClubs = new Set<string>();
       for (const f of fixtures) {
         neededClubs.add(f.homeClubId);
         neededClubs.add(f.awayClubId);
+        if (!detailedLeagueIds || detailedLeagueIds.has(f.leagueId)) {
+          detailedClubs.add(f.homeClubId);
+          detailedClubs.add(f.awayClubId);
+        }
       }
       for (const cid of neededClubs) {
         const c = clubsById.get(cid);
         if (c) clubsObj[cid] = c;
         const sq = squadsByClubId.get(cid);
-        if (sq) squadsObj[cid] = sq;
+        if (sq) {
+          if (detailedClubs.has(cid)) {
+            squadsObj[cid] = sq;
+          } else if (c) {
+            // For score-only foreign leagues, only transfer the 11 starting XI players (~65% smaller payload!)
+            const xiIds = new Set(Object.values(c.tactics.lineup));
+            const xi = sq.filter((p) => xiIds.has(p.id));
+            squadsObj[cid] = xi.length >= 11 ? xi : sq.slice(0, 11);
+          } else {
+            squadsObj[cid] = sq.slice(0, 11);
+          }
+        }
       }
 
       const worker = getOrCreateWorker();
@@ -78,6 +97,7 @@ export async function simulateFixturesOffThread(
           fixtures,
           clubsById: clubsObj,
           squadsByClubId: squadsObj,
+          detailedLeagueIds: detailedArr,
         };
         worker.postMessage(payload);
       });
@@ -96,12 +116,13 @@ export async function simulateFixturesOffThread(
         f.stage === 'FINAL' ||
         f.stage === 'PROMOTION_PLAYOFF' ||
         f.stage === 'RELEGATION_PLAYOFF';
+      const skipPlayerDeltas = Boolean(detailedLeagueIds && !detailedLeagueIds.has(f.leagueId));
       const res = simulateMatchWeightedFast(
         homeClub,
         awayClub,
         squadsByClubId.get(homeClub.id) ?? [],
         squadsByClubId.get(awayClub.id) ?? [],
-        { neutralVenue: isPlayoff, allowPenalties: isPlayoff }
+        { neutralVenue: isPlayoff, allowPenalties: isPlayoff, skipPlayerDeltas }
       );
       return {
         fixtureId: f.id,

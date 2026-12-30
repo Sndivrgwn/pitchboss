@@ -4077,9 +4077,9 @@ export function runAIClubManagement(
   let clubToClubTransfersCount = 0;
   let freeAgentSigningsCount = 0;
   let aiLoansCount = 0;
-  const MAX_CLUB_TO_CLUB_PER_MD = 280;
-  const MAX_FA_SIGNINGS_PER_MD = 160;
-  const MAX_AI_LOANS_PER_MD = 40;
+  const MAX_CLUB_TO_CLUB_PER_MD = 65;
+  const MAX_FA_SIGNINGS_PER_MD = 45;
+  const MAX_AI_LOANS_PER_MD = 20;
 
   // Pre-index transfer & loan pools ONCE per matchday (when window is open)
   // Cuts AI scouting from O(Clubs * 15,000) down to O(Clubs * ~30) via sorted OVR early-exit!

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowLeftRight,
@@ -42,6 +42,94 @@ import { POSITION_ZONE } from '@/lib/utils/positions';
 const PAGE_SIZE = 15;
 
 type SortField = 'name' | 'club' | 'position' | 'age' | 'overall' | 'potential' | 'marketValue' | 'wage';
+
+interface TransferUiCache {
+  tab: 'market' | 'contracts' | 'scouting' | 'news';
+  newsFilter: 'ALL' | 'LOCAL' | 'OWN' | 'PAID' | 'LOAN' | 'FREE_AGENT';
+  newsLeagueFilter: string;
+  scoutZone: 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK';
+  scoutMinAge: number;
+  scoutMaxAge: number;
+  scoutMinOvr: number;
+  scoutMaxOvr: number;
+  scoutNationality: string;
+  scoutMaxMvEur: number;
+  search: string;
+  zoneFilter: string;
+  exactPos: string;
+  leagueFilter: string;
+  natFilter: string;
+  minOvr: string;
+  maxOvr: string;
+  minAge: string;
+  maxAge: string;
+  minMvInput: string;
+  maxMvInput: string;
+  sortBy: SortField;
+  sortDir: 'asc' | 'desc';
+  page: number;
+  showMobileFilters: boolean;
+}
+
+const TRANSFER_UI_STORAGE_KEY = 'pitchboss:transfer-ui-filters:v1';
+
+const DEFAULT_TRANSFER_UI: TransferUiCache = {
+  tab: 'market',
+  newsFilter: 'ALL',
+  newsLeagueFilter: 'ALL',
+  scoutZone: 'ALL',
+  scoutMinAge: 16,
+  scoutMaxAge: 23,
+  scoutMinOvr: 55,
+  scoutMaxOvr: 74,
+  scoutNationality: 'ALL',
+  scoutMaxMvEur: 0,
+  search: '',
+  zoneFilter: 'ALL',
+  exactPos: 'ALL',
+  leagueFilter: 'ALL',
+  natFilter: 'ALL',
+  minOvr: '',
+  maxOvr: '',
+  minAge: '',
+  maxAge: '',
+  minMvInput: '',
+  maxMvInput: '',
+  sortBy: 'overall',
+  sortDir: 'desc',
+  page: 1,
+  showMobileFilters: false,
+};
+
+let transferUiMemoryCache: TransferUiCache | null = null;
+
+function loadTransferUiCache(): TransferUiCache {
+  if (transferUiMemoryCache) return transferUiMemoryCache;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage.getItem(TRANSFER_UI_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<TransferUiCache>;
+        transferUiMemoryCache = { ...DEFAULT_TRANSFER_UI, ...parsed };
+        return transferUiMemoryCache;
+      }
+    } catch {
+      // Ignore storage errors (private mode / quota)
+    }
+  }
+  return DEFAULT_TRANSFER_UI;
+}
+
+function saveTransferUiCache(next: TransferUiCache): void {
+  transferUiMemoryCache = next;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.setItem(TRANSFER_UI_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+}
 
 function posZoneBadge(pos: Player['position']) {
   const z = POSITION_ZONE[pos];
@@ -108,35 +196,38 @@ export function TransferView() {
     }))
   );
 
-  const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>('market');
+  const initialUi = useMemo(() => loadTransferUiCache(), []);
+  const [tab, setTab] = useState<'market' | 'contracts' | 'scouting' | 'news'>(initialUi.tab);
   const [newsFilter, setNewsFilter] = useState<
     'ALL' | 'LOCAL' | 'OWN' | 'PAID' | 'LOAN' | 'FREE_AGENT'
-  >('ALL');
-  const [newsLeagueFilter, setNewsLeagueFilter] = useState<string>('ALL');
-  const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>('ALL');
-  const [scoutMinAge, setScoutMinAge] = useState<number>(16);
-  const [scoutMaxAge, setScoutMaxAge] = useState<number>(23);
-  const [scoutMinOvr, setScoutMinOvr] = useState<number>(55);
-  const [scoutMaxOvr, setScoutMaxOvr] = useState<number>(74);
-  const [scoutNationality, setScoutNationality] = useState<string>('ALL');
-  const [scoutMaxMvEur, setScoutMaxMvEur] = useState<number>(0);
+  >(initialUi.newsFilter);
+  const [newsLeagueFilter, setNewsLeagueFilter] = useState<string>(initialUi.newsLeagueFilter);
+  const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>(
+    initialUi.scoutZone
+  );
+  const [scoutMinAge, setScoutMinAge] = useState<number>(initialUi.scoutMinAge);
+  const [scoutMaxAge, setScoutMaxAge] = useState<number>(initialUi.scoutMaxAge);
+  const [scoutMinOvr, setScoutMinOvr] = useState<number>(initialUi.scoutMinOvr);
+  const [scoutMaxOvr, setScoutMaxOvr] = useState<number>(initialUi.scoutMaxOvr);
+  const [scoutNationality, setScoutNationality] = useState<string>(initialUi.scoutNationality);
+  const [scoutMaxMvEur, setScoutMaxMvEur] = useState<number>(initialUi.scoutMaxMvEur);
   const [scoutFeedback, setScoutFeedback] = useState<string | null>(null);
   const [autoSellMsg, setAutoSellMsg] = useState<string | null>(null);
   const availableScouts = useMemo(() => generateAvailableScouts(season), [season]);
-  const [search, setSearch] = useState('');
-  const [zoneFilter, setZoneFilter] = useState('ALL');
-  const [exactPos, setExactPos] = useState<string>('ALL');
-  const [leagueFilter, setLeagueFilter] = useState<string>('ALL'); // 'ALL' | 'FREE' | <leagueId>
-  const [natFilter, setNatFilter] = useState<string>('ALL'); // 'ALL' | 'LOCAL' | 'FOREIGN' | <canonicalFifaCode>
-  const [minOvr, setMinOvr] = useState<string>('');
-  const [maxOvr, setMaxOvr] = useState<string>('');
-  const [minAge, setMinAge] = useState<string>('');
-  const [maxAge, setMaxAge] = useState<string>('');
-  const [minMvInput, setMinMvInput] = useState<string>('');
-  const [maxMvInput, setMaxMvInput] = useState<string>('');
-  const [sortBy, setSortBy] = useState<SortField>('overall');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [page, setPage] = useState<number>(1);
+  const [search, setSearch] = useState(initialUi.search);
+  const [zoneFilter, setZoneFilter] = useState(initialUi.zoneFilter);
+  const [exactPos, setExactPos] = useState<string>(initialUi.exactPos);
+  const [leagueFilter, setLeagueFilter] = useState<string>(initialUi.leagueFilter); // 'ALL' | 'FREE' | <leagueId>
+  const [natFilter, setNatFilter] = useState<string>(initialUi.natFilter); // 'ALL' | 'LOCAL' | 'FOREIGN' | <canonicalFifaCode>
+  const [minOvr, setMinOvr] = useState<string>(initialUi.minOvr);
+  const [maxOvr, setMaxOvr] = useState<string>(initialUi.maxOvr);
+  const [minAge, setMinAge] = useState<string>(initialUi.minAge);
+  const [maxAge, setMaxAge] = useState<string>(initialUi.maxAge);
+  const [minMvInput, setMinMvInput] = useState<string>(initialUi.minMvInput);
+  const [maxMvInput, setMaxMvInput] = useState<string>(initialUi.maxMvInput);
+  const [sortBy, setSortBy] = useState<SortField>(initialUi.sortBy);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(initialUi.sortDir);
+  const [page, setPage] = useState<number>(initialUi.page);
 
   const toggleSort = (field: SortField) => {
     if (sortBy === field) {
@@ -167,8 +258,65 @@ export function TransferView() {
   const [negoTarget, setNegoTarget] = useState<{ mode: 'buy' | 'renew'; playerId: string } | null>(
     null
   );
-  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(initialUi.showMobileFilters);
   const [sellMsg, setSellMsg] = useState<string | null>(null);
+
+  // Persist transfer market filters/tab/sort across page navigations (e.g. inspecting a player & coming back)
+  useEffect(() => {
+    saveTransferUiCache({
+      tab,
+      newsFilter,
+      newsLeagueFilter,
+      scoutZone,
+      scoutMinAge,
+      scoutMaxAge,
+      scoutMinOvr,
+      scoutMaxOvr,
+      scoutNationality,
+      scoutMaxMvEur,
+      search,
+      zoneFilter,
+      exactPos,
+      leagueFilter,
+      natFilter,
+      minOvr,
+      maxOvr,
+      minAge,
+      maxAge,
+      minMvInput,
+      maxMvInput,
+      sortBy,
+      sortDir,
+      page,
+      showMobileFilters,
+    });
+  }, [
+    tab,
+    newsFilter,
+    newsLeagueFilter,
+    scoutZone,
+    scoutMinAge,
+    scoutMaxAge,
+    scoutMinOvr,
+    scoutMaxOvr,
+    scoutNationality,
+    scoutMaxMvEur,
+    search,
+    zoneFilter,
+    exactPos,
+    leagueFilter,
+    natFilter,
+    minOvr,
+    maxOvr,
+    minAge,
+    maxAge,
+    minMvInput,
+    maxMvInput,
+    sortBy,
+    sortDir,
+    page,
+    showMobileFilters,
+  ]);
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
