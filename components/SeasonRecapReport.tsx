@@ -108,6 +108,25 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
     return { bestRated, topGoal, topAssist, cleanSheets, leagueTopScorer };
   }, [players, clubs, userClub]);
 
+  const academyGraduates = useMemo(() => {
+    if (!userClub) return [];
+    const promotedNames = new Set(
+      transferNews
+        .filter(
+          (n) =>
+            n.season === season &&
+            n.type === 'PROMOTED_YOUTH' &&
+            n.toClubName === userClub.name
+        )
+        .map((n) => n.playerName)
+    );
+    return players.filter(
+      (p) =>
+        p.clubId === userClub.id &&
+        (p.academyOriginClubId === userClub.id || promotedNames.has(p.name))
+    );
+  }, [players, transferNews, season, userClub]);
+
   const cupSummary = useMemo(() => {
     const finalMatch = cupMatches.find((m) => m.roundIndex === 5 && m.played);
     const champName = finalMatch?.winnerId ? clubMap.get(finalMatch.winnerId)?.name : null;
@@ -402,6 +421,44 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           </div>
         </motion.div>
       </div>
+
+      {/* Academy Graduates Spotlight (Promoted Youth with Revealed Potential) */}
+      {academyGraduates.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, delay: 0.24, ease: BROADCAST_EASE }}
+          className="bg-white/5 border border-emerald-400/30 p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5" /> Lulusan Akademi di Tim Utama ({academyGraduates.length})
+            </div>
+            <span className="text-[10px] font-mono text-zinc-400">
+              Potensi selalu terbuka selama di klub
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {academyGraduates.map((grad) => (
+              <div
+                key={grad.id}
+                className="bg-white/5 border border-white/10 px-2.5 py-2 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{grad.name}</div>
+                  <div className="text-[10px] font-mono text-zinc-400">
+                    {grad.position} • {grad.age} thn
+                  </div>
+                </div>
+                <div className="text-right font-mono shrink-0">
+                  <span className="font-black text-white">{grad.overall}</span>
+                  <span className="text-emerald-400 font-bold"> / {grad.potential}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </motion.div>
+      )}
     </div>
   );
 }

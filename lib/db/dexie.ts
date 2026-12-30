@@ -44,6 +44,17 @@ export interface WeeklySnapshot {
   budgetEur: number;
 }
 
+export interface ClubSeasonFinishEntry {
+  season: string;
+  leagueId: string;
+  leagueName: string;
+  rank: number;
+  totalTeams: number;
+  points: number;
+  avgXiOvr: number;
+  avgSquadOvr: number;
+}
+
 export interface SaveSlotRecord {
   id: string;
   schemaVersion?: number;
@@ -83,6 +94,8 @@ export interface SaveSlotRecord {
   bankLoans?: BankLoan[];
   financeLedger?: FinanceLedgerEntry[];
   seasonHistory?: SeasonHistoryEntry[];
+  clubFinishHistory?: Record<string, ClubSeasonFinishEntry[]>;
+  clubTransferArchive?: Record<string, Record<string, TransferNewsItem[]>>;
   leagueChampionsHistory?: LeagueChampionRecord[];
   playerHistory?: Record<string, PlayerClubHistoryEntry[]>;
   registeredForeignIds?: string[];
@@ -100,14 +113,62 @@ export interface SaveSlotRecord {
   domesticCupConfigs?: Record<string, DomesticCupConfig[]>;
 }
 
+export interface SaveSlotClubPreview {
+  id: string;
+  name: string;
+  shortCode: string;
+  primaryColor: string;
+  secondaryColor: string;
+  logoUrl?: string;
+}
+
+export interface SaveSlotSummary {
+  id: string;
+  name: string;
+  clubId: string;
+  clubName: string;
+  leagueName: string;
+  season: string;
+  matchday: number;
+  updatedAt: string;
+  isCustomDb?: boolean;
+  clubPreview?: SaveSlotClubPreview;
+}
+
 export interface CustomDbPatchRecord {
   id: 'global';
   updatedAt: string;
   patch: CustomDbPatch;
 }
 
+export function extractSaveSlotSummary(rec: SaveSlotRecord): SaveSlotSummary {
+  const club = rec.clubs?.find((c) => c.id === rec.clubId);
+  return {
+    id: rec.id,
+    name: rec.name,
+    clubId: rec.clubId,
+    clubName: rec.clubName,
+    leagueName: rec.leagueName,
+    season: rec.season,
+    matchday: rec.matchday,
+    updatedAt: rec.updatedAt,
+    isCustomDb: rec.isCustomDb,
+    clubPreview: club
+      ? {
+          id: club.id,
+          name: club.name,
+          shortCode: club.shortCode,
+          primaryColor: club.primaryColor,
+          secondaryColor: club.secondaryColor,
+          logoUrl: club.logoUrl,
+        }
+      : undefined,
+  };
+}
+
 class PitchBossDexie extends Dexie {
   saves!: EntityTable<SaveSlotRecord, 'id'>;
+  saveMeta!: EntityTable<SaveSlotSummary, 'id'>;
   customPatches!: EntityTable<CustomDbPatchRecord, 'id'>;
 
   constructor() {
@@ -117,6 +178,11 @@ class PitchBossDexie extends Dexie {
     });
     this.version(2).stores({
       saves: 'id, updatedAt, clubId',
+      customPatches: 'id',
+    });
+    this.version(3).stores({
+      saves: 'id, updatedAt, clubId',
+      saveMeta: 'id, updatedAt, clubId',
       customPatches: 'id',
     });
   }
@@ -141,12 +207,28 @@ export async function clearCustomDbPatch(): Promise<void> {
   await db.customPatches.delete('global');
 }
 
-export async function listSaveSlots(): Promise<SaveSlotRecord[]> {
-  return db.saves.orderBy('updatedAt').reverse().toArray();
+export async function listSaveSlots(): Promise<SaveSlotSummary[]> {
+  const metaList = await db.saveMeta.orderBy('updatedAt').reverse().toArray();
+  if (metaList.length > 0) return metaList;
+
+  // One-time backfill for existing saves created before v3 saveMeta table
+  const backfilled: SaveSlotSummary[] = [];
+  await db.saves.each((rec) => {
+    backfilled.push(extractSaveSlotSummary(rec));
+  });
+  if (backfilled.length > 0) {
+    await db.saveMeta.bulkPut(backfilled);
+    backfilled.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+  return backfilled;
 }
 
 export async function saveCareerToDexie(record: SaveSlotRecord): Promise<void> {
-  await db.saves.put(record);
+  const summary = extractSaveSlotSummary(record);
+  await db.transaction('rw', db.saves, db.saveMeta, async () => {
+    await db.saves.put(record);
+    await db.saveMeta.put(summary);
+  });
 }
 
 export async function loadCareerFromDexie(id: string): Promise<SaveSlotRecord | undefined> {
@@ -154,5 +236,8 @@ export async function loadCareerFromDexie(id: string): Promise<SaveSlotRecord | 
 }
 
 export async function deleteCareerFromDexie(id: string): Promise<void> {
-  await db.saves.delete(id);
+  await db.transaction('rw', db.saves, db.saveMeta, async () => {
+    await db.saves.delete(id);
+    await db.saveMeta.delete(id);
+  });
 }

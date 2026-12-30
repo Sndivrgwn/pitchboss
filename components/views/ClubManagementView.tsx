@@ -116,6 +116,7 @@ export function ClubManagementView() {
   const [sponsorCat, setSponsorCat] = useState<SponsorCategory>('JERSEY');
 
   const userClub = clubs.find((c) => c.id === userClubId);
+  const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
   const squad = useMemo(
     () => players.filter((p) => p.clubId === userClubId),
     [players, userClubId]
@@ -453,6 +454,135 @@ export function ClubManagementView() {
               </div>
             </div>
           </section>
+
+          {/* Annual (Full-Season) Cashflow Projection */}
+          {(() => {
+            const seasonWeeks = userLeague?.tier === 1 ? 34 : 26;
+            const annualOpsIncome = estWeeklyIncome * seasonWeeks;
+            const annualOpsExpense = estWeeklyExpense * seasonWeeks;
+            const sponsorSeasonBonuses = activeSponsorsList.reduce(
+              (s, sc) => s + sc.seasonBonusEur,
+              0
+            );
+            const estMeritPrize =
+              userLeague?.tier === 1
+                ? Math.round((userLeague.championPrizeEur ?? 400_000) * 0.55)
+                : Math.round((userLeague?.promotionBonusEur ?? 250_000) * 0.45);
+            const userAfcTourn = afcTournaments.find((t) =>
+              t.groups.some((g) => g.clubIds.includes(userClub.id))
+            );
+            const estAfcBonus = userAfcTourn?.prizeParticipationEur ?? 0;
+            const totalAnnualIncome =
+              annualOpsIncome + sponsorSeasonBonuses + estMeritPrize + estAfcBonus;
+            const annualNet = totalAnnualIncome - annualOpsExpense;
+            const estEndOfSeasonCash = userClub.budget + annualNet;
+
+            return (
+              <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+                  <div>
+                    <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                      Proyeksi Arus Kas Tahunan (1 Musim • ~{seasonWeeks} Pekan)
+                    </h3>
+                    <p className="text-[11px] text-zinc-400">
+                      Estimasi kas setahun penuh termasuk hadiah liga, bonus target sponsor, dan kompetisi AFC
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-mono font-black px-2 py-0.5 ${
+                      annualNet >= 0
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                    }`}
+                  >
+                    Proyeksi Tahunan: {annualNet >= 0 ? '+' : ''}
+                    {formatMoney(annualNet, currency)} / thn
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase font-bold text-emerald-600">
+                      Estimasi Pendapatan Tahunan
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Operasional Mingguan ({seasonWeeks} pekan)</span>
+                      <span className="font-mono font-bold">
+                        +{formatMoney(annualOpsIncome, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Potensi Bonus Target Sponsor ({activeSponsorsList.length} kontrak)</span>
+                      <span className="font-mono font-bold">
+                        +{formatMoney(sponsorSeasonBonuses, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Estimasi Hadiah Posisi / Merit Liga</span>
+                      <span className="font-mono font-bold">
+                        +{formatMoney(estMeritPrize, currency)}
+                      </span>
+                    </div>
+                    {estAfcBonus > 0 && (
+                      <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                        <span>Hadiah Partisipasi {userAfcTourn?.shortName}</span>
+                        <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
+                          +{formatMoney(estAfcBonus, currency)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between pt-1 font-bold text-emerald-600 dark:text-emerald-400">
+                      <span>Total Potensi Pemasukan Tahunan</span>
+                      <span className="font-mono">+{formatMoney(totalAnnualIncome, currency)}</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-mono uppercase font-bold text-zinc-500">
+                      Ringkasan Beban &amp; Saldo Akhir Musim
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Total Pengeluaran Operasional ({seasonWeeks} pekan)</span>
+                      <span className="font-mono font-bold text-red-600 dark:text-red-400">
+                        -{formatMoney(annualOpsExpense, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Selisih Operasional Mingguan × {seasonWeeks}</span>
+                      <span
+                        className={`font-mono font-bold ${
+                          annualOpsIncome - annualOpsExpense >= 0
+                            ? 'text-emerald-600'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {annualOpsIncome - annualOpsExpense >= 0 ? '+' : ''}
+                        {formatMoney(annualOpsIncome - annualOpsExpense, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
+                      <span>Kas Saat Ini</span>
+                      <span className="font-mono font-bold">
+                        {formatMoney(userClub.budget, currency)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1 font-black">
+                      <span>Estimasi Kas Akhir Musim</span>
+                      <span
+                        className={`font-mono ${
+                          estEndOfSeasonCash >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-red-600 dark:text-red-400'
+                        }`}
+                      >
+                        {formatMoney(estEndOfSeasonCash, currency)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
 
           {/* Dynamic Wage Budget Allocation from Cash % */}
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">

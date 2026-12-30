@@ -1,7 +1,9 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { AlertTriangle, Check, Download, LogOut, Moon, Play, Save, Sun, Trash2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, Database, Download, LogOut, Moon, Play, RefreshCw, Save, Sun, Trash2, Upload } from 'lucide-react';
+import { DbEditorModal } from '@/components/DbEditorModal';
+import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { CURRENCY_CODES, type CurrencyCode, type LanguageCode } from '@/lib/types/game';
@@ -18,10 +20,12 @@ export function SettingsView() {
     saveId,
     saveSlots,
     lastSavedAt,
+    customDbPatch,
     setLanguage,
     setCurrency,
     setTheme,
     persistCurrentCareer,
+    applyDbPatchToActiveCareer,
     exportActiveSaveJson,
     importSaveJson,
     loadCareer,
@@ -31,6 +35,8 @@ export function SettingsView() {
   const t = getT(language);
   const [justSaved, setJustSaved] = useState(false);
   const [ioMsg, setIoMsg] = useState<string | null>(null);
+  const [dbEditorOpen, setDbEditorOpen] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [pendingDeleteSlotId, setPendingDeleteSlotId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingDeleteSlot = saveSlots.find((s) => s.id === pendingDeleteSlotId) ?? null;
@@ -252,6 +258,50 @@ export function SettingsView() {
           ))}
         </div>
       </section>
+
+      {/* DB Editor In-Career Safe Sync */}
+      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold flex items-center gap-2">
+              <Database className="w-4 h-4 text-emerald-600" />
+              <span>DB Editor — Terapkan ke Karier Aktif</span>
+            </div>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Terapkan perubahan kosmetik &amp; struktur (nama/logo liga, tambah/kurangi piala untuk musim depan, nama/warna/logo/stadion klub, serta nama/negara/posisi pemain) tanpa mengubah hadiah, reputasi, kapasitas stadion, atau OVR/stats/potensi.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setDbEditorOpen(true)}
+              className="px-3 py-1.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" />
+              Buka DB Editor
+            </button>
+            {isPatchNonEmpty(customDbPatch) && (
+              <button
+                onClick={async () => {
+                  const res = await applyDbPatchToActiveCareer();
+                  setSyncMsg(res.message);
+                  setTimeout(() => setSyncMsg(null), 4000);
+                }}
+                className="px-3 py-1.5 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Sinkronkan Patch ke Karier Ini
+              </button>
+            )}
+          </div>
+        </div>
+        {syncMsg && (
+          <div className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            {syncMsg}
+          </div>
+        )}
+      </section>
+
+      <DbEditorModal open={dbEditorOpen} onClose={() => setDbEditorOpen(false)} />
 
       {/* Delete Saved Career Confirmation Modal */}
       {pendingDeleteSlot && (

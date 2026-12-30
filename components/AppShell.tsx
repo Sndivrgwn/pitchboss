@@ -1,6 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   ArrowLeftRight,
   Bell,
@@ -18,12 +20,12 @@ import { AnimatedMoney } from '@/components/AnimatedMoney';
 import { ClubBadge } from '@/components/ClubBadge';
 import { getT } from '@/lib/i18n/translations';
 import { BROADCAST_EASE, TAB_INDICATOR_TRANSITION } from '@/lib/motion';
+import { getRouteForTab } from '@/lib/navigation/routes';
 import { useGameStore, type NavTab } from '@/lib/store/useGameStore';
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const {
-    activeTab,
-    setActiveTab,
     language,
     currency,
     theme,
@@ -43,13 +45,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pendingOfferCount = incomingOffers.filter((o) => o.status === 'PENDING').length;
   const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffers.length;
 
-  const primaryNav: { id: NavTab; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'dashboard', label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },
-    { id: 'squad', label: 'Skuad', shortLabel: 'Skuad', icon: Users },
-    { id: 'transfers', label: t.nav.transfers, shortLabel: 'Transfer', icon: ArrowLeftRight },
-    { id: 'club', label: t.nav.club, shortLabel: 'Klub', icon: Building2 },
-    { id: 'competitions', label: t.nav.competitions, shortLabel: 'Kompetisi', icon: Trophy },
+  const primaryNav: { id: NavTab; href: string; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'dashboard', href: getRouteForTab('dashboard'), label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },
+    { id: 'squad', href: getRouteForTab('squad'), label: 'Skuad', shortLabel: 'Skuad', icon: Users },
+    { id: 'transfers', href: getRouteForTab('transfers'), label: t.nav.transfers, shortLabel: 'Transfer', icon: ArrowLeftRight },
+    { id: 'club', href: getRouteForTab('club'), label: t.nav.club, shortLabel: 'Klub', icon: Building2 },
+    { id: 'competitions', href: getRouteForTab('competitions'), label: t.nav.competitions, shortLabel: 'Kompetisi', icon: Trophy },
   ];
+
+  const isNavActive = (id: NavTab, href: string) =>
+    pathname === href || (id === 'dashboard' && pathname === '/matchday');
+
+  const isInboxActive = pathname === '/inbox';
+  const isCalendarActive = pathname === '/calendar';
+  const isSettingsActive = pathname === '/settings';
 
   return (
     <div className="min-h-screen flex flex-col pb-20 md:pb-0">
@@ -60,9 +69,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
         <div className="max-w-7xl mx-auto px-2.5 sm:px-6 h-13 sm:h-14 flex items-center justify-between gap-2">
           {/* Club Identity */}
-          <button
-            onClick={() => setActiveTab('dashboard')}
-            className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
+          <Link
+            href="/dashboard"
+            className="flex items-center gap-2 min-w-0 text-left"
           >
             {userClub && <ClubBadge club={userClub} size="sm" />}
             <div className="min-w-0">
@@ -77,18 +86,17 @@ export function AppShell({ children }: { children: ReactNode }) {
                 </span>
               </div>
             </div>
-          </button>
+          </Link>
 
           {/* Desktop Primary Navigation */}
           <nav className="hidden md:flex items-center gap-1 h-full">
             {primaryNav.map((item) => {
-              const active =
-                activeTab === item.id || (item.id === 'dashboard' && activeTab === 'matchday');
+              const active = isNavActive(item.id, item.href);
               return (
-                <button
+                <Link
                   key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`relative h-full px-3.5 text-xs font-semibold flex items-center transition-colors cursor-pointer ${
+                  href={item.href}
+                  className={`relative h-full px-3.5 text-xs font-semibold flex items-center transition-colors ${
                     active
                       ? 'text-zinc-950 dark:text-white'
                       : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
@@ -102,13 +110,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                       className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
                     />
                   )}
-                </button>
+                </Link>
               );
             })}
-            <button
-              onClick={() => setActiveTab('inbox')}
-              className={`relative h-full px-3.5 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
-                activeTab === 'inbox'
+            <Link
+              href="/inbox"
+              className={`relative h-full px-3.5 text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                isInboxActive
                   ? 'text-zinc-950 dark:text-white'
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
@@ -128,14 +136,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </motion.span>
                 )}
               </AnimatePresence>
-              {activeTab === 'inbox' && (
+              {isInboxActive && (
                 <motion.span
                   layoutId="desktop-nav-indicator"
                   transition={TAB_INDICATOR_TRANSITION}
                   className="absolute bottom-0 inset-x-0 h-[2px] bg-zinc-950 dark:bg-emerald-400"
                 />
               )}
-            </button>
+            </Link>
           </nav>
 
           {/* Right HUD: Compact Budget Pill + Inbox Bell + Utilities */}
@@ -158,12 +166,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             )}
 
             {/* News & Info Inbox Button (Always prominent on mobile HUD!) */}
-            <button
-              onClick={() => setActiveTab('inbox')}
+            <Link
+              href="/inbox"
               title="Berita & Info"
               aria-label="Berita & Info"
-              className={`relative p-2 rounded-lg sm:rounded-none border transition-colors cursor-pointer ${
-                activeTab === 'inbox'
+              className={`relative p-2 rounded-lg sm:rounded-none border transition-colors ${
+                isInboxActive
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
                   : pendingOfferCount > 0
                   ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-600'
@@ -185,32 +193,32 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </motion.span>
                 )}
               </AnimatePresence>
-            </button>
+            </Link>
 
-            <button
-              onClick={() => setActiveTab('calendar')}
+            <Link
+              href="/calendar"
               title={t.nav.calendar}
               aria-label={t.nav.calendar}
-              className={`p-2 rounded-lg sm:rounded-none border transition-colors cursor-pointer ${
-                activeTab === 'calendar'
+              className={`p-2 rounded-lg sm:rounded-none border transition-colors ${
+                isCalendarActive
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
                   : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
               <Calendar className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => setActiveTab('settings')}
+            </Link>
+            <Link
+              href="/settings"
               title={t.nav.settings}
               aria-label={t.nav.settings}
-              className={`p-2 rounded-lg sm:rounded-none border transition-colors cursor-pointer ${
-                activeTab === 'settings'
+              className={`p-2 rounded-lg sm:rounded-none border transition-colors ${
+                isSettingsActive
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
                   : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
-            </button>
+            </Link>
             <button
               onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
               title="Ubah Tema"
@@ -232,13 +240,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0F1319]/95 backdrop-blur-md border-t border-zinc-200 dark:border-zinc-800 px-1.5 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] grid grid-cols-5 gap-1">
         {primaryNav.map((item) => {
           const Icon = item.icon;
-          const active =
-            activeTab === item.id || (item.id === 'dashboard' && activeTab === 'matchday');
+          const active = isNavActive(item.id, item.href);
           return (
-            <button
+            <Link
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+              href={item.href}
+              className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-colors ${
                 active
                   ? 'text-white'
                   : 'text-zinc-500 dark:text-zinc-400 active:bg-zinc-100 dark:active:bg-zinc-800'
@@ -255,7 +262,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="relative z-10 truncate max-w-full px-1 leading-none">
                 {item.shortLabel}
               </span>
-            </button>
+            </Link>
           );
         })}
       </nav>

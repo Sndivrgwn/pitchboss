@@ -93,8 +93,15 @@ export function DbEditorModal(props: DbEditorModalProps) {
 }
 
 function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
-  const { rawBaseDb, customDbPatch, currency, saveGlobalDbPatch, resetGlobalDbPatch } =
-    useGameStore();
+  const {
+    rawBaseDb,
+    customDbPatch,
+    currency,
+    userClubId,
+    saveGlobalDbPatch,
+    resetGlobalDbPatch,
+    applyDbPatchToActiveCareer,
+  } = useGameStore();
 
   const [draft, setDraft] = useState<CustomDbPatch>(() => structuredClone(customDbPatch));
   const [dirty, setDirty] = useState(false);
@@ -251,6 +258,13 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
     await saveGlobalDbPatch(draft);
     setDirty(false);
     flash('Global Custom DB Patch tersimpan! Berlaku untuk semua Karier Baru.');
+  };
+
+  const handleApplyToActiveCareer = async () => {
+    await saveGlobalDbPatch(draft);
+    setDirty(false);
+    const res = await applyDbPatchToActiveCareer(draft);
+    flash(res.message);
   };
 
   const handleResetAll = async () => {
@@ -605,6 +619,16 @@ function DbEditorModalContent({ open, onClose }: DbEditorModalProps) {
               <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400 hidden md:inline">
                 {toast}
               </span>
+            )}
+            {userClubId && (
+              <button
+                onClick={handleApplyToActiveCareer}
+                className="px-3 py-1.5 text-xs font-bold bg-sky-600 hover:bg-sky-700 text-white flex items-center gap-1.5 cursor-pointer"
+                title="Simpan & terapkan nama liga, piala (musim depan), klub, dan pemain ke karier yang sedang berjalan"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Terapkan ke Karier Aktif
+              </button>
             )}
             <button
               onClick={handleSavePatch}

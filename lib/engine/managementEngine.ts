@@ -129,8 +129,57 @@ export interface ScoutAssignment {
   targetPlayerId?: string;
   targetPlayerName?: string;
   searchZone?: 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK';
+  minAge?: number;
   maxAge?: number;
   minOvr?: number;
+  maxOvr?: number;
+  nationality?: string;
+  maxMarketValueEur?: number;
+}
+
+export interface AutoTransferListConfig {
+  enabled: boolean;
+  maxOvr?: number;
+  minAge?: number;
+  maxPotential?: number;
+  maxContractYears?: number;
+  excludeStartingXi: boolean;
+}
+
+export const DEFAULT_AUTO_TRANSFER_LIST_CONFIG: AutoTransferListConfig = {
+  enabled: false,
+  maxOvr: 64,
+  minAge: 31,
+  maxPotential: 68,
+  maxContractYears: 1,
+  excludeStartingXi: true,
+};
+
+export function evaluateAutoTransferListIds(
+  squad: Player[],
+  club: Club,
+  config: AutoTransferListConfig
+): string[] {
+  const xiIds = new Set(Object.values(club.tactics.lineup));
+  const matched: string[] = [];
+  for (const p of squad) {
+    if (p.loanInfo) continue;
+    if (config.excludeStartingXi && xiIds.has(p.id)) continue;
+    const hitOvr = typeof config.maxOvr === 'number' && config.maxOvr > 0 && p.overall <= config.maxOvr;
+    const hitAge = typeof config.minAge === 'number' && config.minAge > 0 && p.age >= config.minAge;
+    const hitPot =
+      typeof config.maxPotential === 'number' &&
+      config.maxPotential > 0 &&
+      p.potential <= config.maxPotential;
+    const hitContract =
+      typeof config.maxContractYears === 'number' &&
+      config.maxContractYears > 0 &&
+      p.contractYears <= config.maxContractYears;
+    if (hitOvr || hitAge || hitPot || hitContract) {
+      matched.push(p.id);
+    }
+  }
+  return matched;
 }
 
 export interface ScoutReport {
@@ -325,22 +374,40 @@ export function resolveScoutSearchMission(
   const pool = allPlayers.filter((p) => {
     if (p.clubId === userClubId || p.clubId === EXTERNAL_CLUB_ID) return false;
     if (!zoneMatches(p.position, assignment.searchZone)) return false;
+    if (assignment.minAge && p.age < assignment.minAge) return false;
     if (assignment.maxAge && p.age > assignment.maxAge) return false;
     if (assignment.minOvr && p.overall < assignment.minOvr) return false;
+    if (assignment.maxOvr && p.overall > assignment.maxOvr) return false;
+    if (
+      assignment.nationality &&
+      assignment.nationality !== 'ALL' &&
+      p.nationality.toUpperCase() !== assignment.nationality.toUpperCase()
+    ) {
+      return false;
+    }
+    if (assignment.maxMarketValueEur && p.marketValue > assignment.maxMarketValueEur) return false;
     return true;
   });
 
   if (pool.length === 0) return [];
 
-  // Higher-star scouts are better at spotting high-potential gems
+  // Higher-star scouts specialize in unearthing high-upside hidden gems & wonderkids (POT - OVR gap + youth)
+  // rather than just returning already-famous high-OVR stars!
   const scored = pool
     .map((p) => {
-      const trueScore = p.potential * (scout.stars * 0.2) + p.overall * 0.4 + Math.random() * (32 - scout.stars * 5);
+      const upside = Math.max(0, p.potential - p.overall);
+      const youthBonus = p.age <= 19 ? 10 : p.age <= 22 ? 6 : p.age <= 25 ? 2 : -4;
+      const starAccuracy = scout.stars / 5;
+      const trueScore =
+        p.potential * (0.6 + starAccuracy * 0.55) +
+        upside * (0.7 + starAccuracy * 1.1) +
+        youthBonus * starAccuracy +
+        Math.random() * (28 - scout.stars * 4.5);
       return { player: p, score: trueScore };
     })
     .sort((a, b) => b.score - a.score);
 
-  const count = Math.min(scout.stars >= 4 ? 5 : 3, scored.length);
+  const count = Math.min(scout.stars >= 4 ? 6 : 3, scored.length);
   return scored
     .slice(0, count)
     .map((x) => evaluateScoutReportForPlayer(scout, x.player, season, matchday));
@@ -402,6 +469,8 @@ export const MAX_ACADEMY_SIZE = 20;
 export const ACADEMY_INTAKE_PER_SEASON = 4;
 export const ACADEMY_AUTO_PROMOTE_AGE = 22;
 export const ANNUAL_REGEN_TARGET_MAX = 1000;
+export const GLOBAL_PLAYER_POPULATION_CAP = 25_000;
+export const OVER_CAP_REGEN_SURPLUS_MAX = 100;
 export const BASE_WAGE_MULTIPLIER = 1;
 export const MAX_FACILITY_LEVEL = 20;
 export const MAX_STADIUM_CAPACITY = 115_000;
@@ -2847,15 +2916,68 @@ const YOUTH_NAMES_BY_POOL: Record<string, { first: string[]; last: string[] }> =
   },
 };
 
-function pickYouthName(countryCode: string, zone: string): string {
+// Dynamic Country Name Pools built from real existing players in the database
+const dynamicCountryNamePools = new Map<string, { first: string[]; last: string[] }>();
+
+/**
+ * Builds nationality-authentic first & last name pools from existing players in the database
+ * so regen players always receive realistic names matching their exact country (e.g. Thai names for THA).
+ */
+export function buildCountryNamePools(players: Player[]): void {
+  const byNat = new Map<string, { first: Set<string>; last: Set<string> }>();
+  for (const p of players) {
+    if (!p.nationality || !p.name) continue;
+    const code = p.nationality.trim().toUpperCase();
+    if (code.length < 2) continue;
+    const parts = p.name
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !/\d/.test(w));
+    if (parts.length < 2) continue;
+
+    let entry = byNat.get(code);
+    if (!entry) {
+      entry = { first: new Set<string>(), last: new Set<string>() };
+      byNat.set(code, entry);
+    }
+    entry.first.add(parts[0]);
+    entry.last.add(parts[parts.length - 1]);
+  }
+
+  dynamicCountryNamePools.clear();
+  for (const [code, sets] of byNat.entries()) {
+    if (sets.first.size >= 4 && sets.last.size >= 4) {
+      dynamicCountryNamePools.set(code, {
+        first: Array.from(sets.first),
+        last: Array.from(sets.last),
+      });
+    }
+  }
+}
+
+export function pickAuthenticNameForCountry(countryCode: string, zone: string): string {
   const code = countryCode.toUpperCase();
+  const dynamicPool = dynamicCountryNamePools.get(code);
+  if (dynamicPool && dynamicPool.first.length >= 4 && dynamicPool.last.length >= 4) {
+    const fn = dynamicPool.first[Math.floor(Math.random() * dynamicPool.first.length)];
+    let ln = dynamicPool.last[Math.floor(Math.random() * dynamicPool.last.length)];
+    if (ln === fn && dynamicPool.last.length > 1) {
+      ln = dynamicPool.last[(dynamicPool.last.indexOf(ln) + 1) % dynamicPool.last.length];
+    }
+    return `${fn} ${ln}`;
+  }
   const pool =
     YOUTH_NAMES_BY_POOL[code] ??
     YOUTH_NAMES_BY_POOL[zone] ??
+    REGIONAL_NAMES[zone] ??
     YOUTH_NAMES_BY_POOL.IDN;
   const fn = pool.first[Math.floor(Math.random() * pool.first.length)];
   const ln = pool.last[Math.floor(Math.random() * pool.last.length)];
   return `${fn} ${ln}`;
+}
+
+function pickYouthName(countryCode: string, zone: string): string {
+  return pickAuthenticNameForCountry(countryCode, zone);
 }
 
 const SECONDARY_MAP: Record<Position, Position[]> = {
@@ -2978,6 +3100,7 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
     yellowCards: 0,
     redCards: 0,
     suspendedMatches: 0,
+    academyOriginClubId: clubId,
     seasonStats: {
       appearances: 0,
       goals: 0,
@@ -3127,9 +3250,7 @@ export function createRegenPlayer(
   tierOverride?: 'ELITE_WONDERKID' | 'SLEEPER_WONDERKID'
 ): Player {
   const country = getCountryByLeagueId(leagueId);
-  const namePool = REGIONAL_NAMES[country.zone] ?? REGIONAL_NAMES.AFF;
-  const fn = namePool.first[Math.floor(Math.random() * namePool.first.length)];
-  const ln = namePool.last[Math.floor(Math.random() * namePool.last.length)];
+  const fullName = pickAuthenticNameForCountry(country.fifaCode, country.zone);
   const pos = preferredPos ?? POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
   const age = ageOverride ?? 16 + Math.floor(Math.random() * 4); // 16-19
 
@@ -3186,7 +3307,7 @@ export function createRegenPlayer(
   return {
     id,
     clubId,
-    name: `${fn} ${ln}`,
+    name: fullName,
     age,
     nationality: country.fifaCode,
     position: pos,
@@ -3207,6 +3328,7 @@ export function createRegenPlayer(
     yellowCards: 0,
     redCards: 0,
     suspendedMatches: 0,
+    academyOriginClubId: clubId ?? undefined,
     seasonStats: {
       appearances: 0,
       goals: 0,
@@ -3466,12 +3588,21 @@ export function maintainAnnualYouthPopulation(
     created += 1;
   }
 
-  // 3) Distributed National Youth Generation up to ANNUAL_REGEN_TARGET_MAX (1,000/season)
-  //    Balanced with retiredCount so total global player population stays stable across decades!
-  const targetTotalNew = Math.min(
-    ANNUAL_REGEN_TARGET_MAX,
-    Math.max(retiredCount + 140, 700)
-  );
+  // 3) Distributed National Youth Generation with 25,000 global population cap:
+  //    - Once global population reaches >= 25,000, new regens are capped at retiredCount + 100
+  //      (e.g., if 500 retire, at most 600 total new players are generated that season).
+  //    - Below 25,000, population can grow smoothly toward the cap up to ANNUAL_REGEN_TARGET_MAX (1,000).
+  const preRegenPop = players.length - created + retiredCount;
+  const isAtOrOverCap = preRegenPop >= GLOBAL_PLAYER_POPULATION_CAP;
+  const targetTotalNew = isAtOrOverCap
+    ? Math.min(ANNUAL_REGEN_TARGET_MAX, retiredCount + OVER_CAP_REGEN_SURPLUS_MAX)
+    : Math.min(
+        ANNUAL_REGEN_TARGET_MAX,
+        Math.max(
+          retiredCount + OVER_CAP_REGEN_SURPLUS_MAX,
+          Math.min(700, GLOBAL_PLAYER_POPULATION_CAP - (players.length - created) + retiredCount)
+        )
+      );
   let remainingBudget = Math.max(0, targetTotalNew - created);
 
   if (remainingBudget > 0 && aiClubsAll.length > 0) {
@@ -3568,6 +3699,56 @@ export function maintainAnnualYouthPopulation(
 }
 
 // ---------------------------------------------------------------------------
+// 3-Tier Per-League AI Intelligence System (Dynamic per Season)
+// - ELITE (25%, min 4 clubs per league): Title contenders aggressively chasing highest OVR & squad depth
+// - STANDARD (45%): Competitive mid-table clubs that can still punch upward into title/continental races
+// - UNDERPERFORMING (30%): Sub-optimal recruitment & planning, creating authentic relegation battles
+// ---------------------------------------------------------------------------
+
+export type AiCompetenceTier = 'ELITE' | 'STANDARD' | 'UNDERPERFORMING';
+
+export function computeLeagueAiTiers(
+  clubs: Club[],
+  playersByClub: Map<string, Player[]>
+): Map<string, AiCompetenceTier> {
+  const byLeague = new Map<string, Club[]>();
+  for (const c of clubs) {
+    const arr = byLeague.get(c.leagueId) ?? [];
+    arr.push(c);
+    byLeague.set(c.leagueId, arr);
+  }
+
+  const tiers = new Map<string, AiCompetenceTier>();
+  for (const [, leagueClubs] of byLeague.entries()) {
+    const ranked = leagueClubs
+      .map((c) => {
+        const sq = playersByClub.get(c.id) ?? [];
+        const top11 =
+          sq.length > 0
+            ? [...sq]
+                .sort((a, b) => b.overall - a.overall)
+                .slice(0, 11)
+                .reduce((s, p) => s + p.overall, 0) / Math.min(11, sq.length)
+            : c.reputation;
+        const power = c.reputation * 0.55 + top11 * 0.45;
+        return { id: c.id, power };
+      })
+      .sort((a, b) => b.power - a.power);
+
+    const n = ranked.length;
+    const eliteCount = Math.min(n, Math.max(4, Math.round(n * 0.25)));
+    const stdCount = Math.min(Math.max(0, n - eliteCount), Math.round(n * 0.45));
+
+    ranked.forEach((entry, idx) => {
+      if (idx < eliteCount) tiers.set(entry.id, 'ELITE');
+      else if (idx < eliteCount + stdCount) tiers.set(entry.id, 'STANDARD');
+      else tiers.set(entry.id, 'UNDERPERFORMING');
+    });
+  }
+  return tiers;
+}
+
+// ---------------------------------------------------------------------------
 // Smart Financial & Squad-Aware AI Club Management
 // ---------------------------------------------------------------------------
 
@@ -3661,6 +3842,7 @@ export function runAIClubManagement(
   };
 
   // Focus weekly AI club management on active/simulated leagues for lightweight performance
+  const leagueAiTiers = computeLeagueAiTiers(clubs, playersByClub);
   const targetClubs = activeLeagueIds
     ? clubs.filter((c) => activeLeagueIds.has(c.leagueId))
     : clubs;
@@ -3807,27 +3989,38 @@ export function runAIClubManagement(
       }
     }
 
-    // 2) Active Need-Based Transfer Window Management:
-    // Every AI club targets 29-32 players, >= 5 incoming transfers per season,
-    // prioritizes squad positional/aging/quality needs, and rich clubs spend actively!
+    // 2) Active Need-Based Transfer Window Management scaled by 3-Tier Per-League AI Competence:
+    //    - ELITE (25%, min 4/league): aggressively chases highest achievable OVR & fills every weak slot
+    //    - STANDARD (45%): smart, balanced mid-table recruitment that can still challenge top spots
+    //    - UNDERPERFORMING (30%): less aggressive & less precise recruitment -> authentic relegation battle
+    const aiTier: AiCompetenceTier = leagueAiTiers.get(club.id) ?? 'STANDARD';
     const isRichClub = club.budget >= 2_000_000;
     const isUltraRich = club.budget >= 6_000_000;
     const foreignLimit = getForeignPlayerLimit(club.leagueId);
     const transfersInSoFar = getTransfersInCount(club.id);
+    const tierMinQuota =
+      aiTier === 'ELITE'
+        ? AI_MIN_TRANSFERS_IN_PER_SEASON + 1
+        : aiTier === 'STANDARD'
+        ? AI_MIN_TRANSFERS_IN_PER_SEASON
+        : Math.max(2, AI_MIN_TRANSFERS_IN_PER_SEASON - 2);
     const behindSeasonQuota =
-      transfersInSoFar < AI_MIN_TRANSFERS_IN_PER_SEASON &&
+      transfersInSoFar < tierMinQuota &&
       (matchday <= 4
         ? transfersInSoFar < Math.min(3, matchday)
-        : transfersInSoFar < AI_MIN_TRANSFERS_IN_PER_SEASON);
+        : transfersInSoFar < tierMinQuota);
     const signingsToAttempt =
-      behindSeasonQuota && (matchday === 4 || matchday >= 19 || isUltraRich) ? 2 : 1;
+      (behindSeasonQuota && (matchday === 4 || matchday >= 19 || isUltraRich)) ||
+      (aiTier === 'ELITE' && isRichClub && matchday <= 3)
+        ? 2
+        : 1;
 
     for (let attempt = 0; attempt < signingsToAttempt; attempt++) {
       const currentForeignCount = squad.filter((p) =>
         isForeignPlayer(p.nationality, club.leagueId)
       ).length;
       const needsForeign = currentForeignCount < foreignLimit;
-      const activityChance = behindSeasonQuota
+      const baseActivityChance = behindSeasonQuota
         ? 0.98
         : isUltraRich
         ? 0.95
@@ -3836,6 +4029,12 @@ export function runAIClubManagement(
         : needsForeign
         ? 0.82
         : 0.62;
+      const activityChance =
+        aiTier === 'ELITE'
+          ? Math.min(0.99, baseActivityChance + 0.08)
+          : aiTier === 'UNDERPERFORMING'
+          ? Math.max(0.42, baseActivityChance - 0.18)
+          : baseActivityChance;
 
       if (!windowOpen || Math.random() > activityChance) break;
 
@@ -3882,19 +4081,59 @@ export function runAIClubManagement(
       if (
         clubToClubTransfersCount < MAX_CLUB_TO_CLUB_PER_MD &&
         club.budget > 100_000 &&
-        Math.random() < (isRichClub ? 0.92 : behindSeasonQuota ? 0.82 : 0.75)
+        Math.random() <
+          (aiTier === 'ELITE'
+            ? 0.95
+            : aiTier === 'UNDERPERFORMING'
+            ? 0.56
+            : isRichClub
+            ? 0.92
+            : behindSeasonQuota
+            ? 0.82
+            : 0.75)
       ) {
         const buyerCountry = clubCountryById.get(club.id) ?? getCountryByLeagueId(club.leagueId).code;
-        const maxRepReach = isUltraRich
-          ? club.reputation + 24
-          : isRichClub
-          ? club.reputation + 16
-          : club.reputation + 11;
-        const maxBudgetShare = isUltraRich ? 0.65 : isRichClub ? 0.55 : 0.45;
-        const maxWageShare = isUltraRich ? 0.28 : isRichClub ? 0.2 : 0.16;
+        const tierRepBonus = aiTier === 'ELITE' ? 6 : aiTier === 'UNDERPERFORMING' ? -4 : 1;
+        const maxRepReach =
+          (isUltraRich
+            ? club.reputation + 24
+            : isRichClub
+            ? club.reputation + 16
+            : club.reputation + 11) + tierRepBonus;
+        const maxBudgetShare =
+          aiTier === 'ELITE'
+            ? isUltraRich
+              ? 0.72
+              : 0.62
+            : aiTier === 'UNDERPERFORMING'
+            ? 0.34
+            : isUltraRich
+            ? 0.65
+            : isRichClub
+            ? 0.55
+            : 0.45;
+        const maxWageShare =
+          aiTier === 'ELITE'
+            ? isUltraRich
+              ? 0.3
+              : 0.24
+            : aiTier === 'UNDERPERFORMING'
+            ? 0.13
+            : isUltraRich
+            ? 0.28
+            : isRichClub
+            ? 0.2
+            : 0.16;
         const minTargetOvr = Math.max(
-          52,
-          Math.round(avgTop11) - (behindSeasonQuota || squadNeeds.urgentPositions.size > 0 ? 4 : 1)
+          50,
+          Math.round(avgTop11) +
+            (aiTier === 'ELITE'
+              ? -1
+              : aiTier === 'UNDERPERFORMING'
+              ? -6
+              : behindSeasonQuota || squadNeeds.urgentPositions.size > 0
+              ? -3
+              : -1)
         );
 
         const scoredCandidates: { player: Player; score: number }[] = [];
@@ -3941,16 +4180,42 @@ export function runAIClubManagement(
             p.secondaryPositions.some((sp) => squadNeeds.neededPositions.has(sp));
           const isOverstocked = squadNeeds.overstockedPositions.has(p.position);
 
-          const needScore = isUrgent ? 22 : isNeeded ? 12 : isOverstocked ? -12 : 0;
-          const youthBonus = p.age <= 24 ? 4 : p.age >= 33 ? -4 : 0;
-          const totalScore = p.overall + needScore + youthBonus + Math.random() * 5;
+          const needScore =
+            aiTier === 'ELITE'
+              ? isUrgent
+                ? 26
+                : isNeeded
+                ? 15
+                : isOverstocked
+                ? -16
+                : 0
+              : aiTier === 'UNDERPERFORMING'
+              ? isUrgent
+                ? 10
+                : isNeeded
+                ? 6
+                : isOverstocked
+                ? -4
+                : 0
+              : isUrgent
+              ? 22
+              : isNeeded
+              ? 12
+              : isOverstocked
+              ? -12
+              : 0;
+          const youthBonus = p.age <= 24 ? (aiTier === 'ELITE' ? 6 : 4) : p.age >= 33 ? -4 : 0;
+          const noise = aiTier === 'ELITE' ? Math.random() * 2.5 : aiTier === 'UNDERPERFORMING' ? Math.random() * 12 : Math.random() * 5;
+          const ovrWeight = aiTier === 'ELITE' ? p.overall * 1.2 : p.overall;
+          const totalScore = ovrWeight + needScore + youthBonus + noise;
           scoredCandidates.push({ player: p, score: totalScore });
           if (scoredCandidates.length >= 24) break;
         }
 
         if (scoredCandidates.length > 0 && makeRoomIfFull()) {
           scoredCandidates.sort((a, b) => b.score - a.score);
-          const topPool = scoredCandidates.slice(0, Math.min(6, scoredCandidates.length));
+          const pickWidth = aiTier === 'ELITE' ? 2 : aiTier === 'UNDERPERFORMING' ? 10 : 5;
+          const topPool = scoredCandidates.slice(0, Math.min(pickWidth, scoredCandidates.length));
           const target = topPool[Math.floor(Math.random() * topPool.length)].player;
           const sellerClubId = target.clubId;
           const sellerClub = sellerClubId ? clubById.get(sellerClubId) : undefined;

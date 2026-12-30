@@ -60,6 +60,7 @@ export function TransferView() {
     players,
     registeredForeignIds,
     transferListedIds,
+    autoTransferListConfig,
     recentlySignedPlayers,
     pendingTransfers,
     hiredScouts,
@@ -69,6 +70,8 @@ export function TransferView() {
     transferNews,
     sellUserPlayer,
     toggleTransferList,
+    setAutoTransferListConfig,
+    applyAutoTransferListNow,
     hireScout,
     fireScout,
     assignScoutToSearch,
@@ -81,9 +84,14 @@ export function TransferView() {
   >('ALL');
   const [newsLeagueFilter, setNewsLeagueFilter] = useState<string>('ALL');
   const [scoutZone, setScoutZone] = useState<'ALL' | 'GK' | 'DEF' | 'MID' | 'ATK'>('ALL');
+  const [scoutMinAge, setScoutMinAge] = useState<number>(16);
   const [scoutMaxAge, setScoutMaxAge] = useState<number>(23);
-  const [scoutMinOvr, setScoutMinOvr] = useState<number>(65);
+  const [scoutMinOvr, setScoutMinOvr] = useState<number>(55);
+  const [scoutMaxOvr, setScoutMaxOvr] = useState<number>(74);
+  const [scoutNationality, setScoutNationality] = useState<string>('ALL');
+  const [scoutMaxMvEur, setScoutMaxMvEur] = useState<number>(0);
   const [scoutFeedback, setScoutFeedback] = useState<string | null>(null);
+  const [autoSellMsg, setAutoSellMsg] = useState<string | null>(null);
   const availableScouts = useMemo(() => generateAvailableScouts(), []);
   const [search, setSearch] = useState('');
   const [zoneFilter, setZoneFilter] = useState('ALL');
@@ -891,6 +899,108 @@ export function TransferView() {
 
       {/* Contracts & Sell Tab */}
       {tab === 'contracts' && (
+        <div className="space-y-4">
+          {/* Auto Transfer-List Criteria Panel */}
+          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
+              <div>
+                <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                  Auto Masuk Daftar Jual (Kriteria Skuad)
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  Masukkan pemain ke Daftar Jual otomatis jika memenuhi salah satu kriteria di bawah
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoTransferListConfig.excludeStartingXi}
+                    onChange={(e) =>
+                      setAutoTransferListConfig({ excludeStartingXi: e.target.checked })
+                    }
+                    className="accent-emerald-600"
+                  />
+                  <span>Kecuali Starting XI</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const res = applyAutoTransferListNow();
+                    setAutoSellMsg(res.message);
+                  }}
+                  className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Terapkan Sekarang
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <label className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-zinc-500">OVR ≤ (0=Off)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={autoTransferListConfig.maxOvr ?? 0}
+                  onChange={(e) =>
+                    setAutoTransferListConfig({ maxOvr: Math.max(0, Number(e.target.value)) })
+                  }
+                  className="w-full p-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-zinc-500">Usia ≥ (0=Off)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={45}
+                  value={autoTransferListConfig.minAge ?? 0}
+                  onChange={(e) =>
+                    setAutoTransferListConfig({ minAge: Math.max(0, Number(e.target.value)) })
+                  }
+                  className="w-full p-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-zinc-500">Potensi ≤ (0=Off)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={99}
+                  value={autoTransferListConfig.maxPotential ?? 0}
+                  onChange={(e) =>
+                    setAutoTransferListConfig({
+                      maxPotential: Math.max(0, Number(e.target.value)),
+                    })
+                  }
+                  className="w-full p-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-mono uppercase text-zinc-500">Sisa Kontrak ≤ Thn</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={5}
+                  value={autoTransferListConfig.maxContractYears ?? 0}
+                  onChange={(e) =>
+                    setAutoTransferListConfig({
+                      maxContractYears: Math.max(0, Number(e.target.value)),
+                    })
+                  }
+                  className="w-full p-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono"
+                />
+              </label>
+            </div>
+            {autoSellMsg && (
+              <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                {autoSellMsg}
+              </div>
+            )}
+          </section>
+
         <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden space-y-2">
           {sellMsg && (
             <div className="mx-3 mt-3 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 text-xs font-semibold">
@@ -1066,6 +1176,7 @@ export function TransferView() {
             </table>
           </div>
         </section>
+        </div>
       )}
 
       {/* Scouting (Pencari Bakat) Tab */}
@@ -1107,11 +1218,16 @@ export function TransferView() {
             ) : (
               <div className="space-y-3">
                 {/* Search Criteria Bar */}
-                <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none space-y-2">
-                  <div className="text-[10px] font-mono font-bold uppercase text-zinc-500">
-                    Kriteria Misi Pencarian Bakat (2 Pekan)
+                <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[10px] font-mono font-bold uppercase text-zinc-500">
+                      Kriteria Misi Pencarian Bakat (2 Pekan)
+                    </div>
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
+                      Scout 4★–5★ fokus menemukan hidden gem &amp; wonderkid berpotensi tinggi sesuai filter
+                    </span>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 text-xs">
                     <label className="space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500">ZONA</span>
                       <select
@@ -1129,13 +1245,25 @@ export function TransferView() {
                       </select>
                     </label>
                     <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">MIN USIA</span>
+                      <input
+                        type="number"
+                        min={15}
+                        max={40}
+                        value={scoutMinAge}
+                        onChange={(e) => setScoutMinAge(Number(e.target.value))}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500">MAX USIA</span>
                       <select
                         value={scoutMaxAge}
                         onChange={(e) => setScoutMaxAge(Number(e.target.value))}
                         className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
                       >
-                        <option value={20}>≤ 20 th</option>
+                        <option value={19}>≤ 19 th</option>
+                        <option value={21}>≤ 21 th</option>
                         <option value={23}>≤ 23 th</option>
                         <option value={26}>≤ 26 th</option>
                         <option value={35}>Bebas</option>
@@ -1143,15 +1271,53 @@ export function TransferView() {
                     </label>
                     <label className="space-y-1">
                       <span className="text-[10px] font-mono text-zinc-500">MIN OVR</span>
-                      <select
+                      <input
+                        type="number"
+                        min={45}
+                        max={95}
                         value={scoutMinOvr}
                         onChange={(e) => setScoutMinOvr(Number(e.target.value))}
                         className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">MAX OVR SKRG</span>
+                      <input
+                        type="number"
+                        min={50}
+                        max={99}
+                        value={scoutMaxOvr}
+                        onChange={(e) => setScoutMaxOvr(Number(e.target.value))}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">NEGARA</span>
+                      <select
+                        value={scoutNationality}
+                        onChange={(e) => setScoutNationality(e.target.value)}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
                       >
-                        <option value={58}>58+</option>
-                        <option value={65}>65+</option>
-                        <option value={72}>72+</option>
-                        <option value={78}>78+</option>
+                        <option value="ALL">Semua Negara</option>
+                        {allNationalities.map((nat) => (
+                          <option key={nat.code} value={nat.code}>
+                            {nat.name} ({nat.code})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-mono text-zinc-500">MAX HARGA</span>
+                      <select
+                        value={scoutMaxMvEur}
+                        onChange={(e) => setScoutMaxMvEur(Number(e.target.value))}
+                        className="w-full p-1.5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-700 font-mono"
+                      >
+                        <option value={0}>Bebas</option>
+                        <option value={500_000}>≤ {formatMoney(500_000, currency)}</option>
+                        <option value={1_500_000}>≤ {formatMoney(1_500_000, currency)}</option>
+                        <option value={5_000_000}>≤ {formatMoney(5_000_000, currency)}</option>
+                        <option value={15_000_000}>≤ {formatMoney(15_000_000, currency)}</option>
                       </select>
                     </label>
                   </div>
@@ -1197,8 +1363,12 @@ export function TransferView() {
                             onClick={() => {
                               const res = assignScoutToSearch(sc.id, {
                                 searchZone: scoutZone,
+                                minAge: scoutMinAge > 15 ? scoutMinAge : undefined,
                                 maxAge: scoutMaxAge < 35 ? scoutMaxAge : undefined,
-                                minOvr: scoutMinOvr,
+                                minOvr: scoutMinOvr > 45 ? scoutMinOvr : undefined,
+                                maxOvr: scoutMaxOvr < 99 ? scoutMaxOvr : undefined,
+                                nationality: scoutNationality !== 'ALL' ? scoutNationality : undefined,
+                                maxMarketValueEur: scoutMaxMvEur > 0 ? scoutMaxMvEur : undefined,
                               });
                               setScoutFeedback(res.message);
                             }}

@@ -1,5 +1,18 @@
-const CACHE_NAME = 'pitchboss-offline-v2';
-const PRECACHE_URLS = ['/', '/data/packs/index.json', '/icons/icon.svg'];
+const CACHE_NAME = 'pitchboss-offline-v3';
+const PRECACHE_URLS = [
+  '/',
+  '/dashboard',
+  '/squad',
+  '/transfers',
+  '/club',
+  '/competitions',
+  '/inbox',
+  '/calendar',
+  '/matchday',
+  '/settings',
+  '/data/packs/index.json',
+  '/icons/icon.svg',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

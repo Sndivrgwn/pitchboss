@@ -27,7 +27,11 @@ import { POSITIONS } from '@/lib/types/game';
 import { convertFromEur, formatMoney } from '@/lib/utils/currency';
 import { POSITION_ZONE } from '@/lib/utils/positions';
 
-export function ClubProfileView() {
+interface ClubProfileViewProps {
+  clubId?: string | null;
+}
+
+export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
   const {
     currency,
     season,
@@ -39,6 +43,8 @@ export function ClubProfileView() {
     cupMatches,
     afcTournaments,
     transferNews,
+    clubFinishHistory,
+    clubTransferArchive,
     scoutReports,
     clubSpendBySeason,
     inspectedClubId,
@@ -52,12 +58,12 @@ export function ClubProfileView() {
   const [xiMode, setXiMode] = useState<'formation' | 'list'>('formation');
   const [xiBadgeMode, setXiBadgeMode] = useState<PitchBadgeMode>('rating');
   const [squadSortBy, setSquadSortBy] = useState<
-    'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+    'nationality' | 'name' | 'position' | 'age' | 'apps' | 'overall' | 'marketValue' | 'wage'
   >('overall');
   const [squadSortDir, setSquadSortDir] = useState<'asc' | 'desc'>('desc');
 
   const toggleSquadSort = (
-    field: 'nationality' | 'name' | 'position' | 'age' | 'overall' | 'marketValue' | 'wage'
+    field: 'nationality' | 'name' | 'position' | 'age' | 'apps' | 'overall' | 'marketValue' | 'wage'
   ) => {
     if (squadSortBy === field) {
       setSquadSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -69,7 +75,8 @@ export function ClubProfileView() {
     }
   };
 
-  const club = clubs.find((c) => c.id === inspectedClubId);
+  const activeClubId = clubId ?? inspectedClubId;
+  const club = clubs.find((c) => c.id === activeClubId);
   const league = leagues.find((l) => l.id === club?.leagueId);
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
 
@@ -92,6 +99,9 @@ export function ClubProfileView() {
           return (POSITIONS.indexOf(a.position) - POSITIONS.indexOf(b.position)) * dir;
         }
         if (squadSortBy === 'age') return (a.age - b.age) * dir || b.overall - a.overall;
+        if (squadSortBy === 'apps') {
+          return (a.seasonStats.appearances - b.seasonStats.appearances) * dir || b.overall - a.overall;
+        }
         if (squadSortBy === 'marketValue') return (a.marketValue - b.marketValue) * dir;
         if (squadSortBy === 'wage') return (a.wage - b.wage) * dir;
         return (a.overall - b.overall) * dir || b.potential - a.potential;
@@ -186,13 +196,17 @@ export function ClubProfileView() {
   const transferSeasons = useMemo(() => {
     if (!club) return [season];
     const set = new Set<string>([season]);
+    const archived = clubTransferArchive[club.id];
+    if (archived) {
+      for (const sn of Object.keys(archived)) set.add(sn);
+    }
     for (const tr of transferNews) {
       if (tr.toClubName === club.name || tr.fromClubName === club.name) {
         set.add(tr.season);
       }
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [club, transferNews, season]);
+  }, [club, clubTransferArchive, transferNews, season]);
 
   const activeTransferSeason = transferSeasons.includes(transferSeasonFilter)
     ? transferSeasonFilter
@@ -200,16 +214,26 @@ export function ClubProfileView() {
 
   const clubTransfersForSeason = useMemo(() => {
     if (!club) return { incoming: [], outgoing: [], totalInFee: 0, totalOutFee: 0 };
-    const filtered = transferNews.filter((tr) => tr.season === activeTransferSeason);
-    const incoming = filtered.filter((tr) => tr.toClubName === club.name);
-    const outgoing = filtered.filter((tr) => tr.fromClubName === club.name);
+    const archivedForSeason = clubTransferArchive[club.id]?.[activeTransferSeason] ?? [];
+    const liveForSeason = transferNews.filter(
+      (tr) =>
+        tr.season === activeTransferSeason &&
+        (tr.toClubName === club.name || tr.fromClubName === club.name)
+    );
+    const mergedMap = new Map<string, (typeof transferNews)[number]>();
+    for (const tr of [...liveForSeason, ...archivedForSeason]) {
+      if (!mergedMap.has(tr.id)) mergedMap.set(tr.id, tr);
+    }
+    const merged = Array.from(mergedMap.values()).sort((a, b) => b.matchday - a.matchday);
+    const incoming = merged.filter((tr) => tr.toClubName === club.name);
+    const outgoing = merged.filter((tr) => tr.fromClubName === club.name);
     return {
       incoming,
       outgoing,
       totalInFee: incoming.reduce((s, t) => s + t.feeEur, 0),
       totalOutFee: outgoing.reduce((s, t) => s + t.feeEur, 0),
     };
-  }, [club, transferNews, activeTransferSeason]);
+  }, [club, clubTransferArchive, transferNews, activeTransferSeason]);
 
   const clubSpendCurrent = useMemo(() => {
     if (!club) return { transferSpentEur: 0, transferReceivedEur: 0, facilitySpentEur: 0, wageSpentEur: 0 };
@@ -617,6 +641,145 @@ export function ClubProfileView() {
             </div>
           </section>
           </div>
+
+          {/* Club OVR Trend Chart & Season Finish History */}
+          {(() => {
+            const historyList = clubFinishHistory[club.id] ?? [];
+            const avgSquadOvrNow =
+              squad.length > 0
+                ? Number((squad.reduce((s, p) => s + p.overall, 0) / squad.length).toFixed(1))
+                : xiOvr;
+            const ovrChartData = [
+              ...[...historyList].reverse().map((h) => ({
+                season: h.season.replace(/^20(\d{2})\/20(\d{2})$/, '$1/$2'),
+                xiOvr: h.avgXiOvr,
+                squadOvr: h.avgSquadOvr,
+              })),
+              {
+                season: `${season.replace(/^20(\d{2})\/20(\d{2})$/, '$1/$2')}*`,
+                xiOvr,
+                squadOvr: avgSquadOvrNow,
+              },
+            ];
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+                  <div>
+                    <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                      Grafik Perkembangan OVR Tim
+                    </h2>
+                    <p className="text-[11px] text-zinc-400">
+                      Tren rata-rata OVR Starting XI &amp; Skuad {club.name} lintas musim
+                    </p>
+                  </div>
+                  <div className="h-56 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={ovrChartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="clubXiOvrGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.02} />
+                          </linearGradient>
+                          <linearGradient id="clubSqOvrGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#6366f1" stopOpacity={0.02} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#27272a25" />
+                        <XAxis dataKey="season" tick={{ fontSize: 11 }} />
+                        <YAxis domain={['dataMin - 4', 'dataMax + 3']} tick={{ fontSize: 10 }} width={36} />
+                        <Tooltip
+                          contentStyle={{
+                            fontSize: '12px',
+                            borderRadius: 0,
+                            borderColor: '#3f3f46',
+                            backgroundColor: '#111418',
+                            color: '#f4f4f5',
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="xiOvr"
+                          name="OVR Starting XI"
+                          stroke="#10b981"
+                          strokeWidth={2.5}
+                          fill="url(#clubXiOvrGrad)"
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="squadOvr"
+                          name="OVR Rata-rata Skuad"
+                          stroke="#6366f1"
+                          strokeWidth={2}
+                          fill="url(#clubSqOvrGrad)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </section>
+
+                <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+                  <div>
+                    <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                      Riwayat Finish Liga Klub
+                    </h2>
+                    <p className="text-[11px] text-zinc-400">
+                      Rekam jejak posisi akhir &amp; poin {club.name} di liga per musim
+                    </p>
+                  </div>
+                  {historyList.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800">
+                      Belum ada riwayat akhir musim tercatat. Peringkat finish akan terekam otomatis setiap akhir musim.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                            <th className="py-1.5 text-left">Musim</th>
+                            <th className="py-1.5 text-left">Kompetisi</th>
+                            <th className="py-1.5 text-right">Finish</th>
+                            <th className="py-1.5 text-right">Poin</th>
+                            <th className="py-1.5 text-right">OVR XI</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+                          {historyList.map((h) => (
+                            <tr key={`${h.season}-${h.leagueId}`}>
+                              <td className="py-1.5 font-mono font-bold">{h.season}</td>
+                              <td className="py-1.5 text-zinc-600 dark:text-zinc-300 truncate max-w-[140px]">
+                                {h.leagueName}
+                              </td>
+                              <td className="py-1.5 text-right font-mono font-black">
+                                <span
+                                  className={
+                                    h.rank === 1
+                                      ? 'text-amber-500'
+                                      : h.rank <= 3
+                                      ? 'text-emerald-600 dark:text-emerald-400'
+                                      : h.rank >= h.totalTeams - 2
+                                      ? 'text-red-500'
+                                      : ''
+                                  }
+                                >
+                                  #{h.rank}
+                                </span>
+                                <span className="text-[10px] text-zinc-400">/{h.totalTeams}</span>
+                              </td>
+                              <td className="py-1.5 text-right font-mono">{h.points}</td>
+                              <td className="py-1.5 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                {h.avgXiOvr}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -813,6 +976,13 @@ export function ClubProfileView() {
                   Usia {squadSortBy === 'age' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
                 </th>
                 <th
+                  onClick={() => toggleSquadSort('apps')}
+                  className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                  title="Jumlah penampilan musim ini"
+                >
+                  Main {squadSortBy === 'apps' ? (squadSortDir === 'asc' ? '↑' : '↓') : ''}
+                </th>
+                <th
                   onClick={() => toggleSquadSort('overall')}
                   className="py-2.5 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
                 >
@@ -850,6 +1020,9 @@ export function ClubProfileView() {
                   </td>
                   <td className="py-2 px-1.5 font-mono">{p.position}</td>
                   <td className="py-2 px-1.5 text-right font-mono">{p.age}</td>
+                  <td className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-600 dark:text-zinc-300">
+                    {p.seasonStats.appearances}
+                  </td>
                   <td className="py-2 px-1.5 text-right font-mono font-black">
                     {p.overall}{' '}
                     {isOwnClub ? (

@@ -1,43 +1,46 @@
 'use client';
 
 import { useEffect } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
-import { AppShell } from '@/components/AppShell';
+import { useRouter } from 'next/navigation';
 import { ClubPicker } from '@/components/ClubPicker';
-import { CalendarView } from '@/components/views/CalendarView';
-import { ClubManagementView } from '@/components/views/ClubManagementView';
-import { ClubProfileView } from '@/components/views/ClubProfileView';
-import { CompetitionsView } from '@/components/views/CompetitionsView';
-import { DashboardView } from '@/components/views/DashboardView';
-import { MatchdayView } from '@/components/views/MatchdayView';
-import { NewsInboxView } from '@/components/views/NewsInboxView';
-import { PlayerProfileView } from '@/components/views/PlayerProfileView';
-import { SettingsView } from '@/components/views/SettingsView';
-import { SquadTacticsView } from '@/components/views/SquadTacticsView';
-import { TransferView } from '@/components/views/TransferView';
 import { getT } from '@/lib/i18n/translations';
-import { VIEW_TRANSITION } from '@/lib/motion';
+import { registerNavigator } from '@/lib/navigation/routes';
 import { useGameStore } from '@/lib/store/useGameStore';
 
 export default function HomePage() {
+  const router = useRouter();
   const {
     initApp,
     baseDb,
     loadingBaseDb,
     baseDbError,
     userClubId,
-    activeTab,
     language,
-    gameOverReason,
-    exitToClubPicker,
   } = useGameStore();
   const t = getT(language);
 
   useEffect(() => {
-    initApp();
-  }, [initApp]);
+    registerNavigator({
+      push: (href) => router.push(href),
+      replace: (href) => router.replace(href),
+      back: () => router.back(),
+    });
+    return () => registerNavigator(null);
+  }, [router]);
 
-  if (loadingBaseDb || (!baseDb && !baseDbError)) {
+  useEffect(() => {
+    if (!baseDb && !loadingBaseDb && !baseDbError) {
+      void initApp();
+    }
+  }, [baseDb, loadingBaseDb, baseDbError, initApp]);
+
+  useEffect(() => {
+    if (userClubId) {
+      router.replace('/dashboard');
+    }
+  }, [userClubId, router]);
+
+  if (loadingBaseDb || (!baseDb && !baseDbError) || userClubId) {
     return (
       <div
         className="min-h-screen flex items-center justify-center p-6"
@@ -72,53 +75,5 @@ export default function HomePage() {
     );
   }
 
-  if (!userClubId) {
-    return <ClubPicker />;
-  }
-
-  if (gameOverReason) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-zinc-950 text-white">
-        <div className="max-w-md w-full border border-red-600 bg-[#13161B] p-7 text-center space-y-4">
-          <div className="text-xs font-mono uppercase tracking-widest text-red-500 font-black">
-            GAME OVER • PAILIT
-          </div>
-          <h1 className="text-2xl font-black tracking-tight">Klub Dinyatakan Bangkrut</h1>
-          <p className="text-xs text-zinc-300 leading-relaxed">{gameOverReason}</p>
-          <button
-            onClick={exitToClubPicker}
-            className="w-full py-3 bg-red-600 hover:bg-red-700 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
-          >
-            Kembali ke Menu &amp; Mulai Karier Baru
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <AppShell>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={activeTab}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -4 }}
-          transition={VIEW_TRANSITION}
-        >
-          {activeTab === 'dashboard' && <DashboardView />}
-          {activeTab === 'squad' && <SquadTacticsView />}
-          {activeTab === 'calendar' && <CalendarView />}
-          {activeTab === 'transfers' && <TransferView />}
-          {activeTab === 'inbox' && <NewsInboxView />}
-          {activeTab === 'club' && <ClubManagementView />}
-          {activeTab === 'competitions' && <CompetitionsView />}
-          {activeTab === 'matchday' && <MatchdayView />}
-          {activeTab === 'settings' && <SettingsView />}
-          {activeTab === 'player_profile' && <PlayerProfileView />}
-          {activeTab === 'club_profile' && <ClubProfileView />}
-        </motion.div>
-      </AnimatePresence>
-    </AppShell>
-  );
+  return <ClubPicker />;
 }

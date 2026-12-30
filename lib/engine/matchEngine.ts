@@ -14,10 +14,11 @@ import { getEffectiveSlotRating, getPositionFit, POSITION_ZONE } from '@/lib/uti
 
 /**
  * Assigns each AI club a distinct natural formation (instead of every club using 4-3-3)
- * based on a deterministic hash of club ID + reputation.
+ * based on a deterministic hash of club ID + reputation + optional season salt so AI
+ * clubs evolve their tactical identity across seasons.
  */
-export function pickClubNaturalFormation(club: Club): FormationId {
-  let hash = 0;
+export function pickClubNaturalFormation(club: Club, seasonSalt = 0): FormationId {
+  let hash = seasonSalt * 131;
   for (let i = 0; i < club.id.length; i++) {
     hash = (hash * 31 + club.id.charCodeAt(i)) | 0;
   }
@@ -41,11 +42,9 @@ function estimateSquadTop11Ovr(squad: Player[]): number {
 }
 
 /**
- * Dynamically adapts an AI club's formation & mentality to its opponent:
- * - Huge underdog -> parks the bus (5-3-2 / 4-1-4-1 + DEF)
- * - Slight underdog -> DEF with natural formation
- * - Clear favorite -> ATT with attacking formation
- * - Even match -> natural formation + BAL (or ATT at home for ambitious clubs)
+ * Dynamically adapts an AI club's formation & mentality to its opponent AND varies
+ * match-to-match based on squad profile, venue, form, and opponent hash so AI teams
+ * don't play the exact same formation every single match or season.
  */
 export function computeAdaptiveAITactics(
   aiClub: Club,
@@ -55,26 +54,63 @@ export function computeAdaptiveAITactics(
 ): { formation: FormationId; mentality: Mentality } {
   const aiOvr = estimateSquadTop11Ovr(aiSquad);
   const oppOvr = estimateSquadTop11Ovr(oppSquad);
-  const effectiveDiff = aiOvr - oppOvr + (isHome ? 1.5 : -1.5);
+  const effectiveDiff = aiOvr - oppOvr + (isHome ? 2.0 : -1.8);
   const natural = aiClub.tactics?.formation ?? pickClubNaturalFormation(aiClub);
 
-  if (effectiveDiff <= -7) {
-    // Clearly outmatched: full defensive setup
-    const defForm: FormationId = natural === '3-5-2' || natural === '5-3-2' ? '5-3-2' : '4-1-4-1';
+  // Match-level tactical variation seed (derived from club, opponent strength & recent form)
+  const formStr = (aiClub.recentForm ?? []).join('');
+  let matchHash = Math.round(oppOvr * 10) + (isHome ? 17 : 53) + formStr.length * 7;
+  for (let i = 0; i < aiClub.id.length; i++) {
+    matchHash = (matchHash * 31 + aiClub.id.charCodeAt(i)) | 0;
+  }
+  for (let i = 0; i < formStr.length; i++) {
+    matchHash = (matchHash * 17 + formStr.charCodeAt(i)) | 0;
+  }
+  const roll = Math.abs(matchHash) % 100;
+
+  // Count healthy strikers/wingers/CBs to avoid picking formations the squad can't field
+  const fitCount = (positions: string[]) =>
+    aiSquad.filter(
+      (p) => p.injuryWeeks === 0 && p.suspendedMatches === 0 && positions.includes(p.position)
+    ).length;
+  const cbCount = fitCount(['CB']);
+  const stCount = fitCount(['ST', 'CF']);
+  const wingCount = fitCount(['LW', 'RW', 'LM', 'RM']);
+
+  const pickFromPool = (pool: FormationId[]): FormationId => {
+    const viable = pool.filter((f) => {
+      if ((f === '3-5-2' || f === '5-3-2') && cbCount < 3) return false;
+      if ((f === '4-4-2' || f === '3-5-2' || f === '5-3-2') && stCount < 2) return false;
+      if ((f === '4-3-3' || f === '4-2-3-1') && wingCount < 2) return false;
+      return true;
+    });
+    const list = viable.length > 0 ? viable : [natural];
+    return list[Math.abs(matchHash) % list.length];
+  };
+
+  if (effectiveDiff <= -6.5) {
+    const defForm = pickFromPool(['5-3-2', '4-1-4-1', '4-4-2']);
     return { formation: defForm, mentality: 'DEF' };
   }
-  if (effectiveDiff <= -2.5) {
-    return { formation: natural, mentality: 'DEF' };
+  if (effectiveDiff <= -2.2) {
+    const form = roll < 45 ? pickFromPool(['4-1-4-1', '4-4-2', '5-3-2', natural]) : natural;
+    return { formation: form, mentality: roll < 22 && isHome ? 'BAL' : 'DEF' };
   }
-  if (effectiveDiff >= 5.5) {
-    const attForm: FormationId =
-      natural === '5-3-2' || natural === '4-1-4-1' ? '4-3-3' : natural;
+  if (effectiveDiff >= 5.0) {
+    const attForm = pickFromPool(['4-3-3', '4-2-3-1', '3-5-2', '4-4-2']);
     return { formation: attForm, mentality: 'ATT' };
   }
-  if (effectiveDiff >= 1.5 && isHome && aiClub.reputation >= 74) {
-    return { formation: natural, mentality: 'ATT' };
+  if (effectiveDiff >= 1.2 && isHome && (aiClub.reputation >= 72 || roll < 38)) {
+    const form = roll < 45 ? pickFromPool(['4-3-3', '4-2-3-1', '3-5-2', natural]) : natural;
+    return { formation: form, mentality: 'ATT' };
   }
-  return { formation: natural, mentality: 'BAL' };
+  // Even match: ~40% chance AI tweaks shape tactically for the specific opponent
+  const evenForm =
+    roll < 40 ? pickFromPool(['4-2-3-1', '4-3-3', '4-4-2', '3-5-2', '4-1-4-1']) : natural;
+  const recentLosses = (aiClub.recentForm ?? []).slice(-3).filter((r) => r === 'L').length;
+  const evenMentality: Mentality =
+    recentLosses >= 2 && !isHome ? 'DEF' : isHome && roll < 25 ? 'ATT' : 'BAL';
+  return { formation: evenForm, mentality: evenMentality };
 }
 
 /**
@@ -455,9 +491,17 @@ interface TeamSectorRatings {
   mid: number;
   def: number;
   gk: number;
+  matchWeightBonus: number;
   activePlayerIds: string[];
 }
 
+/**
+ * Computes multi-source match weight modifiers beyond raw OVR:
+ * - Recent 5-match Form (-1.6 .. +1.6)
+ * - Average Squad Morale (-2.0 .. +1.6)
+ * - Collective Live Stamina / Sharpness (-1.8 .. +0.8)
+ * - Positional Chemistry / Tactical Fit (-1.5 .. +1.1)
+ */
 function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
   const formDef = FORMATIONS[team.formation];
   let atkSum = 0;
@@ -467,6 +511,9 @@ function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
   let defSum = 0;
   let defCnt = 0;
   let gkRating = 45;
+  let moraleSum = 0;
+  let staminaSum = 0;
+  let fitSum = 0;
   const activePlayerIds: string[] = [];
 
   for (const slot of formDef.slots) {
@@ -476,7 +523,12 @@ function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
     if (!p) continue;
 
     activePlayerIds.push(pid);
-    const eff = getEffectiveSlotRating(p, slot.position, team.liveStamina[pid]);
+    const liveStam = team.liveStamina[pid] ?? p.stamina;
+    const eff = getEffectiveSlotRating(p, slot.position, liveStam);
+    const fitMult = getPositionFit(p, slot.position).multiplier;
+    moraleSum += p.morale ?? 70;
+    staminaSum += liveStam;
+    fitSum += fitMult;
     const zone = POSITION_ZONE[slot.position];
 
     if (zone === 'GK') {
@@ -510,6 +562,44 @@ function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
   const missingPlayers = Math.max(0, 11 - activePlayerIds.length);
   const manPenalty = Math.max(0.6, 1 - missingPlayers * 0.085);
 
+  // Multi-source Match Weight calculations
+  const n = Math.max(1, activePlayerIds.length);
+  const avgMorale = moraleSum / n;
+  const avgStamina = staminaSum / n;
+  const avgFit = fitSum / n;
+
+  // 1) Form weight from last 5 matches (W=+1, D=0, L=-1)
+  const recentForm = (team.club.recentForm ?? []).slice(-5);
+  const formRaw =
+    recentForm.length > 0
+      ? recentForm.reduce((acc: number, r: 'W' | 'D' | 'L') => acc + (r === 'W' ? 1 : r === 'L' ? -1 : 0), 0) /
+        recentForm.length
+      : 0;
+  const formWeight = formRaw * 1.6; // -1.6 .. +1.6
+
+  // 2) Team morale weight
+  const moraleWeight = Math.max(-2.0, Math.min(1.6, (avgMorale - 70) * 0.055));
+
+  // 3) Collective fitness/stamina sharpness weight
+  const fitnessWeight =
+    avgStamina >= 78
+      ? Math.min(0.8, (avgStamina - 78) * 0.04)
+      : avgStamina < 62
+      ? Math.max(-1.8, (avgStamina - 62) * 0.09)
+      : 0;
+
+  // 4) Positional chemistry weight (reward natural XI, penalize makeshift out-of-position XI)
+  const chemistryWeight =
+    avgFit >= 0.99
+      ? 1.1
+      : avgFit >= 0.96
+      ? 0.45
+      : avgFit < 0.92
+      ? Math.max(-1.5, (avgFit - 0.92) * 18)
+      : 0;
+
+  const matchWeightBonus = formWeight + moraleWeight + fitnessWeight + chemistryWeight;
+
   // Genuine mentality tactical weight (DEF = solid low-block, ATT = high-risk attacking pressure)
   const mentalityMod =
     team.mentality === 'ATT'
@@ -530,10 +620,11 @@ function evaluateTeamRatings(team: LiveTeamState): TeamSectorRatings {
   const fm = formMod[team.formation];
 
   return {
-    atk: (atkCnt > 0 ? atkSum / atkCnt : 45) * mentalityMod.atk * fm.atk * manPenalty,
-    mid: (midCnt > 0 ? midSum / midCnt : 45) * mentalityMod.mid * fm.mid * manPenalty,
-    def: (defCnt > 0 ? defSum / defCnt : 45) * mentalityMod.def * fm.def * manPenalty,
-    gk: gkRating,
+    atk: (atkCnt > 0 ? atkSum / atkCnt : 45) * mentalityMod.atk * fm.atk * manPenalty + matchWeightBonus * 0.45,
+    mid: (midCnt > 0 ? midSum / midCnt : 45) * mentalityMod.mid * fm.mid * manPenalty + matchWeightBonus * 0.55,
+    def: (defCnt > 0 ? defSum / defCnt : 45) * mentalityMod.def * fm.def * manPenalty + matchWeightBonus * 0.4,
+    gk: gkRating + moraleWeight * 0.35,
+    matchWeightBonus,
     activePlayerIds,
   };
 }
@@ -834,7 +925,37 @@ export function stepMatchMinute(
 
   const homeR = evaluateTeamRatings(state.home);
   const awayR = evaluateTeamRatings(state.away);
-  const homeAdv = options.neutralVenue ? 0 : 1.4;
+
+  // Dynamic Home Advantage Match Weight:
+  // Combines base home crowd edge + stadium facility level + stadium capacity atmosphere (+2.4 .. +4.6)
+  const homeStadLevel = state.home.club.facilities?.stadium ?? 1;
+  const homeStadCap = state.home.club.stadiumCapacity ?? 15_000;
+  const homeAdv = options.neutralVenue
+    ? 0
+    : 2.4 +
+      Math.min(1.4, Math.max(0, homeStadLevel - 1) * 0.14) +
+      Math.min(0.8, (homeStadCap / 60_000) * 0.8);
+
+  // Tactical counter-mentality rock-paper-scissors weight:
+  // ATT pressures BAL, BAL controls DEF, DEF counters ATT
+  const tacticalMatchupEdge =
+    state.home.mentality === 'ATT' && state.away.mentality === 'BAL'
+      ? 0.85
+      : state.home.mentality === 'BAL' && state.away.mentality === 'DEF'
+      ? 0.75
+      : state.home.mentality === 'DEF' && state.away.mentality === 'ATT'
+      ? 0.75
+      : state.away.mentality === 'ATT' && state.home.mentality === 'BAL'
+      ? -0.85
+      : state.away.mentality === 'BAL' && state.home.mentality === 'DEF'
+      ? -0.75
+      : state.away.mentality === 'DEF' && state.home.mentality === 'ATT'
+      ? -0.75
+      : 0;
+
+  // Live momentum swing weight (-0.9 .. +0.9)
+  const livePrevMom = state.momentumHistory[state.momentumHistory.length - 1] ?? 0;
+  const momentumWeight = (livePrevMom / 100) * 0.9;
 
   /**
    * Compresses small OVR/sector differences (|diff| <= 4) so closely matched teams
@@ -856,8 +977,9 @@ export function stepMatchMinute(
   const homeOvr = (homeR.atk + homeR.mid + homeR.def + homeR.gk * 0.6) / 3.6;
   const awayOvr = (awayR.atk + awayR.mid + awayR.def + awayR.gk * 0.6) / 3.6;
 
-  // 1) Possession & momentum (weighted by midfield + overall team class, balanced within ±4 OVR)
-  const homeMidPow = homeR.mid * 0.7 + homeOvr * 0.3 + homeAdv;
+  // 1) Possession & momentum (weighted by midfield + overall team class + Home Advantage + multi-source match weights)
+  const homeMidPow =
+    homeR.mid * 0.7 + homeOvr * 0.3 + homeAdv + tacticalMatchupEdge + momentumWeight;
   const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3;
   const effMidDiff = dampenRatingDiff(homeMidPow - awayMidPow);
   const homePossProb = Math.max(0.26, Math.min(0.74, 0.5 + effMidDiff * 0.013));
@@ -893,7 +1015,7 @@ export function stepMatchMinute(
   const sectorDiff =
     attR.atk * 0.65 +
     attR.mid * 0.35 +
-    (homeHasBall ? homeAdv * 0.45 : 0) -
+    (homeHasBall ? homeAdv * 0.55 + momentumWeight * 0.6 : -momentumWeight * 0.6) -
     (defR.def * 0.65 + defR.mid * 0.35);
   const effSectorDiff = dampenRatingDiff(sectorDiff);
   const baseChanceProb = 0.215 + effSectorDiff * 0.0032 + attTempoMod;

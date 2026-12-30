@@ -19,7 +19,7 @@ import {
   AFC_ZONES_ORDER,
   getCountryByLeagueId,
 } from '@/lib/constants/countries';
-import { getForeignQuotaRules } from '@/lib/engine/managementEngine';
+import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
@@ -61,7 +61,11 @@ export function CompetitionsView() {
   const [activeCupIdx, setActiveCupIdx] = useState(0);
   const [showAfc, setShowAfc] = useState(false);
   const [showRankings, setShowRankings] = useState(false);
-  const [subView, setSubView] = useState<'standings' | 'fixtures' | 'stats' | 'info'>('standings');
+  const [subView, setSubView] = useState<'standings' | 'clubStats' | 'fixtures' | 'stats' | 'info'>('standings');
+  const [clubStatsSortBy, setClubStatsSortBy] = useState<
+    'mv' | 'squadCount' | 'foreignCount' | 'xiOvr' | 'avgOvr' | 'avgAge' | 'wage'
+  >('mv');
+  const [clubStatsSortDir, setClubStatsSortDir] = useState<'asc' | 'desc'>('desc');
   const [fixtureMd, setFixtureMd] = useState<number>(currentMatchday);
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
 
@@ -438,6 +442,16 @@ export function CompetitionsView() {
             }`}
           >
             {t.competitions.standings}
+          </button>
+          <button
+            onClick={() => setSubView('clubStats')}
+            className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+              subView === 'clubStats'
+                ? 'bg-emerald-600 text-white border-emerald-600'
+                : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800'
+            }`}
+          >
+            Statistik Klub
           </button>
           <button
             onClick={() => setSubView('fixtures')}
@@ -973,6 +987,168 @@ export function CompetitionsView() {
             )}
           </div>
         </section>
+      )}
+
+      {/* CLUB SQUAD & MARKET VALUE STATS TABLE */}
+      {!showAfc && !showCup && !showRankings && subView === 'clubStats' && selectedLeague && (
+        (() => {
+          const lgClubs = clubs.filter((c) => c.leagueId === selectedLeague.id);
+          const foreignMax = getForeignQuotaRules(selectedLeague.id).maxRegistered;
+          const toggleSort = (
+            field: 'mv' | 'squadCount' | 'foreignCount' | 'xiOvr' | 'avgOvr' | 'avgAge' | 'wage'
+          ) => {
+            if (clubStatsSortBy === field) {
+              setClubStatsSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+            } else {
+              setClubStatsSortBy(field);
+              setClubStatsSortDir(field === 'avgAge' ? 'asc' : 'desc');
+            }
+          };
+          const dir = clubStatsSortDir === 'asc' ? 1 : -1;
+          const rows = lgClubs
+            .map((c) => {
+              const sq = players.filter((p) => p.clubId === c.id);
+              const sortedOvr = sq.map((p) => p.overall).sort((a, b) => b - a);
+              const top11 = sortedOvr.slice(0, 11);
+              const xiOvr =
+                top11.length > 0
+                  ? Number((top11.reduce((s, v) => s + v, 0) / top11.length).toFixed(1))
+                  : 0;
+              const avgOvr =
+                sq.length > 0
+                  ? Number((sq.reduce((s, p) => s + p.overall, 0) / sq.length).toFixed(1))
+                  : 0;
+              const avgAge =
+                sq.length > 0
+                  ? Number((sq.reduce((s, p) => s + p.age, 0) / sq.length).toFixed(1))
+                  : 0;
+              const foreignCount = sq.filter((p) =>
+                isForeignPlayer(p.nationality, c.leagueId)
+              ).length;
+              const mv = sq.reduce((s, p) => s + p.marketValue, 0);
+              const wage = sq.reduce((s, p) => s + p.wage, 0);
+              return { club: c, squadCount: sq.length, foreignCount, xiOvr, avgOvr, avgAge, mv, wage };
+            })
+            .sort((a, b) => (a[clubStatsSortBy] - b[clubStatsSortBy]) * dir);
+
+          return (
+            <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+              <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <CompetitionLogo
+                    logoUrl={selectedLeague.logoUrl}
+                    name={selectedLeague.name}
+                    size="sm"
+                  />
+                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider">
+                    Statistik Skuad &amp; Valuasi — {selectedLeague.name}
+                  </h3>
+                </div>
+                <span className="text-[10px] font-mono text-zinc-500">
+                  {rows.length} Klub • Klik header untuk urutkan
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500 select-none">
+                      <th className="py-2 pl-3 pr-1 text-left w-8">#</th>
+                      <th className="py-2 px-1.5 text-left">Klub</th>
+                      <th
+                        onClick={() => toggleSort('squadCount')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Pemain {clubStatsSortBy === 'squadCount' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('foreignCount')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Asing {clubStatsSortBy === 'foreignCount' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('xiOvr')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        OVR XI {clubStatsSortBy === 'xiOvr' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('avgOvr')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Avg OVR {clubStatsSortBy === 'avgOvr' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('avgAge')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Avg Usia {clubStatsSortBy === 'avgAge' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mv')}
+                        className="py-2 px-1.5 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Total MV {clubStatsSortBy === 'mv' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('wage')}
+                        className="py-2 pl-1.5 pr-3 text-right cursor-pointer hover:text-zinc-900 dark:hover:text-zinc-100"
+                      >
+                        Gaji/Mgg {clubStatsSortBy === 'wage' ? (clubStatsSortDir === 'asc' ? '↑' : '↓') : ''}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, idx) => {
+                      const isUser = r.club.id === userClubId;
+                      return (
+                        <tr
+                          key={r.club.id}
+                          onClick={() => setInspectClubId(r.club.id)}
+                          className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 ${
+                            isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
+                          }`}
+                        >
+                          <td className="py-2 pl-3 pr-1 font-mono tabular-nums text-zinc-500">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2 px-1.5">
+                            <div className="flex items-center gap-2">
+                              <ClubBadge club={r.club} size="xs" />
+                              <span className="truncate hover:underline">{r.club.name}</span>
+                            </div>
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {r.squadCount}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                            {r.foreignCount}
+                            <span className="text-zinc-400 text-[10px]">/{foreignMax}</span>
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono font-black tabular-nums text-emerald-600 dark:text-emerald-400">
+                            {r.xiOvr}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {r.avgOvr}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-500">
+                            {r.avgAge}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono font-bold tabular-nums">
+                            {formatMoney(r.mv, currency)}
+                          </td>
+                          <td className="py-2 pl-1.5 pr-3 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                            {formatMoney(r.wage, currency)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          );
+        })()
       )}
     </div>
   );

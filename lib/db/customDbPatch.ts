@@ -84,10 +84,109 @@ export function getEffectiveDomesticCups(
   savedConfigs?: Record<string, DomesticCupConfig[]>
 ): DomesticCupConfig[] {
   const fromSaved = savedConfigs?.[countryCode];
-  if (fromSaved && fromSaved.length > 0) return fromSaved.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
+  if (fromSaved !== undefined) return fromSaved.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
   const fromPatch = patch?.cupConfigs?.[countryCode];
-  if (fromPatch && fromPatch.length > 0) return fromPatch.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
+  if (fromPatch !== undefined) return fromPatch.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
   return getDefaultDomesticCups(countryCode);
+}
+
+/**
+ * Safely applies cosmetic & structural (anti-cheat) DB Editor overrides to an already-running career save:
+ * - Leagues: name, logo, promotion/relegation spots ONLY (prize money stays locked!)
+ * - Domestic Cups: add/remove/rename/format cup configs (takes full effect next season; prize capped to country default)
+ * - Clubs: name, shortCode, city, stadiumName, colors, logo ONLY (reputation, stadiumCapacity, budget, leagueId, tactics locked!)
+ * - Players: name, nationality, position, secondaryPositions ONLY (OVR, stats, potential, contract, wage locked!)
+ */
+export function applySafeDbPatchToActiveCareer(
+  current: {
+    leagues: League[];
+    clubs: Club[];
+    players: Player[];
+    domesticCupConfigs: Record<string, DomesticCupConfig[]>;
+  },
+  patch: CustomDbPatch
+): {
+  leagues: League[];
+  clubs: Club[];
+  players: Player[];
+  domesticCupConfigs: Record<string, DomesticCupConfig[]>;
+  counts: { leagues: number; cups: number; clubs: number; players: number };
+} {
+  let leaguesUpdated = 0;
+  let clubsUpdated = 0;
+  let playersUpdated = 0;
+
+  const leagues = current.leagues.map((lg) => {
+    const ov = patch.leagueOverrides?.[lg.id];
+    if (!ov) return lg;
+    leaguesUpdated += 1;
+    return {
+      ...lg,
+      name: ov.name ?? lg.name,
+      logoUrl: ov.logoUrl !== undefined ? ov.logoUrl : lg.logoUrl,
+      promotionSpots: ov.promotionSpots !== undefined ? ov.promotionSpots : lg.promotionSpots,
+      relegationSpots: ov.relegationSpots !== undefined ? ov.relegationSpots : lg.relegationSpots,
+    };
+  });
+
+  const domesticCupConfigs: Record<string, DomesticCupConfig[]> = {
+    ...current.domesticCupConfigs,
+  };
+  let cupsUpdated = 0;
+  for (const [countryCode, cups] of Object.entries(patch.cupConfigs ?? {})) {
+    const ct = AFC_COUNTRIES.find((c) => c.code === countryCode);
+    const defaultPrize = ct?.cupPrizeEur ?? 150_000;
+    const prevById = new Map((current.domesticCupConfigs[countryCode] ?? []).map((c) => [c.id, c]));
+    domesticCupConfigs[countryCode] = cups
+      .slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY)
+      .map((c) => ({
+        ...c,
+        prizeEur: prevById.get(c.id)?.prizeEur ?? defaultPrize,
+      }));
+    cupsUpdated += 1;
+  }
+
+  const clubs = current.clubs.map((c) => {
+    const ov = patch.clubOverrides?.[c.id];
+    if (!ov) return c;
+    clubsUpdated += 1;
+    return {
+      ...c,
+      name: ov.name ?? c.name,
+      shortCode: ov.shortCode ?? c.shortCode,
+      city: ov.city !== undefined ? ov.city : c.city,
+      stadiumName: ov.stadiumName !== undefined ? ov.stadiumName : c.stadiumName,
+      primaryColor: ov.primaryColor ?? c.primaryColor,
+      secondaryColor: ov.secondaryColor ?? c.secondaryColor,
+      logoUrl: ov.logoUrl !== undefined ? ov.logoUrl : c.logoUrl,
+    };
+  });
+
+  const players = current.players.map((p) => {
+    const ov = patch.playerOverrides?.[p.id];
+    if (!ov) return p;
+    playersUpdated += 1;
+    return {
+      ...p,
+      name: ov.name ?? p.name,
+      nationality: ov.nationality ?? p.nationality,
+      position: ov.position ?? p.position,
+      secondaryPositions: ov.secondaryPositions ?? p.secondaryPositions,
+    };
+  });
+
+  return {
+    leagues,
+    clubs,
+    players,
+    domesticCupConfigs,
+    counts: {
+      leagues: leaguesUpdated,
+      cups: cupsUpdated,
+      clubs: clubsUpdated,
+      players: playersUpdated,
+    },
+  };
 }
 
 /**

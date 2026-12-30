@@ -122,6 +122,7 @@ export const ClubSchema = z.object({
       academy: z.string().optional(),
     })
     .optional(),
+  recentForm: z.array(z.enum(['W', 'D', 'L'])).optional(),
   tactics: ClubTacticsSchema,
 });
 export type Club = z.infer<typeof ClubSchema>;
@@ -185,6 +186,8 @@ export const PlayerSchema = z.object({
   redCards: z.number().int().min(0),
   suspendedMatches: z.number().int().min(0),
   loanInfo: PlayerLoanInfoSchema.optional(),
+  /** Club ID where this player graduated from the Youth Academy (potential remains visible while at this club) */
+  academyOriginClubId: z.string().optional(),
   seasonStats: PlayerSeasonStatsSchema,
 });
 export type Player = z.infer<typeof PlayerSchema>;
