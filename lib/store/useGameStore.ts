@@ -19,7 +19,15 @@ import {
   type UefaCoefficientHistory,
 } from '@/lib/competition/uefaCoefficientEngine';
 import {
+  buildInitialAfcChampionsHistory,
+  buildInitialUefaChampionsHistory,
+  mergeChampionsHistory,
+} from '@/lib/competition/continentalHistorySeed';
+import {
+  generateUefaTournaments,
+  progressUefaKnockoutStage,
   type UefaChampionRecord,
+  type UefaCompetitionId,
   type UefaTournament,
 } from '@/lib/competition/uefaContinentalEngine';
 import {
@@ -430,6 +438,11 @@ interface GameState extends GameSettings {
   advanceMatchday: (userFixtureId?: string, userResult?: MatchResultSummary) => Promise<void>;
   completeUserAfcMatch: (
     tournamentId: 'ACLE' | 'ACL2' | 'ACGL',
+    matchId: string,
+    userResult: MatchResultSummary
+  ) => Promise<void>;
+  completeUserUefaMatch: (
+    tournamentId: UefaCompetitionId,
     matchId: string,
     userResult: MatchResultSummary
   ) => Promise<void>;
@@ -1548,9 +1561,8 @@ export const useGameStore = create<GameState>((set, get) => ({
 
     const userClubObj = clubs.find((c) => c.id === clubId);
     const userCountry = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
-    const countryClubs = clubs.filter(
-      (c) => c.leagueId === userCountry.tier1LeagueId || c.leagueId === userCountry.tier2LeagueId
-    );
+    const userCountryLeagueSet = new Set(getCountryLeagueIds(userCountry));
+    const countryClubs = clubs.filter((c) => userCountryLeagueSet.has(c.leagueId));
     const initialProspects = userClubObj ? generateYouthProspects(userClubObj, 4, 0) : [];
     const defaultTicket = userClubObj?.leagueId.endsWith('-liga-1') ? 7.0 : 5.75;
     const initialRegForeign = userClubObj
@@ -1559,20 +1571,32 @@ export const useGameStore = create<GameState>((set, get) => ({
     const activePatch = get().customDbPatch;
     const initialCupConfigs = getEffectiveDomesticCups(userCountry.code, activePatch);
     const initialCup = generateDomesticCupsMatches(countryClubs, initialCupConfigs, clubId);
+    const activeConf = getCountryConfederation(userCountry);
     const initialCoeff = createInitialAfcCoefficients();
+    const initialUefaCoeff = createInitialUefaCoefficients();
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], clubs)
     );
-    const initialAfc = generateAfcTournaments(
-      baseDb.season,
-      clubs,
-      undefined,
-      initialSlots,
-      activePatch.continentalConfigs
-    );
+    const initialAfc =
+      activeConf === 'AFC'
+        ? generateAfcTournaments(
+            baseDb.season,
+            clubs,
+            undefined,
+            initialSlots,
+            activePatch.continentalConfigs
+          )
+        : [];
+    const initialUefa =
+      activeConf === 'UEFA'
+        ? (() => {
+            const bundle = generateUefaTournaments(baseDb.season, clubs, initialUefaCoeff);
+            return [bundle.ucl, bundle.uel, bundle.uecl, bundle.superCup];
+          })()
+        : [];
 
-    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in AFC main stage
-    const simLeagueIds = getSimulatedLeagueIds(leagues, clubs, clubId, initialAfc);
+    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in active confederation's main stage
+    const simLeagueIds = getSimulatedLeagueIds(leagues, clubs, clubId, initialAfc, initialUefa);
     const fixtures: Fixture[] = [];
     for (const league of leagues) {
       if (!simLeagueIds.has(league.id)) continue;
@@ -1645,8 +1669,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       jobOffers: [],
       cupMatches: initialCup,
       afcTournaments: initialAfc,
-      afcChampionsHistory: [],
+      afcChampionsHistory: buildInitialAfcChampionsHistory(clubs),
       afcCoefficients: initialCoeff,
+      uefaTournaments: initialUefa,
+      uefaChampionsHistory: buildInitialUefaChampionsHistory(clubs),
+      uefaCoefficients: initialUefaCoeff,
+      activeConfederation: activeConf,
       clubRankings: computeClubPowerRankings({
         clubs,
         players,
@@ -1716,10 +1744,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     const initialProspects = generateYouthProspects(customClub, 4, 0);
     const initialRegForeign = autoRegisterForeignPlayers(nextPlayers, customId, customClub.leagueId);
     const customCountry = getCountryByLeagueId(customClub.leagueId);
-    const customCountryClubs = nextClubs.filter(
-      (c) => c.leagueId === customCountry.tier1LeagueId || c.leagueId === customCountry.tier2LeagueId
-    );
-    const initialCup = generatePialaIndonesiaBracket(customCountryClubs, customId);
+    const customLeagueSet = new Set(getCountryLeagueIds(customCountry));
+    const customCountryClubs = nextClubs.filter((c) => customLeagueSet.has(c.leagueId));
+    const initialCupConfigs = getEffectiveDomesticCups(customCountry.code, get().customDbPatch);
+    const initialCup = generateDomesticCupsMatches(customCountryClubs, initialCupConfigs, customId);
     const initialCoeff = createInitialAfcCoefficients();
     const initialSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(initialCoeff, [], nextClubs)
@@ -1800,8 +1828,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       jobOffers: [],
       cupMatches: initialCup,
       afcTournaments: initialAfc,
-      afcChampionsHistory: [],
+      afcChampionsHistory: buildInitialAfcChampionsHistory(nextClubs),
       afcCoefficients: initialCoeff,
+      uefaTournaments: [],
+      uefaChampionsHistory: buildInitialUefaChampionsHistory(nextClubs),
+      uefaCoefficients: createInitialUefaCoefficients(),
+      activeConfederation: 'AFC',
       clubRankings: computeClubPowerRankings({
         clubs,
         players,
@@ -1966,18 +1998,43 @@ export const useGameStore = create<GameState>((set, get) => ({
         clubsManaged: userClubObj ? [userClubObj.name] : [],
       },
       jobOffers: rec.jobOffers ?? [],
-      cupMatches:
-        rec.cupMatches && rec.cupMatches.length > 0
-          ? rec.cupMatches
-          : (() => {
-              const ct = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
-              const domClubs = rec.clubs.filter(
-                (c) => c.leagueId === ct.tier1LeagueId || c.leagueId === ct.tier2LeagueId
-              );
-              return generatePialaIndonesiaBracket(domClubs, rec.clubId);
-            })(),
-      afcTournaments:
-        rec.afcTournaments && rec.afcTournaments.length === 3
+      cupMatches: (() => {
+        const ct = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
+        const ctLeagueSet = new Set(getCountryLeagueIds(ct));
+        const domClubs = rec.clubs.filter((c) => ctLeagueSet.has(c.leagueId));
+        const expectedConfigs = getEffectiveDomesticCups(
+          ct.code,
+          get().customDbPatch,
+          rec.domesticCupConfigs
+        );
+        const savedMatches = rec.cupMatches ?? [];
+        const hasWrongCountryFallback =
+          ct.code !== 'idn' &&
+          savedMatches.length > 0 &&
+          savedMatches.every((m) => (m.cupId ?? '').startsWith('idn-')) &&
+          savedMatches.every((m) => !m.played);
+
+        if (savedMatches.length === 0 || hasWrongCountryFallback) {
+          return generateDomesticCupsMatches(domClubs, expectedConfigs, rec.clubId);
+        }
+
+        // Save-safe upgrade: append any missing default domestic cups (e.g. ENG EFL Cup / Trophy / FA Trophy / Shield)
+        const existingCupIds = new Set(savedMatches.map((m) => m.cupId ?? 'default'));
+        const missingConfigs = expectedConfigs.filter((cfg) => !existingCupIds.has(cfg.id));
+        if (missingConfigs.length > 0 && (rec.matchday ?? 1) <= 5) {
+          const added = generateDomesticCupsMatches(domClubs, missingConfigs, rec.clubId);
+          return [...savedMatches, ...added];
+        }
+        return savedMatches;
+      })(),
+      afcTournaments: (() => {
+        const resolvedConf =
+          rec.activeConfederation ??
+          getCountryConfederation(
+            getCountryByLeagueId(userClubObj?.leagueId ?? 'idn-liga-1')
+          );
+        if (resolvedConf === 'UEFA') return [];
+        return rec.afcTournaments && rec.afcTournaments.length === 3
           ? rec.afcTournaments
           : generateAfcTournaments(
               rec.season,
@@ -1990,11 +2047,32 @@ export const useGameStore = create<GameState>((set, get) => ({
                   rec.clubs
                 )
               )
-            ),
-      afcChampionsHistory: rec.afcChampionsHistory ?? [],
+            );
+      })(),
+      afcChampionsHistory: mergeChampionsHistory(
+        rec.afcChampionsHistory,
+        buildInitialAfcChampionsHistory(rec.clubs)
+      ),
       afcCoefficients: rec.afcCoefficients ?? createInitialAfcCoefficients(),
-      uefaTournaments: rec.uefaTournaments ?? [],
-      uefaChampionsHistory: rec.uefaChampionsHistory ?? [],
+      uefaTournaments: (() => {
+        const resolvedConf =
+          rec.activeConfederation ??
+          getCountryConfederation(
+            getCountryByLeagueId(userClubObj?.leagueId ?? 'idn-liga-1')
+          );
+        if (resolvedConf !== 'UEFA') return [];
+        if (rec.uefaTournaments && rec.uefaTournaments.length > 0) return rec.uefaTournaments;
+        const bundle = generateUefaTournaments(
+          rec.season,
+          rec.clubs,
+          rec.uefaCoefficients ?? createInitialUefaCoefficients()
+        );
+        return [bundle.ucl, bundle.uel, bundle.uecl, bundle.superCup];
+      })(),
+      uefaChampionsHistory: mergeChampionsHistory(
+        rec.uefaChampionsHistory,
+        buildInitialUefaChampionsHistory(rec.clubs)
+      ),
       uefaCoefficients: rec.uefaCoefficients ?? createInitialUefaCoefficients(),
       intercontinentalHistory: rec.intercontinentalHistory ?? [],
       clubRankings:
@@ -5168,6 +5246,102 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Simulate due UEFA Continental matches (UCL, UEL, UECL, UEFA Super Cup) when active in UEFA
+    const hasDueUefa = state.uefaTournaments.some((t) =>
+      t.matches.some((m) => !m.played && m.matchdayTrigger === md)
+    );
+    const nextUefaTournaments = hasDueUefa
+      ? structuredClone(state.uefaTournaments)
+      : state.uefaTournaments;
+    const nextUefaChampionsHistory = [...state.uefaChampionsHistory];
+    for (let tIdx = 0; tIdx < (hasDueUefa ? nextUefaTournaments.length : 0); tIdx++) {
+      let tourn = nextUefaTournaments[tIdx];
+      const dueUefa = tourn.matches.filter((m) => !m.played && m.matchdayTrigger === md);
+      if (dueUefa.length === 0) continue;
+
+      for (const um of dueUefa) {
+        const hClub = clubsById.get(um.homeClubId);
+        const aClub = clubsById.get(um.awayClubId);
+        if (!hClub || !aClub) continue;
+        const isLeaguePhase = um.stage === 'LEAGUE_PHASE';
+        const isSingleLegKo = !isLeaguePhase && !um.leg;
+        const res = simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+          neutralVenue: Boolean(um.neutralVenue),
+          allowPenalties: isSingleLegKo,
+        });
+        um.played = true;
+        um.homeGoals = res.homeGoals;
+        um.awayGoals = res.awayGoals;
+        if (res.penalties) um.penalties = res.penalties;
+
+        if (isLeaguePhase) {
+          if (res.homeGoals > res.awayGoals) {
+            hClub.budget += tourn.prizeWinEur;
+          } else if (res.awayGoals > res.homeGoals) {
+            aClub.budget += tourn.prizeWinEur;
+          } else {
+            hClub.budget += tourn.prizeDrawEur;
+            aClub.budget += tourn.prizeDrawEur;
+          }
+        } else if (um.leg === 2 && um.tieId) {
+          const leg1 = tourn.matches.find((m) => m.tieId === um.tieId && m.leg === 1);
+          const aggHome = (um.homeGoals ?? 0) + (leg1?.awayGoals ?? 0);
+          const aggAway = (um.awayGoals ?? 0) + (leg1?.homeGoals ?? 0);
+          if (aggHome > aggAway) {
+            um.winnerId = um.homeClubId;
+          } else if (aggAway > aggHome) {
+            um.winnerId = um.awayClubId;
+          } else {
+            const p1 = 4 + Math.floor(Math.random() * 2);
+            const p2 = p1 === 5 ? 4 : 3;
+            const homeWinsPen = Math.random() < 0.5;
+            um.penalties = homeWinsPen ? { home: p1, away: p2 } : { home: p2, away: p1 };
+            um.winnerId = homeWinsPen ? um.homeClubId : um.awayClubId;
+          }
+        } else if (isSingleLegKo) {
+          if (res.homeGoals > res.awayGoals) um.winnerId = um.homeClubId;
+          else if (res.awayGoals > res.homeGoals) um.winnerId = um.awayClubId;
+          else if (res.penalties) {
+            um.winnerId = res.penalties.home >= res.penalties.away ? um.homeClubId : um.awayClubId;
+          } else {
+            um.winnerId = um.homeClubId;
+          }
+        }
+      }
+
+      const prevChamp = tourn.championId;
+      tourn = progressUefaKnockoutStage(tourn);
+      nextUefaTournaments[tIdx] = tourn;
+
+      if (!prevChamp && tourn.championId) {
+        const champClub = clubsById.get(tourn.championId);
+        const runnerClub = tourn.runnerUpId ? clubsById.get(tourn.runnerUpId) : undefined;
+        if (champClub) {
+          champClub.budget += tourn.prizeChampionEur;
+          nextUefaChampionsHistory.unshift({
+            season: state.season,
+            competitionId: tourn.id,
+            clubId: champClub.id,
+            clubName: champClub.name,
+          });
+          if (champClub.id === state.userClubId) {
+            newLedgerEntries.push({
+              id: `fin-uefa-champ-${tourn.id}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'PRIZE',
+              label: `Hadiah Juara ${tourn.name} (${tourn.shortName})`,
+              amountEur: tourn.prizeChampionEur,
+            });
+            nextManager.xp += 1000;
+          }
+        }
+        if (runnerClub) {
+          runnerClub.budget += tourn.prizeRunnerUpEur;
+        }
+      }
+    }
+
     // Update Manager RPG XP / Level / Record from user's league match on this matchday
     const userLeagueFix = fixtures.find(
       (f) =>
@@ -5586,6 +5760,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       cupMatches: nextCupMatches,
       afcTournaments: nextAfcTournaments,
       afcChampionsHistory: nextAfcChampionsHistory,
+      uefaTournaments: nextUefaTournaments,
+      uefaChampionsHistory: nextUefaChampionsHistory,
       hiredScouts: nextHiredScouts,
       scoutAssignments: remainingAssignments,
       scoutReports: nextScoutReports,
@@ -5864,6 +6040,130 @@ export const useGameStore = create<GameState>((set, get) => ({
         afcChampNews.length > 0
           ? [...afcChampNews, ...state.newsItems].slice(0, 80)
           : state.newsItems,
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 350);
+  },
+
+  completeUserUefaMatch: async (tournamentId, matchId, userResult) => {
+    const state = get();
+    const md = state.currentMatchday;
+    const clubs = state.clubs.map(cloneClubFast);
+    const players = state.players.map(clonePlayerFast);
+    const clubsById = new Map(clubs.map((c) => [c.id, c]));
+    const squadsByClubId = new Map<string, Player[]>();
+    for (const p of players) {
+      if (!p.clubId) continue;
+      let list = squadsByClubId.get(p.clubId);
+      if (!list) {
+        list = [];
+        squadsByClubId.set(p.clubId, list);
+      }
+      list.push(p);
+    }
+    const getSquad = (cid: string) => squadsByClubId.get(cid) ?? [];
+
+    const nextUefaTournaments = structuredClone(state.uefaTournaments);
+    const nextUefaChampionsHistory = [...state.uefaChampionsHistory];
+    const nextManager = structuredClone(state.managerProfile);
+    const newLedgerEntries: FinanceLedgerEntry[] = [];
+
+    for (let tIdx = 0; tIdx < nextUefaTournaments.length; tIdx++) {
+      let tourn = nextUefaTournaments[tIdx];
+      const dueUefa = tourn.matches.filter((m) => !m.played && m.matchdayTrigger === md);
+      if (dueUefa.length === 0) continue;
+
+      for (const um of dueUefa) {
+        const hClub = clubsById.get(um.homeClubId);
+        const aClub = clubsById.get(um.awayClubId);
+        if (!hClub || !aClub) continue;
+        const isUserMatch = tourn.id === tournamentId && um.id === matchId;
+        const isLeaguePhase = um.stage === 'LEAGUE_PHASE';
+        const isSingleLegKo = !isLeaguePhase && !um.leg;
+
+        const res = isUserMatch
+          ? userResult
+          : simulateMatchWeightedFast(hClub, aClub, getSquad(hClub.id), getSquad(aClub.id), {
+              neutralVenue: Boolean(um.neutralVenue),
+              allowPenalties: isSingleLegKo,
+            });
+        um.played = true;
+        um.homeGoals = res.homeGoals;
+        um.awayGoals = res.awayGoals;
+        if (res.penalties) um.penalties = res.penalties;
+
+        if (isLeaguePhase) {
+          if (res.homeGoals > res.awayGoals) {
+            hClub.budget += tourn.prizeWinEur;
+          } else if (res.awayGoals > res.homeGoals) {
+            aClub.budget += tourn.prizeWinEur;
+          } else {
+            hClub.budget += tourn.prizeDrawEur;
+            aClub.budget += tourn.prizeDrawEur;
+          }
+        } else if (um.leg === 2 && um.tieId) {
+          const leg1 = tourn.matches.find((m) => m.tieId === um.tieId && m.leg === 1);
+          const aggHome = (um.homeGoals ?? 0) + (leg1?.awayGoals ?? 0);
+          const aggAway = (um.awayGoals ?? 0) + (leg1?.homeGoals ?? 0);
+          if (aggHome > aggAway) um.winnerId = um.homeClubId;
+          else if (aggAway > aggHome) um.winnerId = um.awayClubId;
+          else if (res.penalties) {
+            um.winnerId = res.penalties.home >= res.penalties.away ? um.homeClubId : um.awayClubId;
+          } else {
+            const p1 = 4 + Math.floor(Math.random() * 2);
+            const p2 = p1 === 5 ? 4 : 3;
+            const homeWinsPen = Math.random() < 0.5;
+            um.penalties = homeWinsPen ? { home: p1, away: p2 } : { home: p2, away: p1 };
+            um.winnerId = homeWinsPen ? um.homeClubId : um.awayClubId;
+          }
+        } else if (isSingleLegKo) {
+          if (res.homeGoals > res.awayGoals) um.winnerId = um.homeClubId;
+          else if (res.awayGoals > res.homeGoals) um.winnerId = um.awayClubId;
+          else if (res.penalties) {
+            um.winnerId = res.penalties.home >= res.penalties.away ? um.homeClubId : um.awayClubId;
+          } else {
+            um.winnerId = um.homeClubId;
+          }
+        }
+      }
+
+      const prevChamp = tourn.championId;
+      tourn = progressUefaKnockoutStage(tourn);
+      nextUefaTournaments[tIdx] = tourn;
+
+      if (!prevChamp && tourn.championId) {
+        const champClub = clubsById.get(tourn.championId);
+        const runnerClub = tourn.runnerUpId ? clubsById.get(tourn.runnerUpId) : undefined;
+        if (champClub) {
+          champClub.budget += tourn.prizeChampionEur;
+          nextUefaChampionsHistory.unshift({
+            season: state.season,
+            competitionId: tourn.id,
+            clubId: champClub.id,
+            clubName: champClub.name,
+          });
+          if (champClub.id === state.userClubId) {
+            newLedgerEntries.push({
+              id: `fin-uefa-champ-${tourn.id}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'PRIZE',
+              label: `Hadiah Juara ${tourn.name} (${tourn.shortName})`,
+              amountEur: tourn.prizeChampionEur,
+            });
+            nextManager.xp += 1000;
+          }
+        }
+        if (runnerClub) runnerClub.budget += tourn.prizeRunnerUpEur;
+      }
+    }
+
+    set({
+      clubs,
+      players,
+      uefaTournaments: nextUefaTournaments,
+      uefaChampionsHistory: nextUefaChampionsHistory,
+      managerProfile: nextManager,
+      financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
     });
     schedulePersist(() => get().persistCurrentCareer(), 350);
   },
@@ -6627,9 +6927,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextCountry = userClubNext
       ? getCountryByLeagueId(userClubNext.leagueId)
       : AFC_COUNTRIES[0];
-    const nextCountryClubs = clubs.filter(
-      (c) => c.leagueId === nextCountry.tier1LeagueId || c.leagueId === nextCountry.tier2LeagueId
-    );
+    const nextCountryLeagueSet = new Set(getCountryLeagueIds(nextCountry));
+    const nextCountryClubs = clubs.filter((c) => nextCountryLeagueSet.has(c.leagueId));
     const nextCupConfigs = getEffectiveDomesticCups(
       nextCountry.code,
       state.customDbPatch,
@@ -6765,6 +7064,89 @@ export const useGameStore = create<GameState>((set, get) => ({
       prevRankings: state.clubRankings,
     });
 
+    const nextConf = getCountryConfederation(nextCountry);
+    const nextAfcChampionsHistorySeason = [...state.afcChampionsHistory];
+    const nextUefaChampionsHistorySeason = [...state.uefaChampionsHistory];
+
+    // Lightweight instant season-end champion resolution for the non-active confederation
+    const pickWeightedClub = (pool: Club[]): Club | undefined => {
+      if (pool.length === 0) return undefined;
+      const weights = pool.map((c) => Math.max(1, (c.reputation - 55) ** 2));
+      const total = weights.reduce((a, b) => a + b, 0);
+      let r = Math.random() * total;
+      for (let i = 0; i < pool.length; i++) {
+        r -= weights[i];
+        if (r <= 0) return pool[i];
+      }
+      return pool[0];
+    };
+
+    if (state.afcTournaments.length === 0) {
+      const afcTopClubs = clubs
+        .filter((c) => getCountryConfederation(getCountryByLeagueId(c.leagueId)) === 'AFC' && c.leagueId.endsWith('-liga-1'))
+        .sort((a, b) => b.reputation - a.reputation);
+      const acleChamp = pickWeightedClub(afcTopClubs.slice(0, 12));
+      const acl2Champ = pickWeightedClub(afcTopClubs.slice(8, 28));
+      const acglChamp = pickWeightedClub(afcTopClubs.slice(24, 50));
+      if (acleChamp) {
+        nextAfcChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'ACLE',
+          clubId: acleChamp.id,
+          clubName: acleChamp.name,
+        });
+      }
+      if (acl2Champ) {
+        nextAfcChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'ACL2',
+          clubId: acl2Champ.id,
+          clubName: acl2Champ.name,
+        });
+      }
+      if (acglChamp) {
+        nextAfcChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'ACGL',
+          clubId: acglChamp.id,
+          clubName: acglChamp.name,
+        });
+      }
+    }
+
+    if (state.uefaTournaments.length === 0) {
+      const uefaTopClubs = clubs
+        .filter((c) => getCountryConfederation(getCountryByLeagueId(c.leagueId)) === 'UEFA' && c.leagueId.endsWith('-liga-1'))
+        .sort((a, b) => b.reputation - a.reputation);
+      const uclChamp = pickWeightedClub(uefaTopClubs.slice(0, 16));
+      const uelChamp = pickWeightedClub(uefaTopClubs.slice(12, 36));
+      const ueclChamp = pickWeightedClub(uefaTopClubs.slice(28, 60));
+      if (uclChamp) {
+        nextUefaChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'UCL',
+          clubId: uclChamp.id,
+          clubName: uclChamp.name,
+        });
+      }
+      if (uelChamp) {
+        nextUefaChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'UEL',
+          clubId: uelChamp.id,
+          clubName: uelChamp.name,
+        });
+      }
+      if (ueclChamp) {
+        nextUefaChampionsHistorySeason.unshift({
+          season: state.season,
+          competitionId: 'UECL',
+          clubId: ueclChamp.id,
+          clubName: ueclChamp.name,
+        });
+      }
+    }
+
     const nextAfcCoeff = rollAfcCoefficientHistory(
       state.afcCoefficients,
       state.afcTournaments,
@@ -6773,16 +7155,39 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextDynamicSlots = buildDynamicSlotsByLeague(
       computeAfcCoefficientRankings(nextAfcCoeff, [], clubs)
     );
-    const nextAfc = generateAfcTournaments(
-      nextSeasonLabel,
-      clubs,
-      afcLeagueRankings,
-      nextDynamicSlots,
-      state.continentalConfigs
-    );
+    const nextAfc =
+      nextConf === 'AFC'
+        ? generateAfcTournaments(
+            nextSeasonLabel,
+            clubs,
+            afcLeagueRankings,
+            nextDynamicSlots,
+            state.continentalConfigs
+          )
+        : [];
+    const nextUefa =
+      nextConf === 'UEFA'
+        ? (() => {
+            const prevUclWinner = state.uefaTournaments.find((t) => t.id === 'UCL')?.championId;
+            const prevUelWinner = state.uefaTournaments.find((t) => t.id === 'UEL')?.championId;
+            const bundle = generateUefaTournaments(
+              nextSeasonLabel,
+              clubs,
+              state.uefaCoefficients,
+              { uclWinnerId: prevUclWinner, uelWinnerId: prevUelWinner }
+            );
+            return [bundle.ucl, bundle.uel, bundle.uecl, bundle.superCup];
+          })()
+        : [];
 
-    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in next season's AFC main stage
-    const nextSimLeagueIds = getSimulatedLeagueIds(leagues, clubs, targetClubId, nextAfc);
+    // Lightweight simulation: only generate fixtures for user's country + leagues with clubs in active confederation
+    const nextSimLeagueIds = getSimulatedLeagueIds(
+      leagues,
+      clubs,
+      targetClubId,
+      nextAfc,
+      nextUefa
+    );
     const fixtures: Fixture[] = [];
     for (const league of leagues) {
       if (!nextSimLeagueIds.has(league.id)) continue;
@@ -6923,7 +7328,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       jobOffers: [],
       cupMatches: nextCup,
       afcTournaments: nextAfc,
+      afcChampionsHistory: nextAfcChampionsHistorySeason,
       afcCoefficients: nextAfcCoeff,
+      uefaTournaments: nextUefa,
+      uefaChampionsHistory: nextUefaChampionsHistorySeason,
+      activeConfederation: nextConf,
       clubRankings: nextClubRankings,
       friendlyMatches: (() => {
         const nextUserClub = clubs.find((c) => c.id === targetClubId);

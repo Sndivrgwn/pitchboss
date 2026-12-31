@@ -64,9 +64,137 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
     afcTournaments.find((t) => t.id === activeId) ?? afcTournaments[0];
 
   if (!activeTournament) {
+    const filteredHistory = afcChampionsHistory.filter((ch) => ch.competitionId === activeId);
+    const activeTitle =
+      activeId === 'ACLE'
+        ? 'AFC Champions League Elite (ACLE)'
+        : activeId === 'ACL2'
+        ? 'AFC Champions League Two (ACL2)'
+        : 'AFC Challenge League (ACGL)';
+
     return (
-      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center text-xs text-zinc-500">
-        Kompetisi AFC belum tersedia untuk save ini. Mulai karier baru untuk mengaktifkannya.
+      <div className="space-y-4">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
+          <strong>Mode Ringkas AFC:</strong> Karena kamu sedang melatih di Eropa (UEFA), kompetisi AFC (ACLE / ACL2 / ACGL) tidak disimulasikan tiap pekan agar performa game tetap cepat. Juara AFC tiap musim tetap ditentukan otomatis di akhir musim.
+        </div>
+
+        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-3 flex flex-wrap gap-1.5">
+          {(['ACLE', 'ACL2', 'ACGL'] as AfcCompetitionId[]).map((cid) => (
+            <button
+              key={cid}
+              onClick={() => setActiveId(cid)}
+              className={`px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+                activeId === cid
+                  ? 'bg-sky-700 text-white border-sky-700'
+                  : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              {cid === 'ACLE'
+                ? 'Champions League Elite (ACLE)'
+                : cid === 'ACL2'
+                ? 'Champions League Two (ACL2)'
+                : 'Challenge League (ACGL)'}
+            </button>
+          ))}
+        </div>
+
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+              Riwayat Juara — {activeTitle}
+            </h3>
+            <span className="text-[10px] font-mono text-zinc-400">
+              {filteredHistory.length} Edisi
+            </span>
+          </div>
+          {filteredHistory.length === 0 ? (
+            <p className="text-xs text-zinc-400">Belum ada riwayat juara tercatat.</p>
+          ) : (
+            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+              {filteredHistory.map((ch, idx) => {
+                const c = clubMap.get(ch.clubId);
+                const ct = c ? getCountryByLeagueId(c.leagueId) : null;
+                return (
+                  <div
+                    key={`${ch.season}-${ch.competitionId}-${idx}`}
+                    onClick={() => c && onInspectClub(c.id)}
+                    className={`py-2 flex items-center justify-between gap-2 px-1 ${
+                      c ? 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40' : ''
+                    }`}
+                  >
+                    <span className="font-mono font-bold text-zinc-500">{ch.season}</span>
+                    <div className="flex items-center gap-2 font-bold">
+                      {c && <ClubBadge club={c} size="xs" />}
+                      <span>{ch.clubName}</span>
+                      {ct && (
+                        <span className="text-[10px] font-mono font-normal text-zinc-400">
+                          {ct.fifaCode}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
+          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-wider">
+              Peringkat Koefisien Asosiasi AFC
+            </h3>
+            <span className="text-[10px] font-mono text-zinc-500">
+              {coeffRankings.length} Asosiasi Anggota
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                  <th className="py-2 pl-3 pr-1 text-left w-8">#</th>
+                  <th className="py-2 px-1.5 text-left">Negara</th>
+                  <th className="py-2 px-1.5 text-left">Zona</th>
+                  <th className="py-2 px-1.5 text-right">Poin</th>
+                  <th className="py-2 px-1.5 text-right">ACLE</th>
+                  <th className="py-2 px-1.5 text-right">ACL2</th>
+                  <th className="py-2 pl-1.5 pr-3 text-right">ACGL</th>
+                </tr>
+              </thead>
+              <tbody>
+                {coeffRankings.slice(0, 24).map((r: CountryCoefficientRow) => (
+                  <tr
+                    key={r.countryCode}
+                    className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
+                  >
+                    <td className="py-2 pl-3 pr-1 font-mono text-zinc-500 tabular-nums">
+                      {r.overallRank}
+                    </td>
+                    <td className="py-2 px-1.5">
+                      <div className="flex items-center gap-2">
+                        <CountryFlag code={r.fifaCode} size="xs" />
+                        <span>{r.countryName}</span>
+                      </div>
+                    </td>
+                    <td className="py-2 px-1.5 font-mono text-[10px] text-zinc-500">{r.region}</td>
+                    <td className="py-2 px-1.5 text-right font-mono font-bold tabular-nums">
+                      {r.weightedTotal.toFixed(2)}
+                    </td>
+                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                      {r.slots.acle}
+                    </td>
+                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                      {r.slots.acl2}
+                    </td>
+                    <td className="py-2 pl-1.5 pr-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      {r.slots.acgl}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     );
   }

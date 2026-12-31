@@ -9,14 +9,16 @@ import {
   AFC_COUNTRIES,
   AFC_ZONE_LABELS,
   AFC_ZONES_ORDER,
+  ALL_COUNTRIES,
   getCountryByLeagueId,
+  getCountryConfederation,
   type AfcZone,
 } from '@/lib/constants/countries';
 import type { Club, League } from '@/lib/types/game';
 import { getAllWorldCountries, getCountryName } from '@/lib/utils/flags';
 
 /**
- * PES / EA FC Edit Mode–style visual Country Picker (47 AFC nations with zone pills + search + flags).
+ * PES / EA FC Edit Mode–style visual Country Picker (AFC + UEFA nations with confederation/zone pills + search + flags).
  */
 export function AfcCountryPicker({
   value,
@@ -28,25 +30,34 @@ export function AfcCountryPicker({
   availableCountryCodes?: Set<string>;
 }) {
   const [open, setOpen] = useState(false);
+  const [confFilter, setConfFilter] = useState<'ALL' | 'AFC' | 'UEFA'>('ALL');
   const [zone, setZone] = useState<AfcZone | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
 
   const pool = useMemo(
     () =>
       availableCountryCodes
-        ? AFC_COUNTRIES.filter((c) => availableCountryCodes.has(c.code))
-        : AFC_COUNTRIES,
+        ? ALL_COUNTRIES.filter((c) => availableCountryCodes.has(c.code))
+        : ALL_COUNTRIES,
     [availableCountryCodes]
   );
-  const selected = pool.find((c) => c.code === value) ?? AFC_COUNTRIES[0];
+  const hasUefa = useMemo(
+    () => pool.some((c) => getCountryConfederation(c) === 'UEFA'),
+    [pool]
+  );
+  const selected =
+    pool.find((c) => c.code === value) ??
+    ALL_COUNTRIES.find((c) => c.code === value) ??
+    AFC_COUNTRIES[0];
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return pool
-      .filter((c) => (zone === 'ALL' ? true : c.zone === zone))
+      .filter((c) => (confFilter === 'ALL' ? true : getCountryConfederation(c) === confFilter))
+      .filter((c) => (confFilter === 'UEFA' || zone === 'ALL' ? true : c.zone === zone))
       .filter(
         (c) => !q || c.name.toLowerCase().includes(q) || c.fifaCode.toLowerCase().includes(q)
       );
-  }, [pool, zone, query]);
+  }, [pool, confFilter, zone, query]);
 
   return (
     <>
@@ -92,22 +103,45 @@ export function AfcCountryPicker({
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
-              <div className="flex flex-wrap gap-1">
-                {(['ALL', ...AFC_ZONES_ORDER] as const).map((z) => (
-                  <button
-                    key={z}
-                    type="button"
-                    onClick={() => setZone(z)}
-                    className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
-                      zone === z
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    {z === 'ALL' ? 'Semua' : z}
-                  </button>
-                ))}
-              </div>
+              {hasUefa && (
+                <div className="flex flex-wrap gap-1">
+                  {(['ALL', 'UEFA', 'AFC'] as const).map((cf) => (
+                    <button
+                      key={cf}
+                      type="button"
+                      onClick={() => {
+                        setConfFilter(cf);
+                        if (cf === 'UEFA') setZone('ALL');
+                      }}
+                      className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                        confFilter === cf
+                          ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                          : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {cf === 'ALL' ? 'Semua Konfederasi' : cf}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {confFilter !== 'UEFA' && (
+                <div className="flex flex-wrap gap-1">
+                  {(['ALL', ...AFC_ZONES_ORDER] as const).map((z) => (
+                    <button
+                      key={z}
+                      type="button"
+                      onClick={() => setZone(z)}
+                      className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                        zone === z
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {z === 'ALL' ? 'Semua Zona' : z}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="p-3 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 gap-1.5">

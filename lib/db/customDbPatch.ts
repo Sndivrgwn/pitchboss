@@ -1,4 +1,5 @@
-import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
+import { ALL_COUNTRIES, AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
+import { getDefaultEuropeanCupConfigs } from '@/lib/competition/europeanCupEngine';
 import {
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
@@ -18,7 +19,7 @@ import type {
 import { POSITION_ZONE } from '@/lib/utils/positions';
 
 export const INSTANT_BANKRUPTCY_THRESHOLD_EUR = -20_000_000;
-export const MAX_DOMESTIC_CUPS_PER_COUNTRY = 2;
+export const MAX_DOMESTIC_CUPS_PER_COUNTRY = 6;
 
 export type EditableClubPatch = Partial<Omit<Club, 'id' | 'budget'>>;
 export type EditablePlayerPatch = Partial<Omit<Player, 'id' | 'wage'>>;
@@ -71,7 +72,11 @@ export function isNonLeagueId(leagueId: string): boolean {
 }
 
 export function getDefaultDomesticCups(countryCode: string): DomesticCupConfig[] {
-  const ct = AFC_COUNTRIES.find((c) => c.code === countryCode) ?? AFC_COUNTRIES[0];
+  const euroCups = getDefaultEuropeanCupConfigs(countryCode);
+  if (euroCups.length > 0) {
+    return euroCups.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
+  }
+  const ct = ALL_COUNTRIES.find((c) => c.code === countryCode) ?? AFC_COUNTRIES[0];
   return [
     {
       id: `${ct.code}-cup-1`,

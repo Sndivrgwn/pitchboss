@@ -245,6 +245,46 @@ export function formatShortDateId(d: Date): string {
   return `${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`;
 }
 
+const WEEKDAY_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const WEEKDAY_SHORT_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTH_SHORT_EN = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+/**
+ * Formats a match date with weekday for Dashboard & Matchday headers (e.g. "Sab, 9 Agt 2025").
+ */
+export function formatMatchDateLabel(d: Date, language: 'id' | 'en' = 'id'): string {
+  if (language === 'en') {
+    return `${WEEKDAY_SHORT_EN[d.getDay()]}, ${d.getDate()} ${MONTH_SHORT_EN[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  return `${WEEKDAY_SHORT_ID[d.getDay()]}, ${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`;
+}
+
+/**
+ * Returns the pre-season date for a friendly match (matchIndex 1..3)
+ * spaced 14, 10, and 6 days before the August league kickoff Saturday.
+ */
+export function getFriendlyMatchDate(season: string, matchIndex: number): Date {
+  const kickoff = getSeasonKickoffSaturday(season);
+  const idx = Math.max(1, Math.min(3, matchIndex));
+  const daysBefore = (4 - idx) * 4 + 2; // #1: -14d, #2: -10d, #3: -6d
+  const d = new Date(kickoff);
+  d.setDate(kickoff.getDate() - daysBefore);
+  return d;
+}
+
 /**
  * Returns list of { year, month } spanning July(startYear) through May(startYear + 1)
  * to accommodate UEFA Qualifying Rounds (July) through Playoffs & Finals (May).

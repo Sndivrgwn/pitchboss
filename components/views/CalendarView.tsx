@@ -1,25 +1,36 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Globe2, Play, Trophy } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Globe2,
+  Play,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
 import { ClubBadge } from '@/components/ClubBadge';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
-import { isTransferWindowOpen } from '@/lib/engine/managementEngine';
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import {
+  formatMatchDateLabel,
   formatShortDateId,
   getAfcMatchDate,
   getCupMatchDate,
+  getFriendlyMatchDate,
   getMatchdayDate,
   getSeasonMonths,
+  getTransferWindowStatusForLeague,
+  getUefaMatchDate,
   toDateKey,
 } from '@/lib/utils/calendar';
 
 interface CalendarEventItem {
   dateKey: string;
   date: Date;
-  kind: 'LEAGUE' | 'CUP' | 'AFC';
+  kind: 'FRIENDLY' | 'LEAGUE' | 'CUP' | 'AFC' | 'UEFA';
   matchday: number;
   label: string;
   opponentId: string;
@@ -33,24 +44,30 @@ const WEEKDAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
 export function CalendarView() {
   const {
+    language,
     season,
     currentMatchday,
     userClubId,
     clubs,
     fixtures,
     cupMatches,
+    friendlyMatches,
     afcTournaments,
+    uefaTournaments,
     setActiveTab,
     openClubProfile,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       season: s.season,
       currentMatchday: s.currentMatchday,
       userClubId: s.userClubId,
       clubs: s.clubs,
       fixtures: s.fixtures,
       cupMatches: s.cupMatches,
+      friendlyMatches: s.friendlyMatches,
       afcTournaments: s.afcTournaments,
+      uefaTournaments: s.uefaTournaments,
       setActiveTab: s.setActiveTab,
       openClubProfile: s.openClubProfile,
     }))
@@ -60,11 +77,28 @@ export function CalendarView() {
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const country = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
 
+  const userLeagueTotalMatchdays = useMemo(() => {
+    if (!userClub) return 38;
+    const maxMd = fixtures
+      .filter((f) => f.leagueId === userClub.leagueId)
+      .reduce((m, f) => Math.max(m, f.matchday), 0);
+    return maxMd > 0 ? maxMd : 38;
+  }, [fixtures, userClub]);
+
   const months = useMemo(() => getSeasonMonths(season), [season]);
-  const currentDate = useMemo(
-    () => getMatchdayDate(season, currentMatchday),
-    [season, currentMatchday]
+
+  // If pre-season friendlies are still pending on Matchday 1, focus currentDate on the next unplayed friendly
+  const activeFriendly = useMemo(
+    () => (currentMatchday === 1 ? friendlyMatches.find((m) => !m.played) : undefined),
+    [currentMatchday, friendlyMatches]
   );
+
+  const currentDate = useMemo(() => {
+    if (activeFriendly) {
+      return getFriendlyMatchDate(season, activeFriendly.matchIndex);
+    }
+    return getMatchdayDate(season, currentMatchday, userLeagueTotalMatchdays);
+  }, [season, currentMatchday, userLeagueTotalMatchdays, activeFriendly]);
 
   const initialMonthIdx = useMemo(() => {
     const idx = months.findIndex(
@@ -74,26 +108,62 @@ export function CalendarView() {
   }, [months, currentDate]);
 
   const [monthIdx, setMonthIdx] = useState<number>(initialMonthIdx);
+
+  // Keep selected month synced when season or active matchday changes
+  useEffect(() => {
+    setMonthIdx(initialMonthIdx);
+  }, [initialMonthIdx]);
+
   const setInspectClubId = (cid: string | null) => {
     if (cid) openClubProfile(cid);
   };
 
-  const eventsByDate = useMemo(() => {
+  const { eventsByDate, allEvents } = useMemo(() => {
     const map = new Map<string, CalendarEventItem[]>();
-    if (!userClubId) return map;
+    const listAll: CalendarEventItem[] = [];
+    if (!userClubId) return { eventsByDate: map, allEvents: listAll };
 
     const pushEv = (ev: CalendarEventItem) => {
       const list = map.get(ev.dateKey) ?? [];
       list.push(ev);
       map.set(ev.dateKey, list);
+      listAll.push(ev);
     };
+
+    // Pre-Season Friendlies
+    for (const fm of friendlyMatches) {
+      if (fm.homeClubId !== userClubId && fm.awayClubId !== userClubId) continue;
+      const isHome = fm.homeClubId === userClubId;
+      const oppId = isHome ? fm.awayClubId : fm.homeClubId;
+      const d = getFriendlyMatchDate(season, fm.matchIndex);
+      let outcome: 'W' | 'D' | 'L' | undefined;
+      let scoreText: string | undefined;
+      if (fm.played) {
+        const gf = isHome ? fm.homeGoals ?? 0 : fm.awayGoals ?? 0;
+        const ga = isHome ? fm.awayGoals ?? 0 : fm.homeGoals ?? 0;
+        outcome = gf > ga ? 'W' : gf < ga ? 'L' : 'D';
+        scoreText = `${fm.homeGoals}–${fm.awayGoals}`;
+      }
+      pushEv({
+        dateKey: toDateKey(d),
+        date: d,
+        kind: 'FRIENDLY',
+        matchday: 1,
+        label: `Uji Coba • ${fm.roundName}`,
+        opponentId: oppId,
+        isHome,
+        played: fm.played,
+        scoreText,
+        outcome,
+      });
+    }
 
     // League fixtures for user's club
     for (const f of fixtures) {
       if (f.homeClubId !== userClubId && f.awayClubId !== userClubId) continue;
       const isHome = f.homeClubId === userClubId;
       const oppId = isHome ? f.awayClubId : f.homeClubId;
-      const d = getMatchdayDate(season, f.matchday);
+      const d = getMatchdayDate(season, f.matchday, userLeagueTotalMatchdays);
       let outcome: 'W' | 'D' | 'L' | undefined;
       let scoreText: string | undefined;
       if (f.played) {
@@ -121,7 +191,7 @@ export function CalendarView() {
       if (cm.homeClubId !== userClubId && cm.awayClubId !== userClubId) continue;
       const isHome = cm.homeClubId === userClubId;
       const oppId = isHome ? cm.awayClubId : cm.homeClubId;
-      const d = getCupMatchDate(season, cm.matchdayTrigger);
+      const d = getCupMatchDate(season, cm.matchdayTrigger, userLeagueTotalMatchdays);
       let outcome: 'W' | 'D' | 'L' | undefined;
       let scoreText: string | undefined;
       if (cm.played) {
@@ -135,7 +205,7 @@ export function CalendarView() {
         date: d,
         kind: 'CUP',
         matchday: cm.matchdayTrigger,
-        label: `${country?.domesticCupName ?? 'Piala'} • ${cm.roundName}`,
+        label: `${cm.cupName ?? country?.domesticCupName ?? 'Piala'} • ${cm.roundName}`,
         opponentId: oppId,
         isHome,
         played: cm.played,
@@ -150,7 +220,7 @@ export function CalendarView() {
         if (am.homeClubId !== userClubId && am.awayClubId !== userClubId) continue;
         const isHome = am.homeClubId === userClubId;
         const oppId = isHome ? am.awayClubId : am.homeClubId;
-        const d = getAfcMatchDate(season, am.matchdayTrigger);
+        const d = getAfcMatchDate(season, am.matchdayTrigger, userLeagueTotalMatchdays);
         let outcome: 'W' | 'D' | 'L' | undefined;
         let scoreText: string | undefined;
         if (am.played) {
@@ -180,8 +250,60 @@ export function CalendarView() {
       }
     }
 
-    return map;
-  }, [fixtures, cupMatches, afcTournaments, userClubId, season, country]);
+    // UEFA Continental matches (UCL, UEL, UECL) for user's club
+    for (const tourn of uefaTournaments) {
+      for (const um of tourn.matches) {
+        if (um.homeClubId !== userClubId && um.awayClubId !== userClubId) continue;
+        const isHome = um.homeClubId === userClubId;
+        const oppId = isHome ? um.awayClubId : um.homeClubId;
+        const d = getUefaMatchDate(
+          season,
+          um.matchdayTrigger,
+          tourn.id === 'UEFA_SUPER_CUP' ? 'UCL' : tourn.id,
+          userLeagueTotalMatchdays
+        );
+        let outcome: 'W' | 'D' | 'L' | undefined;
+        let scoreText: string | undefined;
+        if (um.played) {
+          if (um.stage !== 'LEAGUE_PHASE' && um.winnerId) {
+            outcome = um.winnerId === userClubId ? 'W' : 'L';
+          } else {
+            const gf = isHome ? um.homeGoals ?? 0 : um.awayGoals ?? 0;
+            const ga = isHome ? um.awayGoals ?? 0 : um.homeGoals ?? 0;
+            outcome = gf > ga ? 'W' : gf < ga ? 'L' : 'D';
+          }
+          scoreText = `${um.homeGoals}–${um.awayGoals}${
+            um.penalties ? ` (${um.penalties.home}-${um.penalties.away}p)` : ''
+          }`;
+        }
+        pushEv({
+          dateKey: toDateKey(d),
+          date: d,
+          kind: 'UEFA',
+          matchday: um.matchdayTrigger,
+          label: `${tourn.shortName} • ${um.roundName}`,
+          opponentId: oppId,
+          isHome,
+          played: um.played,
+          scoreText,
+          outcome,
+        });
+      }
+    }
+
+    listAll.sort((a, b) => a.date.getTime() - b.date.getTime());
+    return { eventsByDate: map, allEvents: listAll };
+  }, [
+    friendlyMatches,
+    fixtures,
+    cupMatches,
+    afcTournaments,
+    uefaTournaments,
+    userClubId,
+    season,
+    country,
+    userLeagueTotalMatchdays,
+  ]);
 
   const activeMonth = months[Math.min(monthIdx, months.length - 1)];
   const firstDayOfMonth = new Date(activeMonth.year, activeMonth.month, 1);
@@ -195,6 +317,27 @@ export function CalendarView() {
   }
 
   const currentKey = toDateKey(currentDate);
+  const transferWindow = getTransferWindowStatusForLeague(
+    season,
+    currentMatchday,
+    userLeagueTotalMatchdays,
+    userClub?.leagueId
+  );
+
+  const monthEventCount = useMemo(
+    () =>
+      allEvents.filter(
+        (ev) =>
+          ev.date.getFullYear() === activeMonth.year &&
+          ev.date.getMonth() === activeMonth.month
+      ).length,
+    [allEvents, activeMonth]
+  );
+
+  const upcomingEvents = useMemo(
+    () => allEvents.filter((ev) => !ev.played).slice(0, 6),
+    [allEvents]
+  );
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -208,12 +351,22 @@ export function CalendarView() {
             </h2>
             <p className="text-xs text-zinc-500">
               Pekan aktif: <strong>Pekan {currentMatchday}</strong> ({formatShortDateId(currentDate)})
-              {isTransferWindowOpen(currentMatchday) ? ' • Bursa Transfer Dibuka' : ''}
+              {' • '}
+              <strong>{monthEventCount}</strong> laga di {activeMonth.label}
+              {transferWindow.open ? ' • Bursa Transfer Dibuka' : ''}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          {monthIdx !== initialMonthIdx && (
+            <button
+              onClick={() => setMonthIdx(initialMonthIdx)}
+              className="px-2.5 py-1.5 text-[11px] font-mono font-bold border border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 cursor-pointer"
+            >
+              Hari Ini
+            </button>
+          )}
           <button
             onClick={() => setMonthIdx((i) => Math.max(0, i - 1))}
             disabled={monthIdx <= 0}
@@ -267,7 +420,9 @@ export function CalendarView() {
                 <div
                   key={key}
                   className={`min-h-[96px] p-2 flex flex-col gap-1.5 ${
-                    isCurrent ? 'bg-emerald-50/60 dark:bg-emerald-950/25 ring-1 ring-inset ring-emerald-500' : ''
+                    isCurrent
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/25 ring-1 ring-inset ring-emerald-500'
+                      : ''
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -289,16 +444,19 @@ export function CalendarView() {
                     const opp = clubMap.get(ev.opponentId);
                     if (!opp) return null;
                     const isCup = ev.kind === 'CUP';
-                    const isAfc = ev.kind === 'AFC';
+                    const isContinental = ev.kind === 'AFC' || ev.kind === 'UEFA';
+                    const isFriendly = ev.kind === 'FRIENDLY';
                     return (
                       <div
                         key={`${key}-${eIdx}`}
                         onClick={() => setInspectClubId(opp.id)}
                         className={`p-1.5 text-[10px] border cursor-pointer transition-colors ${
-                          isAfc
+                          isContinental
                             ? 'bg-sky-50 dark:bg-sky-950/40 border-sky-300 dark:border-sky-700'
                             : isCup
                             ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+                            : isFriendly
+                            ? 'bg-violet-50 dark:bg-violet-950/35 border-violet-300 dark:border-violet-700'
                             : ev.played
                             ? ev.outcome === 'W'
                               ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800'
@@ -310,8 +468,9 @@ export function CalendarView() {
                       >
                         <div className="flex items-center justify-between gap-1 font-mono text-[9px] text-zinc-500">
                           <span className="truncate font-bold flex items-center gap-0.5">
-                            {isAfc && <Globe2 className="w-2.5 h-2.5 text-sky-600 shrink-0" />}
+                            {isContinental && <Globe2 className="w-2.5 h-2.5 text-sky-600 shrink-0" />}
                             {isCup && <Trophy className="w-2.5 h-2.5 text-amber-500 shrink-0" />}
+                            {isFriendly && <Sparkles className="w-2.5 h-2.5 text-violet-500 shrink-0" />}
                             {ev.label}
                           </span>
                           <span>{ev.isHome ? 'KDG' : 'TDG'}</span>
@@ -323,7 +482,7 @@ export function CalendarView() {
                             <span className="ml-auto font-mono font-black">{ev.scoreText}</span>
                           )}
                         </div>
-                        {isCurrent && !ev.played && !isCup && (
+                        {isCurrent && !ev.played && (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -343,6 +502,53 @@ export function CalendarView() {
           </div>
         </div>
       </section>
+
+      {/* Upcoming Matches Strip (always gives immediate visibility even when browsing empty months) */}
+      {upcomingEvents.length > 0 && (
+        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+              Jadwal Pertandingan Berikutnya
+            </h3>
+            <span className="text-[10px] font-mono text-zinc-400">
+              Total {allEvents.length} laga terjadwal musim ini
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {upcomingEvents.map((ev, idx) => {
+              const opp = clubMap.get(ev.opponentId);
+              if (!opp) return null;
+              return (
+                <button
+                  key={`${ev.dateKey}-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    const targetMonth = months.findIndex(
+                      (m) =>
+                        m.year === ev.date.getFullYear() && m.month === ev.date.getMonth()
+                    );
+                    if (targetMonth >= 0) setMonthIdx(targetMonth);
+                  }}
+                  className="p-2.5 border border-zinc-200 dark:border-zinc-800 hover:border-emerald-500 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                      {formatMatchDateLabel(ev.date, language)}
+                    </div>
+                    <div className="text-[10px] font-mono text-zinc-500 truncate">
+                      {ev.label} • {ev.isHome ? 'Kandang' : 'Tandang'}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-1 font-bold">
+                      <ClubBadge club={opp} size="xs" />
+                      <span className="truncate">{opp.name}</span>
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

@@ -66,11 +66,13 @@ export function MatchdayView() {
     fixtures,
     cupMatches,
     afcTournaments,
+    uefaTournaments,
     friendlyMatches,
     ticketPrices,
     seasonHistory,
     advanceMatchday,
     completeUserAfcMatch,
+    completeUserUefaMatch,
     completeUserCupMatch,
     completeFriendlyMatch,
     setActiveTab,
@@ -86,11 +88,13 @@ export function MatchdayView() {
       fixtures: s.fixtures,
       cupMatches: s.cupMatches,
       afcTournaments: s.afcTournaments,
+      uefaTournaments: s.uefaTournaments,
       friendlyMatches: s.friendlyMatches,
       ticketPrices: s.ticketPrices,
       seasonHistory: s.seasonHistory,
       advanceMatchday: s.advanceMatchday,
       completeUserAfcMatch: s.completeUserAfcMatch,
+      completeUserUefaMatch: s.completeUserUefaMatch,
       completeUserCupMatch: s.completeUserCupMatch,
       completeFriendlyMatch: s.completeFriendlyMatch,
       setActiveTab: s.setActiveTab,
@@ -138,6 +142,27 @@ export function MatchdayView() {
         };
       }
     }
+    for (const tourn of uefaTournaments) {
+      const um = tourn.matches.find(
+        (m) =>
+          !m.played &&
+          m.matchdayTrigger === currentMatchday &&
+          (m.homeClubId === userClubId || m.awayClubId === userClubId)
+      );
+      if (um) {
+        const isSingleLegKO = um.stage !== 'LEAGUE_PHASE' && !um.leg;
+        return {
+          kind: 'UEFA' as const,
+          id: um.id,
+          tournamentId: tourn.id,
+          homeClubId: um.homeClubId,
+          awayClubId: um.awayClubId,
+          stageLabel: `${tourn.shortName} • ${um.roundName}`,
+          neutralVenue: Boolean(um.neutralVenue),
+          allowPenalties: isSingleLegKO,
+        };
+      }
+    }
     const cm = cupMatches.find(
       (m) =>
         !m.played &&
@@ -177,7 +202,7 @@ export function MatchdayView() {
       };
     }
     return null;
-  }, [friendlyMatches, afcTournaments, cupMatches, fixtures, currentMatchday, userClubId]);
+  }, [friendlyMatches, afcTournaments, uefaTournaments, cupMatches, fixtures, currentMatchday, userClubId]);
 
   const homeClub = clubs.find((c) => c.id === activeMatch?.homeClubId);
   const awayClub = clubs.find((c) => c.id === activeMatch?.awayClubId);
@@ -399,6 +424,8 @@ export function MatchdayView() {
       await completeFriendlyMatch(activeMatch.id, summary);
     } else if (activeMatch.kind === 'AFC') {
       await completeUserAfcMatch(activeMatch.tournamentId, activeMatch.id, summary);
+    } else if (activeMatch.kind === 'UEFA') {
+      await completeUserUefaMatch(activeMatch.tournamentId, activeMatch.id, summary);
     } else if (activeMatch.kind === 'CUP') {
       await completeUserCupMatch(activeMatch.id, summary);
     } else {

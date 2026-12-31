@@ -1831,15 +1831,72 @@ export function generateDomesticCupsMatches(
 ): CupMatch[] {
   const allMatches: CupMatch[] = [];
 
-  cupConfigs.slice(0, 2).forEach((cfg, cupIdx) => {
-    const mdOffset = cupIdx === 0 ? 0 : 1;
+  cupConfigs.slice(0, 6).forEach((cfg, cupIdx) => {
+    const mdOffset = cupIdx % 4;
     // Filter eligible clubs (exclude non-league clubs)
     const eligible = countryClubs.filter((c) => {
       if (c.leagueId.endsWith('-non-league')) return false;
+      if (cfg.eligibleTiers && cfg.eligibleTiers.length > 0) {
+        return cfg.eligibleTiers.includes(getLeagueTierNumber(c.leagueId));
+      }
       if (cfg.eligibility === 'TIER_1_ONLY') return c.leagueId.endsWith('-liga-1');
       if (cfg.eligibility === 'TIER_2_ONLY') return c.leagueId.endsWith('-liga-2');
       return true;
     });
+
+    // Dedicated Super Cup handling (2-team Final or 4-team Super Cup for ESP/ITA)
+    if (cfg.isSuperCup) {
+      if (eligible.length < 2) return;
+      const topByRep = [...eligible].sort((a, b) => b.reputation - a.reputation);
+      const isFourTeam = (cfg.countryCode === 'esp' || cfg.countryCode === 'ita') && topByRep.length >= 4;
+      if (isFourTeam) {
+        const picked = topByRep.slice(0, 4);
+        allMatches.push(
+          {
+            id: `${cfg.id}-sf-1`,
+            cupId: cfg.id,
+            cupName: cfg.name,
+            cupFormat: 'KNOCKOUT_SINGLE',
+            cupPrizeEur: cfg.prizeEur,
+            roundName: 'Semifinal',
+            roundIndex: 4,
+            matchdayTrigger: 2,
+            homeClubId: picked[0].id,
+            awayClubId: picked[3].id,
+            played: false,
+          },
+          {
+            id: `${cfg.id}-sf-2`,
+            cupId: cfg.id,
+            cupName: cfg.name,
+            cupFormat: 'KNOCKOUT_SINGLE',
+            cupPrizeEur: cfg.prizeEur,
+            roundName: 'Semifinal',
+            roundIndex: 4,
+            matchdayTrigger: 2,
+            homeClubId: picked[1].id,
+            awayClubId: picked[2].id,
+            played: false,
+          }
+        );
+      } else {
+        allMatches.push({
+          id: `${cfg.id}-final-1`,
+          cupId: cfg.id,
+          cupName: cfg.name,
+          cupFormat: 'KNOCKOUT_SINGLE',
+          cupPrizeEur: cfg.prizeEur,
+          roundName: 'Final',
+          roundIndex: 5,
+          matchdayTrigger: 1,
+          homeClubId: topByRep[0].id,
+          awayClubId: topByRep[1].id,
+          played: false,
+        });
+      }
+      return;
+    }
+
     if (eligible.length < 4) return;
 
     const userClub = userClubId ? eligible.find((c) => c.id === userClubId) : undefined;

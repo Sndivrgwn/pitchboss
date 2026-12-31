@@ -23,8 +23,14 @@ const NegotiationModal = dynamic(
   { ssr: false }
 );
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
+import {
+  buildDynamicSlotsByLeague,
+  computeAfcCoefficientRankings,
+} from '@/lib/competition/afcCoefficientEngine';
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import { computeStandings, type CountrySeasonResolution } from '@/lib/competition/competitionEngine';
+import { getLeagueZoneSpec, getZoneForRank } from '@/lib/competition/leagueZones';
+import { computeUefaCoefficientRankings } from '@/lib/competition/uefaCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
 import { MIN_SQUAD_SIZE, type AutoPickMode } from '@/lib/engine/managementEngine';
@@ -33,6 +39,15 @@ import { getT } from '@/lib/i18n/translations';
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { Club, Player } from '@/lib/types/game';
+import {
+  formatMatchDateLabel,
+  formatShortDateId,
+  getAfcMatchDate,
+  getCupMatchDate,
+  getFriendlyMatchDate,
+  getMatchdayDate,
+  getUefaMatchDate,
+} from '@/lib/utils/calendar';
 import { formatMoney } from '@/lib/utils/currency';
 import { getEffectiveSlotRating, POSITION_ZONE } from '@/lib/utils/positions';
 
@@ -95,6 +110,9 @@ export function DashboardView() {
     fixtures,
     cupMatches,
     afcTournaments,
+    afcCoefficients,
+    uefaTournaments,
+    uefaCoefficients,
     friendlyMatches,
     clubRankings,
     lastSeasonResolution,
@@ -110,6 +128,7 @@ export function DashboardView() {
     autoPickUserLineup,
     advanceMatchday,
     completeUserAfcMatch,
+    completeUserUefaMatch,
     completeUserCupMatch,
     completeFriendlyMatch,
     skipAllFriendlies,
@@ -128,6 +147,9 @@ export function DashboardView() {
       fixtures: s.fixtures,
       cupMatches: s.cupMatches,
       afcTournaments: s.afcTournaments,
+      afcCoefficients: s.afcCoefficients,
+      uefaTournaments: s.uefaTournaments,
+      uefaCoefficients: s.uefaCoefficients,
       friendlyMatches: s.friendlyMatches,
       clubRankings: s.clubRankings,
       lastSeasonResolution: s.lastSeasonResolution,
@@ -143,6 +165,7 @@ export function DashboardView() {
       autoPickUserLineup: s.autoPickUserLineup,
       advanceMatchday: s.advanceMatchday,
       completeUserAfcMatch: s.completeUserAfcMatch,
+      completeUserUefaMatch: s.completeUserUefaMatch,
       completeUserCupMatch: s.completeUserCupMatch,
       completeFriendlyMatch: s.completeFriendlyMatch,
       skipAllFriendlies: s.skipAllFriendlies,
@@ -211,6 +234,31 @@ export function DashboardView() {
   const userRank = standings.findIndex((r) => r.clubId === userClubId) + 1;
   const userClubPowerRank = clubRankings.find((r) => r.clubId === userClubId);
 
+  const userLeagueTotalMatchdays = useMemo(() => {
+    if (!userLeague) return 38;
+    const maxMd = fixtures
+      .filter((f) => f.leagueId === userLeague.id)
+      .reduce((m, f) => Math.max(m, f.matchday), 0);
+    return maxMd > 0 ? maxMd : 38;
+  }, [fixtures, userLeague]);
+
+  const miniTableZoneSpec = useMemo(() => {
+    if (!userLeague || standings.length === 0) return null;
+    const afcSlots = buildDynamicSlotsByLeague(
+      computeAfcCoefficientRankings(afcCoefficients, afcTournaments, clubs)
+    )[userLeague.id];
+    const uefaCoeffRankings = computeUefaCoefficientRankings(uefaCoefficients);
+    return getLeagueZoneSpec({
+      league: userLeague,
+      totalRows: standings.length,
+      leagues,
+      clubs,
+      isLiga2Group: userLeague.format === 'REGIONAL_GROUPS_PLAYOFF',
+      afcSlots,
+      uefaCoeffRankings,
+    });
+  }, [userLeague, standings.length, leagues, clubs, afcCoefficients, afcTournaments, uefaCoefficients]);
+
   // Next playable match on currentMatchday:
   // Priority 0 = Pre-Season Friendly (MD 1), Priority 1 = AFC, Priority 2 = Domestic Cup, Priority 3 = League
   const nextMatch = useMemo(() => {
@@ -223,6 +271,7 @@ export function DashboardView() {
           id: fm.id,
           homeClubId: fm.homeClubId,
           awayClubId: fm.awayClubId,
+          matchDate: getFriendlyMatchDate(season, fm.matchIndex),
           badge: `Uji Coba • ${fm.roundName}`,
           buttonLabel: `Mainkan ${fm.roundName}`,
         };
@@ -243,7 +292,34 @@ export function DashboardView() {
           allowPenalties: am.stage !== 'GROUP',
           homeClubId: am.homeClubId,
           awayClubId: am.awayClubId,
+          matchDate: getAfcMatchDate(season, currentMatchday, userLeagueTotalMatchdays),
           badge: `${tourn.shortName} • ${am.roundName}`,
+          buttonLabel: `Mainkan Laga ${tourn.shortName}`,
+        };
+      }
+    }
+    for (const tourn of uefaTournaments) {
+      const um = tourn.matches.find(
+        (m) =>
+          !m.played &&
+          m.matchdayTrigger === currentMatchday &&
+          (m.homeClubId === userClubId || m.awayClubId === userClubId)
+      );
+      if (um) {
+        return {
+          kind: 'UEFA' as const,
+          id: um.id,
+          tournamentId: tourn.id,
+          allowPenalties: um.stage !== 'LEAGUE_PHASE' && !um.leg,
+          homeClubId: um.homeClubId,
+          awayClubId: um.awayClubId,
+          matchDate: getUefaMatchDate(
+            season,
+            currentMatchday,
+            tourn.id === 'UEFA_SUPER_CUP' ? 'UCL' : tourn.id,
+            userLeagueTotalMatchdays
+          ),
+          badge: `${tourn.shortName} • ${um.roundName}`,
           buttonLabel: `Mainkan Laga ${tourn.shortName}`,
         };
       }
@@ -261,7 +337,8 @@ export function DashboardView() {
         allowPenalties: cm.roundIndex > 0 && cm.leg !== 1,
         homeClubId: cm.homeClubId,
         awayClubId: cm.awayClubId,
-        badge: `Piala Domestik • ${cm.roundName}`,
+        matchDate: getCupMatchDate(season, currentMatchday, userLeagueTotalMatchdays),
+        badge: `${cm.cupName ?? 'Piala Domestik'} • ${cm.roundName}`,
         buttonLabel: 'Mainkan Laga Piala',
       };
     }
@@ -278,12 +355,24 @@ export function DashboardView() {
         allowPenalties: lf.stage !== 'REGULAR' && lf.stage !== 'GROUP',
         homeClubId: lf.homeClubId,
         awayClubId: lf.awayClubId,
+        matchDate: getMatchdayDate(season, currentMatchday, userLeagueTotalMatchdays),
         badge: lf.stage,
         buttonLabel: t.common.playMatch,
       };
     }
     return null;
-  }, [friendlyMatches, afcTournaments, cupMatches, fixtures, currentMatchday, userClubId, t.common.playMatch]);
+  }, [
+    friendlyMatches,
+    afcTournaments,
+    uefaTournaments,
+    cupMatches,
+    fixtures,
+    currentMatchday,
+    userClubId,
+    season,
+    userLeagueTotalMatchdays,
+    t.common.playMatch,
+  ]);
 
   const injuredCount = squad.filter((p) => p.injuryWeeks > 0).length;
   const suspendedCount = squad.filter((p) => p.suspendedMatches > 0).length;
@@ -427,6 +516,17 @@ export function DashboardView() {
           unlimitedForeign: true,
         });
         await completeUserAfcMatch(nextMatch.tournamentId, nextMatch.id, res);
+        const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
+        setQuickSimBanner(
+          `Quick Sim (${nextMatch.badge}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}${penStr}`
+        );
+      } else if (nextMatch.kind === 'UEFA') {
+        const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
+          userClubId,
+          allowPenalties: nextMatch.allowPenalties,
+          unlimitedForeign: true,
+        });
+        await completeUserUefaMatch(nextMatch.tournamentId, nextMatch.id, res);
         const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
         setQuickSimBanner(
           `Quick Sim (${nextMatch.badge}): ${homeClub.name} ${res.homeGoals}–${res.awayGoals} ${awayClub.name}${penStr}`
@@ -575,7 +675,7 @@ export function DashboardView() {
                 >
                   <div className="min-w-0">
                     <div className="text-[10px] font-mono text-zinc-400">
-                      {fm.roundName} • {isH ? 'Kandang' : 'Tandang'}
+                      {fm.roundName} • {formatShortDateId(getFriendlyMatchDate(season, fm.matchIndex))} • {isH ? 'Kandang' : 'Tandang'}
                     </div>
                     <div className="font-bold truncate flex items-center gap-1.5 mt-0.5">
                       <ClubBadge club={opp} size="xs" />
@@ -1056,15 +1156,25 @@ export function DashboardView() {
         {/* Left: Next Match (with Both Teams OVR + 5-Match Form + Auto-Pick) + Squad Alerts & Stats */}
         <div className="lg:col-span-7 space-y-6">
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden">
-            <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
+            <div className="px-4 sm:px-5 py-2.5 sm:py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-                <Calendar className="w-3.5 h-3.5" />
-                {t.dashboard.nextFixture} • P{currentMatchday}
+                <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  {t.dashboard.nextFixture} • P{currentMatchday}
+                </span>
+                <span className="text-zinc-300 dark:text-zinc-700">|</span>
+                <span className="text-zinc-800 dark:text-zinc-200">
+                  {formatMatchDateLabel(
+                    nextMatch?.matchDate ??
+                      getMatchdayDate(season, currentMatchday, userLeagueTotalMatchdays),
+                    language
+                  )}
+                </span>
               </div>
               {nextMatch && (
                 <span
                   className={`text-[10px] font-mono px-2 py-0.5 rounded sm:rounded-none font-bold uppercase ${
-                    nextMatch.kind === 'AFC'
+                    nextMatch.kind === 'AFC' || nextMatch.kind === 'UEFA'
                       ? 'bg-sky-700 text-white'
                       : nextMatch.kind === 'CUP'
                       ? 'bg-amber-500 text-zinc-950'
@@ -1103,9 +1213,12 @@ export function DashboardView() {
                   </div>
 
                   {/* Center VS */}
-                  <div className="col-span-3 flex flex-col items-center pt-3 sm:pt-5">
+                  <div className="col-span-3 flex flex-col items-center pt-2 sm:pt-4">
                     <span className="text-[10px] font-mono uppercase text-zinc-400">
                       Pekan {currentMatchday}
+                    </span>
+                    <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                      {formatShortDateId(nextMatch.matchDate)}
                     </span>
                     <span className="text-xl sm:text-2xl font-mono font-black tracking-tighter my-0.5 sm:my-1">VS</span>
                     <span className="text-[10px] sm:text-[11px] text-zinc-500 leading-snug line-clamp-2">
@@ -1232,7 +1345,15 @@ export function DashboardView() {
                   </div>
                   {nextAfcMatch ? (
                     <div className="text-[11px] text-zinc-600 dark:text-zinc-400">
-                      Laga Berikutnya ({nextAfcMatch.roundName} • Pekan {nextAfcMatch.matchdayTrigger}):{' '}
+                      Laga Berikutnya ({nextAfcMatch.roundName} • Pekan {nextAfcMatch.matchdayTrigger} •{' '}
+                      {formatShortDateId(
+                        getAfcMatchDate(
+                          season,
+                          nextAfcMatch.matchdayTrigger,
+                          userLeagueTotalMatchdays
+                        )
+                      )}
+                      ):{' '}
                       <strong>
                         {clubMap.get(
                           nextAfcMatch.homeClubId === userClubId
@@ -1381,21 +1502,17 @@ export function DashboardView() {
                     if (start === 0) end = Math.min(total, 9);
                     else if (end === total) start = Math.max(0, total - 9);
                   }
-                  const promoSpots =
-                    userLeague.format === 'REGIONAL_GROUPS_PLAYOFF'
-                      ? 1
-                      : userLeague.tier > 1
-                      ? userLeague.promotionSpots
-                      : 1;
                   return standings.slice(start, end).map((row, localIdx) => {
                     const rank = start + localIdx + 1;
                     const club = clubMap.get(row.clubId);
                     if (!club) return null;
                     const isUser = row.clubId === userClubId;
-                    const zoneBorder =
-                      rank <= promoSpots
-                        ? 'border-l-3 border-l-emerald-600'
-                        : 'border-l-3 border-l-transparent';
+                    const rowZone = miniTableZoneSpec
+                      ? getZoneForRank(rank, miniTableZoneSpec)
+                      : undefined;
+                    const zoneBorder = rowZone
+                      ? rowZone.borderClass
+                      : 'border-l-4 border-l-transparent';
                     return (
                       <tr
                         key={row.clubId}
@@ -1404,7 +1521,10 @@ export function DashboardView() {
                           isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
                         }`}
                       >
-                        <td className="py-1.5 pl-2.5 pr-1 font-mono tabular-nums text-zinc-500">
+                        <td
+                          title={rowZone?.label}
+                          className="py-1.5 pl-2.5 pr-1 font-mono tabular-nums text-zinc-500"
+                        >
                           {rank}
                         </td>
                         <td className="py-1.5 px-1">

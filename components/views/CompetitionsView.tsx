@@ -6,24 +6,40 @@ import { ClubBadge } from '@/components/ClubBadge';
 import { ClubRankingPanel } from '@/components/ClubRankingPanel';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { AfcCountryPicker } from '@/components/DbEditorPickers';
+import { UefaContinentalPanel } from '@/components/UefaContinentalPanel';
 import {
   buildDynamicSlotsByLeague,
   computeAfcCoefficientRankings,
 } from '@/lib/competition/afcCoefficientEngine';
 import { computeStandings } from '@/lib/competition/competitionEngine';
-import { ALL_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
+import {
+  describePlayoffFormat,
+  formatRankRange,
+  getLeagueZoneSpec,
+  getRegistrationRuleSummary,
+  getTransferWindowDescription,
+  getZoneForRank,
+} from '@/lib/competition/leagueZones';
+import { computeUefaCoefficientRankings } from '@/lib/competition/uefaCoefficientEngine';
+import {
+  ALL_COUNTRIES,
+  getCountryByLeagueId,
+  getCountryConfederation,
+} from '@/lib/constants/countries';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
-import { getNonLeagueId } from '@/lib/db/customDbPatch';
+import { getEffectiveDomesticCups } from '@/lib/db/customDbPatch';
 import { getT } from '@/lib/i18n/translations';
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import type { StandingRow } from '@/lib/types/game';
+import { formatShortDateId, getCupMatchDate, getMatchdayDate } from '@/lib/utils/calendar';
 import { formatMoney } from '@/lib/utils/currency';
 
 export function CompetitionsView() {
   const {
     language,
     currency,
+    season,
     userClubId,
     currentMatchday,
     leagues,
@@ -31,8 +47,11 @@ export function CompetitionsView() {
     players,
     fixtures,
     cupMatches,
+    domesticCupConfigs,
+    customDbPatch,
     afcTournaments,
     afcCoefficients,
+    uefaCoefficients,
     leagueChampionsHistory,
     openClubProfile,
     openPlayerProfile,
@@ -40,6 +59,7 @@ export function CompetitionsView() {
     useShallow((s) => ({
       language: s.language,
       currency: s.currency,
+      season: s.season,
       userClubId: s.userClubId,
       currentMatchday: s.currentMatchday,
       leagues: s.leagues,
@@ -47,8 +67,11 @@ export function CompetitionsView() {
       players: s.players,
       fixtures: s.fixtures,
       cupMatches: s.cupMatches,
+      domesticCupConfigs: s.domesticCupConfigs,
+      customDbPatch: s.customDbPatch,
       afcTournaments: s.afcTournaments,
       afcCoefficients: s.afcCoefficients,
+      uefaCoefficients: s.uefaCoefficients,
       leagueChampionsHistory: s.leagueChampionsHistory,
       openClubProfile: s.openClubProfile,
       openPlayerProfile: s.openPlayerProfile,
@@ -62,6 +85,10 @@ export function CompetitionsView() {
       ),
     [afcCoefficients, afcTournaments, clubs]
   );
+  const uefaCoeffRankings = useMemo(
+    () => computeUefaCoefficientRankings(uefaCoefficients),
+    [uefaCoefficients]
+  );
   const t = getT(language);
 
   const userClub = clubs.find((c) => c.id === userClubId);
@@ -73,7 +100,7 @@ export function CompetitionsView() {
   const [showCup, setShowCup] = useState(false);
   const [activeCupIdx, setActiveCupIdx] = useState(0);
   const [cupGroupView, setCupGroupView] = useState<'standings' | 'fixtures'>('standings');
-  const [showAfc, setShowAfc] = useState(false);
+  const [continentalView, setContinentalView] = useState<'NONE' | 'UEFA' | 'AFC'>('NONE');
   const [showRankings, setShowRankings] = useState(false);
   const [subView, setSubView] = useState<'standings' | 'clubStats' | 'fixtures' | 'stats' | 'info'>('standings');
   const [clubStatsSortBy, setClubStatsSortBy] = useState<
@@ -136,55 +163,40 @@ export function CompetitionsView() {
     [leagueFixtures, fixtureMd, maxMatchday]
   );
 
-  const effectiveRelegSpots = useMemo(() => {
-    if (!selectedLeague) return 0;
-    const rawReleg = selectedLeague.relegationSpots ?? 0;
-    if (rawReleg <= 0) return 0;
-    if (selectedLeague.tier === 1) {
-      const hasLowerTier = leagues.some(
-        (l) => l.id.startsWith(`${selectedCountryCode}-`) && l.tier > 1
-      );
-      if (hasLowerTier) return rawReleg;
-    }
-    // For lowest active tier (e.g. J2 or single-tier leagues), relegation only applies if a non-league pool exists
-    const nlId = getNonLeagueId(selectedCountryCode);
-    const nonLeagueCount = clubs.filter((c) => c.leagueId === nlId).length;
-    if (selectedLeague.format === 'REGIONAL_GROUPS_PLAYOFF') return rawReleg;
-    return nonLeagueCount > 0 ? Math.min(rawReleg, nonLeagueCount) : 0;
-  }, [selectedLeague, selectedCountryCode, leagues, clubs]);
+  const primaryZoneSpec = useMemo(() => {
+    if (!selectedLeague) return null;
+    const sampleRows = standingsTables[0]?.rows.length ?? 0;
+    const isLiga2 = standingsTables[0]?.isLiga2Group ?? false;
+    return getLeagueZoneSpec({
+      league: selectedLeague,
+      totalRows: sampleRows,
+      leagues,
+      clubs,
+      isLiga2Group: isLiga2,
+      afcSlots: dynamicSlotsByLeague[selectedLeague.id],
+      uefaCoeffRankings,
+    });
+  }, [selectedLeague, standingsTables, leagues, clubs, dynamicSlotsByLeague, uefaCoeffRankings]);
 
-  const getZoneBar = (idx: number, total: number, isLiga2Group: boolean) => {
-    if (isLiga2Group) {
-      if (idx === 0) return 'border-l-4 border-l-emerald-600';
-      if (idx === 1) return 'border-l-4 border-l-sky-500';
-      if (idx === total - 2) return 'border-l-4 border-l-amber-500';
-      if (idx === total - 1) return 'border-l-4 border-l-red-600';
-      return 'border-l-4 border-l-transparent';
-    }
-    if (selectedLeague && selectedLeague.tier > 1 && selectedLeague.promotionSpots > 0) {
-      if (idx < selectedLeague.promotionSpots) return 'border-l-4 border-l-emerald-600';
-    } else {
-      const afcSlots = selectedLeague ? dynamicSlotsByLeague[selectedLeague.id] : undefined;
-      if (afcSlots) {
-        if (idx < afcSlots.acle) return 'border-l-4 border-l-emerald-600';
-        if (idx < afcSlots.acle + afcSlots.acl2) return 'border-l-4 border-l-sky-500';
-        if (idx < afcSlots.acle + afcSlots.acl2 + afcSlots.acgl) return 'border-l-4 border-l-amber-500';
-      } else if (idx === 0) {
-        return 'border-l-4 border-l-emerald-600';
-      }
-    }
-    if (effectiveRelegSpots > 0 && idx >= total - effectiveRelegSpots) {
-      return 'border-l-4 border-l-red-600';
-    }
-    return 'border-l-4 border-l-transparent';
-  };
+  const renderTable = (title: string, rows: StandingRow[], isLiga2Group: boolean) => {
+    const zoneSpec = selectedLeague
+      ? getLeagueZoneSpec({
+          league: selectedLeague,
+          totalRows: rows.length,
+          leagues,
+          clubs,
+          isLiga2Group,
+          afcSlots: dynamicSlotsByLeague[selectedLeague.id],
+          uefaCoeffRankings,
+        })
+      : null;
 
-  const renderTable = (title: string, rows: StandingRow[], isLiga2Group: boolean) => (
+    return (
     <div
       key={title}
       className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
     >
-      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
+      <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <CompetitionLogo
             logoUrl={selectedLeague?.logoUrl}
@@ -193,6 +205,21 @@ export function CompetitionsView() {
           />
           <h3 className="text-xs font-mono font-bold uppercase tracking-wider">{title}</h3>
         </div>
+        {zoneSpec && zoneSpec.zones.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {zoneSpec.zones.map((z) => (
+              <span
+                key={z.id}
+                title={`${z.label} (${formatRankRange(z.startRank, z.endRank)})`}
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-bold border inline-flex items-center gap-1 ${z.badgeClass}`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${z.dotClass}`} />
+                <span>{z.shortLabel}</span>
+                <span className="opacity-75">{formatRankRange(z.startRank, z.endRank)}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -218,17 +245,19 @@ export function CompetitionsView() {
               const club = clubMap.get(row.clubId);
               if (!club) return null;
               const isUser = row.clubId === userClubId;
+              const rowZone = zoneSpec ? getZoneForRank(idx + 1, zoneSpec) : undefined;
               return (
                 <tr
                   key={row.clubId}
                   onClick={() => setInspectClubId(club.id)}
-                  className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 ${getZoneBar(
-                    idx,
-                    rows.length,
-                    isLiga2Group
-                  )} ${isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''}`}
+                  className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50 ${
+                    rowZone ? rowZone.borderClass : 'border-l-4 border-l-transparent'
+                  } ${isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''}`}
                 >
-                  <td className="py-2 pl-2.5 pr-1 font-mono tabular-nums text-zinc-500">
+                  <td
+                    title={rowZone?.label}
+                    className="py-2 pl-2.5 pr-1 font-mono tabular-nums text-zinc-500"
+                  >
                     {idx + 1}
                   </td>
                   <td className="py-2 px-1.5">
@@ -278,7 +307,8 @@ export function CompetitionsView() {
         </table>
       </div>
     </div>
-  );
+    );
+  };
 
   const visibleLeagues = useMemo(
     () => leagues.filter((l) => l.id.startsWith(`${selectedCountryCode}-`)),
@@ -294,22 +324,31 @@ export function CompetitionsView() {
     [leagues]
   );
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : ALL_COUNTRIES[0];
+  const isUefaCareer = getCountryConfederation(userCountry) === 'UEFA';
+  const userCountryCupConfigs = useMemo(
+    () => getEffectiveDomesticCups(userCountry.code, customDbPatch, domesticCupConfigs),
+    [userCountry.code, customDbPatch, domesticCupConfigs]
+  );
+  const cupTabLabel =
+    userCountryCupConfigs.length > 1
+      ? `Piala Domestik (${userCountryCupConfigs.length})`
+      : userCountry.domesticCupName;
 
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Compact Single-Row Competition Bar (FM Mobile horizontal scroll on small screens) */}
       <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 space-y-2.5 lg:space-y-0 lg:flex lg:flex-wrap lg:items-center lg:justify-between lg:gap-3">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2">
-          {/* Primary Scope: Domestic League / Domestic Cup / AFC Continental */}
+          {/* Primary Scope: Domestic League / Domestic Cup / Continental (UEFA | AFC) / Rankings */}
           <div className="flex overflow-x-auto no-scrollbar border border-zinc-200 dark:border-zinc-700 rounded-xl sm:rounded-none">
             <button
               onClick={() => {
-                setShowAfc(false);
+                setContinentalView('NONE');
                 setShowCup(false);
                 setShowRankings(false);
               }}
               className={`px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
-                !showAfc && !showCup && !showRankings
+                continentalView === 'NONE' && !showCup && !showRankings
                   ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
                   : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
@@ -318,7 +357,7 @@ export function CompetitionsView() {
             </button>
             <button
               onClick={() => {
-                setShowAfc(false);
+                setContinentalView('NONE');
                 setShowCup(true);
                 setShowRankings(false);
               }}
@@ -328,25 +367,35 @@ export function CompetitionsView() {
                   : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
               }`}
             >
-              {userCountry.domesticCupName}
+              {cupTabLabel}
             </button>
+            {(isUefaCareer ? (['UEFA', 'AFC'] as const) : (['AFC', 'UEFA'] as const)).map((conf) => {
+              const isActiveConf = (conf === 'UEFA') === isUefaCareer;
+              const selected = continentalView === conf;
+              return (
+                <button
+                  key={conf}
+                  onClick={() => {
+                    setContinentalView(conf);
+                    setShowCup(false);
+                    setShowRankings(false);
+                  }}
+                  className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 whitespace-nowrap shrink-0 cursor-pointer ${
+                    selected
+                      ? 'bg-sky-700 text-white'
+                      : isActiveConf
+                      ? 'text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30'
+                      : 'text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  {conf}
+                  {isActiveConf ? ' (Aktif)' : ''}
+                </button>
+              );
+            })}
             <button
               onClick={() => {
-                setShowAfc(true);
-                setShowCup(false);
-                setShowRankings(false);
-              }}
-              className={`px-3 py-1.5 text-xs font-bold border-l border-zinc-200 dark:border-zinc-700 whitespace-nowrap shrink-0 cursor-pointer ${
-                showAfc
-                  ? 'bg-sky-700 text-white'
-                  : 'text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/30'
-              }`}
-            >
-              AFC (ACLE / ACL2 / ACGL)
-            </button>
-            <button
-              onClick={() => {
-                setShowAfc(false);
+                setContinentalView('NONE');
                 setShowCup(false);
                 setShowRankings(true);
               }}
@@ -361,7 +410,7 @@ export function CompetitionsView() {
           </div>
 
           {/* Country Picker + Tier Switcher (only in Domestic League mode) */}
-          {!showAfc && !showCup && !showRankings && (
+          {continentalView === 'NONE' && !showCup && !showRankings && (
             <div className="flex flex-wrap items-center gap-2 sm:pl-2 sm:border-l sm:border-zinc-200 sm:dark:border-zinc-800">
               <AfcCountryPicker
                 value={selectedCountryCode}
@@ -399,7 +448,7 @@ export function CompetitionsView() {
         </div>
 
         {/* SubView Switcher */}
-        {!showAfc && !showCup && !showRankings && (
+        {continentalView === 'NONE' && !showCup && !showRankings && (
         <div className="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
           <button
             onClick={() => setSubView('standings')}
@@ -457,72 +506,161 @@ export function CompetitionsView() {
 
       {showRankings ? (
         <ClubRankingPanel onInspectClub={(cid) => setInspectClubId(cid)} />
-      ) : showAfc ? (
+      ) : continentalView === 'UEFA' ? (
+        <UefaContinentalPanel onInspectClub={(cid) => setInspectClubId(cid)} />
+      ) : continentalView === 'AFC' ? (
         <AfcContinentalPanel onInspectClub={(cid) => setInspectClubId(cid)} />
       ) : showCup ? (
         /* Domestic Cup(s) Bracket & Group Stage */
         <div className="space-y-4">
           {(() => {
-            const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
-            const cupGroups = Array.from(
-              new Map(
-                cupMatches.map((m) => [
-                  m.cupId ?? 'default',
-                  {
-                    id: m.cupId ?? 'default',
-                    name: m.cupName ?? userCountry?.domesticCupName ?? 'Piala Domestik',
-                    format: m.cupFormat ?? 'KNOCKOUT_SINGLE',
-                    prizeEur: m.cupPrizeEur ?? userCountry?.cupPrizeEur ?? 200_000,
-                  },
-                ])
-              ).values()
-            );
-            const selectedCup = cupGroups[activeCupIdx] ?? cupGroups[0];
+            const cfgById = new Map(userCountryCupConfigs.map((c) => [c.id, c]));
+            const matchCupMap = new Map<
+              string,
+              {
+                id: string;
+                name: string;
+                format: string;
+                prizeEur: number;
+                logoUrl?: string;
+                eligibleTiers?: number[];
+                isSuperCup?: boolean;
+              }
+            >();
+            for (const cfg of userCountryCupConfigs) {
+              matchCupMap.set(cfg.id, {
+                id: cfg.id,
+                name: cfg.name,
+                format: cfg.format,
+                prizeEur: cfg.prizeEur,
+                logoUrl: cfg.logoUrl,
+                eligibleTiers: cfg.eligibleTiers,
+                isSuperCup: cfg.isSuperCup,
+              });
+            }
+            for (const m of cupMatches) {
+              const cid = m.cupId ?? 'default';
+              if (!matchCupMap.has(cid)) {
+                const cfg = cfgById.get(cid);
+                matchCupMap.set(cid, {
+                  id: cid,
+                  name: m.cupName ?? cfg?.name ?? userCountry.domesticCupName ?? 'Piala Domestik',
+                  format: m.cupFormat ?? cfg?.format ?? 'KNOCKOUT_SINGLE',
+                  prizeEur: m.cupPrizeEur ?? cfg?.prizeEur ?? userCountry.cupPrizeEur ?? 200_000,
+                  logoUrl: cfg?.logoUrl,
+                  eligibleTiers: cfg?.eligibleTiers,
+                  isSuperCup: cfg?.isSuperCup,
+                });
+              }
+            }
+            const cupGroups = Array.from(matchCupMap.values());
+            const safeCupIdx = Math.min(activeCupIdx, Math.max(0, cupGroups.length - 1));
+            const selectedCup = cupGroups[safeCupIdx] ?? cupGroups[0];
             const visibleCupMatches = selectedCup
               ? cupMatches.filter((m) => (m.cupId ?? 'default') === selectedCup.id)
               : cupMatches;
             const uniqueCupClubCount = new Set(
               visibleCupMatches.flatMap((m) => [m.homeClubId, m.awayClubId])
             ).size;
-            const formatLabel =
-              selectedCup?.format === 'KNOCKOUT_TWO_LEGS'
-                ? 'Sistem Gugur 2 Leg'
-                : selectedCup?.format === 'GROUP_KNOCKOUT'
-                ? 'Fase Grup + Gugur'
-                : 'Sistem Gugur 1 Leg';
+            const formatLabel = selectedCup?.isSuperCup
+              ? 'Piala Super'
+              : selectedCup?.format === 'KNOCKOUT_TWO_LEGS'
+              ? 'Sistem Gugur 2 Leg'
+              : selectedCup?.format === 'GROUP_KNOCKOUT'
+              ? 'Fase Grup + Gugur'
+              : 'Sistem Gugur 1 Leg';
+            const tierEligibilityLabel =
+              selectedCup?.eligibleTiers && selectedCup.eligibleTiers.length > 0
+                ? selectedCup.eligibleTiers.length === 1
+                  ? `Tier ${selectedCup.eligibleTiers[0]}`
+                  : `Tier ${selectedCup.eligibleTiers[0]}–${selectedCup.eligibleTiers[selectedCup.eligibleTiers.length - 1]}`
+                : null;
+            const userInSelectedCup = Boolean(
+              userClubId &&
+                visibleCupMatches.some(
+                  (m) => m.homeClubId === userClubId || m.awayClubId === userClubId
+                )
+            );
 
             return (
               <>
                 {cupGroups.length > 1 && (
                   <div className="flex flex-wrap gap-1.5">
-                    {cupGroups.map((cg, idx) => (
-                      <button
-                        key={cg.id}
-                        onClick={() => setActiveCupIdx(idx)}
-                        className={`px-3 py-1.5 text-xs font-bold border cursor-pointer ${
-                          activeCupIdx === idx
-                            ? 'bg-emerald-600 text-white border-emerald-600'
-                            : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800'
-                        }`}
-                      >
-                        {cg.name}
-                      </button>
-                    ))}
+                    {cupGroups.map((cg, idx) => {
+                      const hasUser = Boolean(
+                        userClubId &&
+                          cupMatches.some(
+                            (m) =>
+                              (m.cupId ?? 'default') === cg.id &&
+                              (m.homeClubId === userClubId || m.awayClubId === userClubId)
+                          )
+                      );
+                      return (
+                        <button
+                          key={cg.id}
+                          onClick={() => setActiveCupIdx(idx)}
+                          className={`px-3 py-1.5 text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
+                            safeCupIdx === idx
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800'
+                          }`}
+                        >
+                          <CompetitionLogo logoUrl={cg.logoUrl} name={cg.name} size="xs" />
+                          <span>{cg.name}</span>
+                          {hasUser && (
+                            <span
+                              className={`text-[9px] font-mono px-1 py-0.5 uppercase ${
+                                safeCupIdx === idx
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              }`}
+                            >
+                              Klubmu
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
 
                 <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div>
-                    <div className="font-bold text-sm">
-                      {selectedCup?.name ?? userCountry?.domesticCupName ?? 'Piala Domestik'} (
-                      {formatLabel} • {uniqueCupClubCount || 32} Klub)
-                    </div>
-                    <div className="text-zinc-500">
-                      Dimainkan otomatis di sela jadwal liga • Hadiah Juara:{' '}
-                      {formatMoney(selectedCup?.prizeEur ?? userCountry?.cupPrizeEur ?? 200_000, currency)}.
+                  <div className="flex items-center gap-3">
+                    <CompetitionLogo
+                      logoUrl={selectedCup?.logoUrl}
+                      name={selectedCup?.name ?? userCountry.domesticCupName}
+                      size="sm"
+                    />
+                    <div>
+                      <div className="font-bold text-sm flex flex-wrap items-center gap-2">
+                        <span>
+                          {selectedCup?.name ?? userCountry.domesticCupName ?? 'Piala Domestik'}
+                        </span>
+                        <span className="text-[11px] font-mono font-normal text-zinc-500">
+                          ({formatLabel}
+                          {tierEligibilityLabel ? ` • ${tierEligibilityLabel}` : ''}
+                          {uniqueCupClubCount > 0 ? ` • ${uniqueCupClubCount} Klub` : ''})
+                        </span>
+                      </div>
+                      <div className="text-zinc-500">
+                        Dimainkan otomatis di sela jadwal liga • Hadiah Juara:{' '}
+                        {formatMoney(
+                          selectedCup?.prizeEur ?? userCountry.cupPrizeEur ?? 200_000,
+                          currency
+                        )}
+                        {!userInSelectedCup && visibleCupMatches.length > 0
+                          ? ' • Klubmu tidak berpartisipasi di kompetisi ini musim ini.'
+                          : '.'}
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                {visibleCupMatches.length === 0 && (
+                  <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-6 text-center text-xs text-zinc-500">
+                    Jadwal {selectedCup?.name ?? 'piala ini'} akan dimulai pada musim berikutnya.
+                  </div>
+                )}
 
                 {[5, 4, 3, 2, 1, 0].map((rIdx) => {
                   const roundMatches = visibleCupMatches.filter((m) => m.roundIndex === rIdx);
@@ -827,7 +965,12 @@ export function CompetitionsView() {
                     >
                       <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
                         <span>{roundMatches[0].roundName}</span>
-                        <span>Pekan {roundMatches[0].matchdayTrigger}</span>
+                        <span>
+                          Pekan {roundMatches[0].matchdayTrigger} •{' '}
+                          {formatShortDateId(
+                            getCupMatchDate(season, roundMatches[0].matchdayTrigger, maxMatchday)
+                          )}
+                        </span>
                       </div>
                       <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
                         {roundMatches.map((m) => {
@@ -887,7 +1030,7 @@ export function CompetitionsView() {
         <div className="space-y-5">
           {leagueFixtures.length === 0 && (
             <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
-              <strong>Mode Simulasi Ringan:</strong> Liga ini tidak disimulasikan musim ini karena tidak memiliki wakil di fase utama kompetisi AFC. Klub dari negara ini tetap berpeluang lolos melalui jatah koefisien AFC — saat lolos, liga akan otomatis disimulasikan.
+              <strong>Mode Simulasi Ringan:</strong> Liga ini tidak disimulasikan secara penuh musim ini karena tidak memiliki wakil di fase utama kompetisi {isUefaCareer ? 'UEFA' : 'AFC'}.
             </div>
           )}
           <div
@@ -899,83 +1042,26 @@ export function CompetitionsView() {
           </div>
 
           {/* Zone Legend */}
-          <div className="flex flex-wrap gap-3 sm:gap-4 text-[11px] font-mono text-zinc-500">
-            {selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' ? (
-              <>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
-                  Juara Grup &amp; Promosi
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-sky-500 inline-block" />
-                  {t.competitions.zonePlayoff}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-amber-500 inline-block" />
-                  {t.competitions.zoneRelegPlayoff}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
-                  {t.competitions.zoneReleg}
-                </span>
-              </>
-            ) : selectedLeague && selectedLeague.tier > 1 && selectedLeague.promotionSpots > 0 ? (
-              <>
-                <span className="flex items-center gap-1.5">
-                  <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
-                  Zona Promosi (Top {selectedLeague.promotionSpots})
-                </span>
-                {effectiveRelegSpots > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
-                    {t.competitions.zoneReleg} ({effectiveRelegSpots})
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                {(() => {
-                  const afcSlots = selectedLeague ? dynamicSlotsByLeague[selectedLeague.id] : undefined;
-                  if (afcSlots) {
-                    return (
-                      <>
-                        {afcSlots.acle > 0 && (
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
-                            AFC Champions League Elite ({afcSlots.acle})
-                          </span>
-                        )}
-                        {afcSlots.acl2 > 0 && (
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 bg-sky-500 inline-block" />
-                            AFC Champions League Two ({afcSlots.acl2})
-                          </span>
-                        )}
-                        {afcSlots.acgl > 0 && (
-                          <span className="flex items-center gap-1.5">
-                            <span className="w-2.5 h-2.5 bg-amber-500 inline-block" />
-                            AFC Challenge League ({afcSlots.acgl})
-                          </span>
-                        )}
-                      </>
-                    );
-                  }
-                  return (
-                    <span className="flex items-center gap-1.5">
-                      <span className="w-2.5 h-2.5 bg-emerald-600 inline-block" />
-                      {t.competitions.zoneChamp}
+          {primaryZoneSpec && primaryZoneSpec.zones.length > 0 && (
+            <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 px-4 py-3 space-y-2">
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-[11px] font-mono text-zinc-600 dark:text-zinc-300">
+                {primaryZoneSpec.zones.map((z) => (
+                  <span key={z.id} className="flex items-center gap-1.5">
+                    <span className={`w-2.5 h-2.5 inline-block shrink-0 ${z.dotClass}`} />
+                    <span className="font-semibold">{z.label}</span>
+                    <span className="text-zinc-400">
+                      ({formatRankRange(z.startRank, z.endRank)} • {z.count} tim)
                     </span>
-                  );
-                })()}
-                {effectiveRelegSpots > 0 && (
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 bg-red-600 inline-block" />
-                    {t.competitions.zoneReleg} ({effectiveRelegSpots})
                   </span>
-                )}
-              </>
-            )}
-          </div>
+                ))}
+              </div>
+              {primaryZoneSpec.relegationNote && (
+                <div className="text-[10px] font-mono text-zinc-400">
+                  * {primaryZoneSpec.relegationNote}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Liga 2 Playoff Box */}
           {selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' && (
@@ -1109,7 +1195,32 @@ export function CompetitionsView() {
             .sort((a, b) => a.goalsAgainst - b.goalsAgainst)[0];
 
           const champs = leagueChampionsHistory.filter((ch) => ch.leagueId === selectedLeague.id);
-          const fRules = getForeignQuotaRules(selectedLeague.id);
+          const leagueCountry = getCountryByLeagueId(selectedLeague.id);
+          const leagueConf = getCountryConfederation(leagueCountry);
+          const regSummary = getRegistrationRuleSummary(leagueCountry, selectedLeague.tier);
+          const actualMatchdays =
+            maxMatchday > 1
+              ? maxMatchday
+              : selectedLeague.format === 'REGIONAL_GROUPS_PLAYOFF'
+              ? 18
+              : Math.max(1, (leagueClubsList.length - 1) * 2);
+          const infoZoneSpec = getLeagueZoneSpec({
+            league: selectedLeague,
+            totalRows: Math.max(1, standingsTables[0]?.rows.length ?? leagueClubsList.length),
+            leagues,
+            clubs,
+            isLiga2Group: selectedLeague.format === 'REGIONAL_GROUPS_PLAYOFF',
+            afcSlots: dynamicSlotsByLeague[selectedLeague.id],
+            uefaCoeffRankings,
+          });
+          const playoffDesc = describePlayoffFormat(infoZoneSpec.playoffFormat);
+          const transferWindowDesc = getTransferWindowDescription(
+            leagueCountry,
+            selectedLeague.tier
+          );
+          const continentalZones = infoZoneSpec.zones.filter((z) =>
+            ['ucl', 'uel', 'uecl', 'acle', 'acl2', 'acgl'].includes(z.id)
+          );
 
           return (
             <div className="space-y-5">
@@ -1121,30 +1232,44 @@ export function CompetitionsView() {
                     {leagueClubsList.length} Klub
                   </div>
                   <div className="text-[11px] text-zinc-500">
-                    Divisi Tier {selectedLeague.tier} • {selectedLeague.country}
+                    Divisi Tier {selectedLeague.tier} • {leagueCountry.name} ({leagueConf})
                   </div>
                 </div>
                 <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
                   <div className="text-[10px] font-mono uppercase text-zinc-500">
-                    Regulasi Pemain Asing
+                    Regulasi Skuad / Asing
                   </div>
                   <div className="text-xl font-mono font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                    {fRules.maxRegistered} / {fRules.maxMatchdaySquad} / {fRules.maxOnPitch}
+                    {regSummary.title}
                   </div>
                   <div className="text-[10px] font-mono text-zinc-500">
-                    {fRules.maxRegistered} Daftar • {fRules.maxMatchdaySquad} Matchday • {fRules.maxOnPitch} Lapangan
+                    {regSummary.detail}
                   </div>
                 </div>
                 <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4">
                   <div className="text-[10px] font-mono uppercase text-zinc-500">
-                    Promosi / Degradasi
+                    {selectedLeague.tier === 1
+                      ? 'Kualifikasi & Degradasi'
+                      : 'Promosi & Degradasi'}
                   </div>
                   <div className="text-xl font-mono font-black mt-1">
-                    {selectedLeague.promotionSpots} Naik / {selectedLeague.relegationSpots} Turun
+                    {selectedLeague.tier === 1
+                      ? `${continentalZones.reduce((s, z) => s + z.count, 0)} ${leagueConf} / ${
+                          infoZoneSpec.directRelegation + infoZoneSpec.relegationPlayoff
+                        } Turun`
+                      : `${infoZoneSpec.directPromotion}${
+                          infoZoneSpec.promotionPlayoff > 0
+                            ? ` (+${infoZoneSpec.promotionPlayoff} PO)`
+                            : ''
+                        } Naik / ${infoZoneSpec.directRelegation}${
+                          infoZoneSpec.relegationPlayoff > 0
+                            ? ` (+${infoZoneSpec.relegationPlayoff} PO)`
+                            : ''
+                        } Turun`}
                   </div>
                   <div className="text-[11px] text-zinc-500">
                     {selectedLeague.format === 'ROUND_ROBIN'
-                      ? 'Double Round-Robin (34 Pekan)'
+                      ? `Double Round-Robin (${actualMatchdays} Pekan)`
                       : '2 Grup Wilayah + Playoff & Final'}
                   </div>
                 </div>
@@ -1159,6 +1284,37 @@ export function CompetitionsView() {
                 </div>
               </div>
 
+              {/* Qualification / Promotion / Relegation Breakdown */}
+              {infoZoneSpec.zones.length > 0 && (
+                <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+                  <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                    Alokasi Zona Klasemen ({selectedLeague.name})
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {infoZoneSpec.zones.map((z) => (
+                      <div
+                        key={z.id}
+                        className={`p-3 border flex items-center justify-between gap-2 text-xs ${z.badgeClass}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${z.dotClass}`} />
+                          <span className="font-bold truncate">{z.label}</span>
+                        </div>
+                        <span className="font-mono font-black shrink-0">
+                          {formatRankRange(z.startRank, z.endRank)} ({z.count})
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {playoffDesc && (
+                    <div className="text-xs text-zinc-500">
+                      <strong className="text-zinc-700 dark:text-zinc-300">Format Playoff:</strong>{' '}
+                      {playoffDesc}
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* Season Summary & Champions History */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 <section className="lg:col-span-6 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
@@ -1166,23 +1322,23 @@ export function CompetitionsView() {
                     Regulasi &amp; Statistik Musim Ini
                   </h3>
                   <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
-                    <div className="py-2 flex justify-between">
+                    <div className="py-2 flex justify-between gap-2">
                       <span className="text-zinc-500">Format Kompetisi</span>
                       <span className="font-semibold text-right">
                         {selectedLeague.format === 'ROUND_ROBIN'
-                          ? 'Kandang-Tandang (34 Pekan)'
+                          ? `Kandang-Tandang (${actualMatchdays} Pekan)`
                           : 'Grup Barat & Timur (18 Pekan) + Playoff'}
                       </span>
                     </div>
-                    <div className="py-2 flex justify-between">
+                    <div className="py-2 flex justify-between gap-2">
                       <span className="text-zinc-500">Aturan Tie-Breaker</span>
                       <span className="font-mono text-right">Poin → H2H → SG → GM</span>
                     </div>
-                    <div className="py-2 flex justify-between">
+                    <div className="py-2 flex justify-between gap-2">
                       <span className="text-zinc-500">Bursa Transfer</span>
-                      <span className="font-mono">Pekan 1–4 &amp; Pekan 17–20</span>
+                      <span className="font-mono text-right">{transferWindowDesc}</span>
                     </div>
-                    <div className="py-2 flex justify-between">
+                    <div className="py-2 flex justify-between gap-2">
                       <span className="text-zinc-500">Serangan Terbaik</span>
                       <span className="font-semibold">
                         {bestAttack && bestAttack.played > 0
@@ -1190,7 +1346,7 @@ export function CompetitionsView() {
                           : '—'}
                       </span>
                     </div>
-                    <div className="py-2 flex justify-between">
+                    <div className="py-2 flex justify-between gap-2">
                       <span className="text-zinc-500">Pertahanan Terbaik</span>
                       <span className="font-semibold">
                         {bestDefense
@@ -1243,8 +1399,15 @@ export function CompetitionsView() {
             >
               ← Prev
             </button>
-            <div className="text-xs font-mono font-bold uppercase">
-              {t.common.matchday} {Math.min(fixtureMd, maxMatchday)} / {maxMatchday}
+            <div className="text-xs font-mono font-bold uppercase text-center">
+              <div>
+                {t.common.matchday} {Math.min(fixtureMd, maxMatchday)} / {maxMatchday}
+              </div>
+              <div className="text-[10px] font-normal text-zinc-500">
+                {formatShortDateId(
+                  getMatchdayDate(season, Math.min(fixtureMd, maxMatchday), maxMatchday)
+                )}
+              </div>
             </div>
             <button
               onClick={() => setFixtureMd((m) => Math.min(maxMatchday, m + 1))}
@@ -1313,7 +1476,7 @@ export function CompetitionsView() {
       )}
 
       {/* CLUB SQUAD & MARKET VALUE STATS TABLE */}
-      {!showAfc && !showCup && !showRankings && subView === 'clubStats' && selectedLeague && (
+      {continentalView === 'NONE' && !showCup && !showRankings && subView === 'clubStats' && selectedLeague && (
         (() => {
           const lgClubs = clubs.filter((c) => c.leagueId === selectedLeague.id);
           const foreignMax = getForeignQuotaRules(selectedLeague.id).maxRegistered;
