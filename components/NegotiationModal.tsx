@@ -845,9 +845,6 @@ function NegotiationModalContent({
                                   </button>
                                 ))}
                               </div>
-                              <p className="text-[10px] text-zinc-500">
-                                Semakin besar porsi gaji yang ditanggung klubmu (80–100%), semakin kecil biaya pinjaman minimal yang diminta klub asal.
-                              </p>
                             </div>
 
                             {/* Klausul Opsi Beli Permanen */}

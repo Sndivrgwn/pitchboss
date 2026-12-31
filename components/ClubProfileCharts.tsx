@@ -42,12 +42,9 @@ export function ClubMvAndWageCharts({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-        <div>
-          <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-            Tren Total Market Value Skuad
-          </h2>
-          <p className="text-[11px] text-zinc-400">Valuasi skuad 5 musim terakhir ({currency})</p>
-        </div>
+        <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+          Market Value Skuad ({currency})
+        </h2>
         <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={mvTrendData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -95,14 +92,9 @@ export function ClubMvAndWageCharts({
       </section>
 
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-        <div>
-          <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-            Alokasi Gaji Mingguan per Lini
-          </h2>
-          <p className="text-[11px] text-zinc-400">
-            Pengeluaran gaji mingguan GK / DEF / MID / ATK ({currency})
-          </p>
-        </div>
+        <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+          Gaji Mingguan per Lini ({currency})
+        </h2>
         <div className="h-56 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={zoneFinanceData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
@@ -142,21 +134,15 @@ export function ClubMvAndWageCharts({
 
 export function ClubOvrTrendChart({
   ovrChartData,
-  clubName,
 }: {
   ovrChartData: ClubOvrChartPoint[];
-  clubName: string;
+  clubName?: string;
 }) {
   return (
     <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-      <div>
-        <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-          Grafik Perkembangan OVR Tim
-        </h2>
-        <p className="text-[11px] text-zinc-400">
-          Tren rata-rata OVR Starting XI &amp; Skuad {clubName} lintas musim
-        </p>
-      </div>
+      <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+        Perkembangan OVR Tim (XI &amp; Skuad)
+      </h2>
       <div className="h-56 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={ovrChartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>

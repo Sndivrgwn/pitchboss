@@ -26,11 +26,27 @@ export const LeagueSchema = z.object({
   id: z.string(),
   name: z.string(),
   country: z.string(),
+  confederation: z.enum(['AFC', 'UEFA']).optional(),
   tier: z.number().int().min(1),
   format: z.enum(['ROUND_ROBIN', 'REGIONAL_GROUPS_PLAYOFF']),
   groups: z.array(LeagueGroupSchema).optional(),
   promotionSpots: z.number().int().min(0),
   relegationSpots: z.number().int().min(0),
+  playoffFormat: z
+    .enum([
+      'NONE',
+      'EFL_4',
+      'NL_6',
+      'SERIE_B_6',
+      'SERIE_C_28',
+      'RELEGATION_2LEG',
+      'EERSTE_DIVISIE_PERIODS',
+      'IDN_LIGA2',
+    ])
+    .optional(),
+  promotionPlayoffSpots: z.number().int().min(0).optional(),
+  relegationPlayoffSpots: z.number().int().min(0).optional(),
+  parentTierLeagueId: z.string().optional(),
   logoUrl: z.string().optional(),
   championPrizeEur: z.number().nonnegative().optional(),
   promotionBonusEur: z.number().nonnegative().optional(),
@@ -54,6 +70,7 @@ export const ClubFacilitiesSchema = z.object({
   stadium: z.number().int().min(1).max(20),
   training: z.number().int().min(1).max(20),
   academy: z.number().int().min(1).max(20),
+  commercial: z.number().int().min(1).max(20).optional(),
 });
 
 export const ClubTacticsSchema = z.object({
@@ -84,9 +101,13 @@ export const ClubSchema = z.object({
       stadium: z.string().optional(),
       training: z.string().optional(),
       academy: z.string().optional(),
+      commercial: z.string().optional(),
     })
     .optional(),
   recentForm: z.array(z.enum(['W', 'D', 'L'])).optional(),
+  isReserveTeam: z.boolean().optional(),
+  parentClubId: z.string().optional(),
+  ffpPointsDeduction: z.number().int().min(0).optional(),
   tactics: ClubTacticsSchema,
 });
 
@@ -125,6 +146,8 @@ export const PlayerSchema = z.object({
   name: z.string(),
   age: z.number().int().min(15).max(50),
   nationality: z.string(),
+  isEu: z.boolean().optional(),
+  isHomegrown: z.boolean().optional(),
   position: PositionSchema,
   secondaryPositions: z.array(PositionSchema),
   adaptability: z.number().int().min(1).max(100),

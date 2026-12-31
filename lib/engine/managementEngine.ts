@@ -1,4 +1,26 @@
-import { getCountryByLeagueId } from '@/lib/constants/countries';
+import {
+  getCountryByLeagueId,
+  getCountryConfederation,
+  getCountryEconomyIndex,
+  getLeagueTierNumber,
+  isEuNationality,
+} from '@/lib/constants/countries';
+import {
+  computeEuropeanTvAndMeritEur,
+  getClubCommercialLevel,
+  getCommercialRevenueMultiplier,
+  getEuropeanWeeklyBroadcastEur,
+  getGlobalFacilityUpgradeCost,
+  getGlobalIdealTicketPrice,
+  getGlobalSponsorBaseWeeklyEur,
+} from '@/lib/engine/europeanEconomyEngine';
+import {
+  evaluateCrossContinentWillingness,
+  getSoftCapGrowthMultiplier,
+  isPlayerOnStrike,
+  rollYouthPotentialByNation,
+  tickPlayerStrikeWeekly,
+} from '@/lib/engine/globalProgressionEngine';
 import {
   getSponsorPoolForCountry,
   INTERNATIONAL_MEGA_SPONSORS,
@@ -47,7 +69,7 @@ export function ensurePlayerPotentialMetadata(player: Player): void {
 }
 
 export type TrainingFocus = 'BALANCED' | 'PHYSICAL' | 'ATTACK' | 'DEFENSE' | 'TACTICS';
-export type FacilityKey = 'stadium' | 'training' | 'academy';
+export type FacilityKey = 'stadium' | 'training' | 'academy' | 'commercial';
 export type SponsorTierId = 'SAFE' | 'BALANCED' | 'AMBITIOUS';
 export type AutoPickMode = 'OVR' | 'FRESHNESS' | 'YOUTH' | 'FORM' | 'BALANCED' | 'LEAST_PLAYED';
 export type SquadRole = 'KEY' | 'FIRST_TEAM' | 'ROTATION' | 'PROSPECT';
@@ -618,9 +640,9 @@ export const AI_MIN_TRANSFERS_IN_PER_SEASON = 5;
 export const MAX_ACADEMY_SIZE = 20;
 export const ACADEMY_INTAKE_PER_SEASON = 4;
 export const ACADEMY_AUTO_PROMOTE_AGE = 22;
-export const ANNUAL_REGEN_TARGET_MAX = 1000;
-export const GLOBAL_PLAYER_POPULATION_CAP = 25_000;
-export const OVER_CAP_REGEN_SURPLUS_MAX = 100;
+export const ANNUAL_REGEN_TARGET_MAX = 1500;
+export const GLOBAL_PLAYER_POPULATION_CAP = 60_000;
+export const OVER_CAP_REGEN_SURPLUS_MAX = 150;
 export const BASE_WAGE_MULTIPLIER = 1;
 export const MAX_FACILITY_LEVEL = 20;
 export const MAX_STADIUM_CAPACITY = 115_000;
@@ -732,25 +754,40 @@ export function computeGlobalMarketValue(
  * - OVR 90 (Superstar Elite) -> ~€480,000/wk (~Rp 8.4 M)
  * - OVR 92+ -> >= €600,000/wk (~Rp 10.5 M+)
  */
-export function computeRealisticWeeklyWage(marketValueEur: number, overall?: number): number {
+export function computeRealisticWeeklyWage(
+  marketValueEur: number,
+  overall?: number,
+  variationSeed?: string
+): number {
+  let variance = 1.0;
+  if (variationSeed) {
+    let h = 2166136261;
+    for (let i = 0; i < variationSeed.length; i++) {
+      h ^= variationSeed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const u = (Math.abs(h) % 1000) / 1000;
+    variance = 0.8 + u * 0.4; // 0.80x .. 1.20x per-player wage variety
+  }
+
   if (typeof overall === 'number') {
     const anchors: [number, number][] = [
       [45, 150],
-      [50, 200],
-      [55, 400],
-      [60, 950],
+      [50, 220],
+      [55, 450],
+      [60, 1_000],
       [65, 2_600],
       [68, 4_800],
       [70, 8_500],
-      [74, 22_800],
-      [75, 29_000],
-      [79, 65_000],
-      [80, 85_000],
-      [85, 210_000],
-      [90, 480_000],
-      [92, 600_000],
-      [95, 800_000],
-      [99, 1_100_000],
+      [74, 22_000],
+      [75, 28_000],
+      [79, 62_000],
+      [80, 82_000],
+      [85, 200_000],
+      [90, 420_000],
+      [93, 580_000],
+      [96, 760_000],
+      [99, 1_000_000],
     ];
     let base = anchors[0][1];
     if (overall >= anchors[anchors.length - 1][0]) {
@@ -766,7 +803,7 @@ export function computeRealisticWeeklyWage(marketValueEur: number, overall?: num
         }
       }
     }
-    const scaledBase = base * BASE_WAGE_MULTIPLIER;
+    const scaledBase = Math.min(1_000_000, base * BASE_WAGE_MULTIPLIER * variance);
     const step = scaledBase >= 50_000 ? 1_000 : scaledBase >= 5_000 ? 250 : 50;
     return Math.max(150, Math.round(scaledBase / step) * step);
   }
@@ -806,7 +843,22 @@ export interface TicketPrices {
 }
 
 export function getDefaultTicketPrices(leagueId: string): TicketPrices {
-  const isTier1 = leagueId.endsWith('-liga-1');
+  const country = getCountryByLeagueId(leagueId);
+  const conf = getCountryConfederation(country);
+  const tier = getLeagueTierNumber(leagueId);
+  if (conf === 'UEFA') {
+    const econ = getCountryEconomyIndex(country.code);
+    const base =
+      country.code === 'eng'
+        ? ([52, 32, 24, 20, 16, 14][tier - 1] ?? 14)
+        : Math.max(10, Math.round((12 + econ * 42) * (tier === 1 ? 1 : tier === 2 ? 0.62 : 0.42)));
+    return {
+      league: base,
+      cup: Math.round(base * 1.08),
+      international: Math.min(120, Math.round(base * 1.55)),
+    };
+  }
+  const isTier1 = tier === 1;
   return {
     league: isTier1 ? 7.0 : 5.75,
     cup: isTier1 ? 8.0 : 6.5,
@@ -818,21 +870,7 @@ export function getIdealTicketPrice(
   club: Club,
   competition: TicketCompetitionType = 'LEAGUE'
 ): number {
-  const isTier1 = club.leagueId.endsWith('-liga-1');
-  // Base league ideal price scales gently with club reputation (Liga 2 ~€5.75, Liga 1 ~€7-12, Elite Asia ~€14-20)
-  const repBoost = Math.max(0, (club.reputation - 68) * 0.28);
-  const leagueIdeal = (isTier1 ? 7.0 : 5.75) + repBoost;
-  switch (competition) {
-    case 'CUP':
-      return Number((leagueIdeal * 1.12).toFixed(2));
-    case 'INTERNATIONAL':
-      return Number((leagueIdeal * 1.8).toFixed(2));
-    case 'FRIENDLY':
-      return Number((leagueIdeal * 0.55).toFixed(2));
-    case 'LEAGUE':
-    default:
-      return Number(leagueIdeal.toFixed(2));
-  }
+  return getGlobalIdealTicketPrice(club, competition);
 }
 
 export interface AttendanceEstimate {
@@ -1317,6 +1355,31 @@ export function recordMidSeasonClubStint(
   return true;
 }
 
+/**
+ * Enforces FIFA RSTP Art. 5.3 (max 2 clubs played/represented in official competition per season).
+ * Returns true if moving `playerId` to a new club in `season` would result in a 3rd club in the same season.
+ */
+export function hasReachedSeasonClubLimit(
+  playerId: string,
+  currentClubId: string | null,
+  season: string,
+  playerHistory?: Record<string, PlayerClubHistoryEntry[]>
+): boolean {
+  if (!playerHistory) return false;
+  const entries = playerHistory[playerId];
+  if (!entries || entries.length === 0) return false;
+  const priorClubsThisSeason = new Set<string>();
+  for (const e of entries) {
+    if (e.season === season && e.clubName && e.clubName !== 'Free Agent') {
+      priorClubsThisSeason.add(e.clubName);
+    }
+  }
+  // If currently attached to a club, that counts as +1 active club in this season.
+  // 1 prior club + 1 current club = already 2 clubs this season -> cannot join a 3rd club!
+  const totalDistinctSoFar = priorClubsThisSeason.size + (currentClubId ? 1 : 0);
+  return totalDistinctSoFar >= 2;
+}
+
 export function getSponsorSlotLabel(slot: SponsorSlotType): string {
   return SPONSOR_SLOTS_META.find((m) => m.slot === slot)?.label ?? slot;
 }
@@ -1358,20 +1421,25 @@ export function generateSponsorOffersForSlot(
 ): SponsorContract[] {
   const isL1 = club.leagueId.endsWith('-liga-1');
   const country = getCountryByLeagueId(club.leagueId);
+  const conf = getCountryConfederation(country);
   const displayLeague = leagueName || (isL1 ? 'Divisi Utama' : 'Divisi 2');
   const displayTier1 = tier1LeagueName || (isL1 ? displayLeague : 'Divisi Utama');
   // Progressive economy: +6% commercial growth per season + Club Power Ranking tier multiplier + trophy cabinet
+  // For UEFA clubs (whose base already reflects global commercial stature), soften clubRankMultiplier so it doesn't stack explosively
+  const effectiveRankMult =
+    conf === 'UEFA' ? 1 + Math.max(0, clubRankMultiplier - 1) * 0.22 : clubRankMultiplier;
   const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
   const eliteBrandMult =
-    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.032 : 1.0;
+    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.025 : 1.0;
   const repScale =
     (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.45, trophyCount * 0.055)) *
-    clubRankMultiplier *
+    effectiveRankMult *
     progScale *
     eliteBrandMult;
   const meta = SPONSOR_SLOTS_META.find((m) => m.slot === slot) ?? SPONSOR_SLOTS_META[0];
   const slotWeight = meta.weight;
-  const baseWeekly = (isL1 ? 24_000 : 11_000) * repScale * slotWeight;
+  const commercialMult = getCommercialRevenueMultiplier(getClubCommercialLevel(club));
+  const baseWeekly = getGlobalSponsorBaseWeeklyEur(club) * repScale * slotWeight * commercialMult;
 
   // Pick unique country-specific brands + optional International Mega-Sponsor for elite clubs
   const brandGroup = SLOT_TO_BRAND_GROUP[slot] ?? 'MAIN';
@@ -1418,7 +1486,10 @@ export function generateSponsorOffersForSlot(
     if (club.reputation >= 78) {
       // Top contender
       t1 = { type: 'TOP_6', label: `Finis 6 Besar ${displayLeague}` };
-      t2 = { type: 'TOP_3', label: 'Finis 3 Besar (Zona Asia)' };
+      t2 = {
+        type: 'TOP_3',
+        label: conf === 'UEFA' ? 'Finis 3 Besar (Zona Eropa)' : 'Finis 3 Besar (Zona Asia)',
+      };
       t3 = { type: 'CHAMPION', label: `Juara ${displayLeague}` };
     } else if (club.reputation >= 70) {
       // Mid-table club
@@ -1515,12 +1586,27 @@ export function evaluateSponsorTarget(
 }
 
 export function getWeeklyFacilityUpkeep(club: Club): number {
+  const country = getCountryByLeagueId(club.leagueId);
+  const conf = getCountryConfederation(country);
+  const tier = getLeagueTierNumber(club.leagueId);
+  const econ = getCountryEconomyIndex(country.code);
+  const commercialLv = getClubCommercialLevel(club);
+
   // Progressive upkeep that stays realistic from Lv 1 all the way to Lv 20 mega-complexes
   const stadiumCost = Math.pow(club.facilities.stadium, 1.38) * 520;
   const trainingCost = Math.pow(club.facilities.training, 1.35) * 450;
   const academyCost = Math.pow(club.facilities.academy, 1.35) * 420;
+  const commercialCost = Math.pow(commercialLv, 1.35) * 400;
   const capacityCost = (club.stadiumCapacity ?? 15_000) * 0.14;
-  return Math.round((stadiumCost + trainingCost + academyCost + capacityCost) / 500) * 500;
+  const base = stadiumCost + trainingCost + academyCost + commercialCost + capacityCost;
+
+  // European labor/energy/stadium maintenance scales with country economy & sharp tier pyramid (semi-pro T5-T6 stays low!)
+  const tierScale = [1.0, 0.34, 0.14, 0.08, 0.04, 0.025][tier - 1] ?? 0.025;
+  const regionalMult =
+    conf === 'UEFA'
+      ? Math.max(0.2, (1.2 + Math.pow(econ, 1.15) * 8.2) * tierScale)
+      : 1.0;
+  return Math.round((base * regionalMult) / 500) * 500;
 }
 
 /**
@@ -1532,11 +1618,24 @@ export function getWeeklyClubOperationsCost(
   squadSize: number,
   academyCount = 0
 ): number {
-  const isTier1 = club.leagueId.endsWith('-liga-1');
+  const country = getCountryByLeagueId(club.leagueId);
+  const conf = getCountryConfederation(country);
+  const tier = getLeagueTierNumber(club.leagueId);
+  const econ = getCountryEconomyIndex(country.code);
+  const isTier1 = tier === 1;
+
   const perPlayerOps = isTier1 ? 750 : 320;
   const staffAndTravel = (isTier1 ? 8_500 : 3_500) * (0.65 + (club.reputation / 100) * 1.15);
   const academyOps = academyCount * (isTier1 ? 450 : 220);
-  return Math.round((staffAndTravel + squadSize * perPlayerOps + academyOps) / 500) * 500;
+  const base = staffAndTravel + squadSize * perPlayerOps + academyOps;
+
+  // Top European clubs employ huge world-class coaching, medical, analytics & travel departments; T5-T6 semi-pro stays lean
+  const tierScale = [1.0, 0.32, 0.13, 0.075, 0.035, 0.02][tier - 1] ?? 0.02;
+  const regionalMult =
+    conf === 'UEFA'
+      ? Math.max(0.2, (1.2 + Math.pow(econ, 1.2) * 12.5) * tierScale)
+      : 1.0;
+  return Math.round((base * regionalMult) / 500) * 500;
 }
 
 /**
@@ -1580,6 +1679,10 @@ export function getWeeklyBroadcastIncome(
   afcRank = 8,
   avgLeagueRep?: number
 ): number {
+  const country = getCountryByLeagueId(club.leagueId);
+  if (getCountryConfederation(country) === 'UEFA') {
+    return getEuropeanWeeklyBroadcastEur(club, seasonNumber);
+  }
   const progScale = 1 + Math.min(0.8, (seasonNumber - 1) * 0.06);
   const isTier1 = club.leagueId.endsWith('-liga-1');
 
@@ -1615,7 +1718,11 @@ export function getWeeklyMerchandiseIncome(
   trophyCount = 0
 ): number {
   const isTier1 = club.leagueId.endsWith('-liga-1');
-  const baseFan = (isTier1 ? 10_000 : 4_200) * (0.65 + (club.reputation / 100) * 0.9);
+  const commercialLv = getClubCommercialLevel(club);
+  const commercialMult = getCommercialRevenueMultiplier(commercialLv);
+  // Direct level-based retail & merchandise revenue (grows with Penjualan & Merchandise Lv.1..20)
+  const levelBaseRetail = (isTier1 ? 6_000 : 2_200) * Math.pow(1.16, commercialLv - 1);
+  const baseFan = (isTier1 ? 10_000 : 4_200) * (0.65 + (club.reputation / 100) * 0.9) + levelBaseRetail;
   // Top 8 stars drive global jersey sales so world-class squads scale commercial income with their wage bill
   const top8 = [...squad].sort((a, b) => b.overall - a.overall).slice(0, 8);
   let starBoost = 0;
@@ -1638,7 +1745,7 @@ export function getWeeklyMerchandiseIncome(
     club.reputation > 78 ? 1 + (club.reputation - 78) * 0.028 : 1.0;
   return (
     Math.round(
-      ((baseFan + starBoost) * trophyMult * stadiumMult * globalPrestigeMult) / 500
+      ((baseFan + starBoost) * trophyMult * stadiumMult * globalPrestigeMult * commercialMult) / 500
     ) * 500
   );
 }
@@ -1651,8 +1758,15 @@ export function computeDomesticMeritPaymentEur(
   rank: number,
   totalTeams: number,
   isTier1: boolean,
-  afcRank = 8
+  afcRank = 8,
+  leagueId?: string
 ): number {
+  if (leagueId) {
+    const country = getCountryByLeagueId(leagueId);
+    if (getCountryConfederation(country) === 'UEFA') {
+      return computeEuropeanTvAndMeritEur(leagueId, rank, totalTeams);
+    }
+  }
   const safeTotal = Math.max(2, totalTeams);
   const safeRank = Math.max(1, Math.min(safeTotal, rank));
   const rankMultipliers: Record<number, number> = {
@@ -2051,17 +2165,21 @@ export function getAiWeeklySponsorIncome(
   clubRankMultiplier = 1.0,
   trophyCount = 0
 ): number {
-  const isL1 = club.leagueId.endsWith('-liga-1');
+  const conf = getCountryConfederation(getCountryByLeagueId(club.leagueId));
+  const effectiveRankMult =
+    conf === 'UEFA' ? 1 + Math.max(0, clubRankMultiplier - 1) * 0.22 : clubRankMultiplier;
   const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
   const eliteBrandMult =
-    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.032 : 1.0;
+    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.025 : 1.0;
   const repScale =
     (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.45, trophyCount * 0.055)) *
-    clubRankMultiplier *
+    effectiveRankMult *
     progScale *
     eliteBrandMult;
-  const totalBaseWeekly = (isL1 ? 24_000 : 11_000) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT;
-  return Math.max(18_000, Math.round((totalBaseWeekly * 0.92) / 500) * 500);
+  const commercialMult = getCommercialRevenueMultiplier(getClubCommercialLevel(club));
+  const totalBaseWeekly =
+    getGlobalSponsorBaseWeeklyEur(club) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT * commercialMult;
+  return Math.max(8_000, Math.round((totalBaseWeekly * 0.92) / 500) * 500);
 }
 
 /**
@@ -2224,15 +2342,7 @@ export function isTransferWindowOpen(matchday: number): boolean {
 }
 
 export function getFacilityUpgradeCost(key: FacilityKey, currentLevel: number): number | null {
-  if (currentLevel >= MAX_FACILITY_LEVEL) return null;
-  const base: Record<FacilityKey, number> = {
-    stadium: 420_000,
-    training: 340_000,
-    academy: 320_000,
-  };
-  // Steep long-term progression across 20 levels (~€420K Lv1->2 up to ~€41M Lv19->20)
-  const mult = Math.pow(1.285, currentLevel - 1);
-  return Math.round((base[key] * mult) / 10_000) * 10_000;
+  return getGlobalFacilityUpgradeCost(key, currentLevel, MAX_FACILITY_LEVEL);
 }
 
 export function evaluateTransferOffer(
@@ -2250,14 +2360,24 @@ export function evaluateTransferOffer(
   }
 
   // Free Agent signing
+  if (player.loanInfo) {
+    return {
+      accepted: false,
+      reason: `${player.name} sedang menjalani masa pinjaman di ${player.loanInfo.toClubName} dan tidak dapat dibeli langsung saat ini.`,
+    };
+  }
   if (!sellerClub || player.clubId === null) {
-    const minWage = Math.max(300, Math.round(player.wage * 0.92));
+    const ovrMarketFloor = Math.round(
+      computeRealisticWeeklyWage(player.marketValue, player.overall, player.id) * 0.85
+    );
+    const baseRef = Math.max(player.wage, ovrMarketFloor);
+    const minWage = Math.max(300, Math.round(baseRef * 0.92));
     const repGap = player.overall - buyerClub.reputation;
-    if (repGap > 14 && offerWageEur < Math.round(player.wage * 1.25)) {
+    if (repGap > 14 && offerWageEur < Math.round(baseRef * 1.25)) {
       return {
         accepted: false,
         reason: `${player.name} merasa reputasi klub masih di bawah levelnya. Tawarkan gaji lebih tinggi.`,
-        counterWageEur: Math.round((player.wage * 1.3) / 50) * 50,
+        counterWageEur: Math.round((baseRef * 1.3) / 50) * 50,
       };
     }
     if (offerWageEur < minWage) {
@@ -2273,23 +2393,30 @@ export function evaluateTransferOffer(
     };
   }
 
-  // Club-to-club transfer valuation
-  const contractFactor = player.contractYears <= 1 ? 0.85 : player.contractYears >= 3 ? 1.15 : 1.0;
-  // Seller with tight budget is more willing to sell
-  const sellerFinancialFactor = sellerClub.budget < 120_000 ? 0.88 : sellerClub.budget > 1_200_000 ? 1.12 : 1.0;
-  const askingPrice = Math.round(
-    (player.marketValue * contractFactor * sellerFinancialFactor) / 5000
-  ) * 5000;
+  // Club-to-club transfer valuation: Starting XI / Key Stars cost 2x-3x Market Value!
+  const askingPrice = computeSellerAskingPriceEur(player, sellerClub);
 
   if (offerFeeEur < askingPrice) {
     return {
       accepted: false,
-      reason: `${sellerClub.name} menolak tawaran. Mereka meminta minimal biaya transfer yang lebih tinggi.`,
+      reason: `${sellerClub.name} menolak tawaran. Mereka mematok harga tinggi untuk pemain ini.`,
       counterFeeEur: askingPrice,
     };
   }
 
-  const minWage = Math.max(350, Math.round(player.wage * 1.05));
+  const willingness = evaluateCrossContinentWillingness(player, sellerClub, buyerClub, offerWageEur);
+  if (!willingness.willing) {
+    return {
+      accepted: false,
+      reason: willingness.reason ?? `${player.name} menolak pindah ke ${buyerClub.name}.`,
+      counterWageEur: willingness.requiredWageEur,
+    };
+  }
+
+  const ovrMarketFloor = Math.round(
+    computeRealisticWeeklyWage(player.marketValue, player.overall, player.id) * 0.85
+  );
+  const minWage = Math.max(350, Math.round(Math.max(player.wage, ovrMarketFloor) * 1.05));
   if (offerWageEur < minWage) {
     return {
       accepted: false,
@@ -2311,6 +2438,48 @@ export function getFreeAgentSigningBonusEur(player: Player): number {
 }
 
 /**
+ * Computes realistic Club-to-Club Asking Price:
+ * - Starting XI core players are priced at 1.95x - 2.45x Market Value.
+ * - Untouchable franchise stars (Starting XI + OVR >= 80 or young star <= 24 w/ OVR >= 74 + >= 2 yrs contract)
+ *   are priced at 2.45x - 3.00x Market Value so hoarding superstars requires genuine mega-bids!
+ * - Expiring contracts (<= 1 yr) or unhappy/striking players reduce the asking price realistically.
+ */
+export function computeSellerAskingPriceEur(player: Player, sellerClub: Club): number {
+  const isStarter = Object.values(sellerClub.tactics.lineup).includes(player.id);
+  const isYoungStar = player.age <= 24 && (player.overall >= 74 || player.potential >= 84);
+  const isEliteStar = player.overall >= 80;
+
+  let roleMult = 1.15;
+  if (isStarter) {
+    if ((isEliteStar || isYoungStar) && player.contractYears >= 2) {
+      roleMult = player.overall >= 86 ? 2.85 : 2.55;
+    } else {
+      roleMult = 2.05;
+    }
+  }
+
+  const contractFactor =
+    player.contractYears <= 1 ? 0.68 : player.contractYears >= 4 ? 1.12 : player.contractYears === 3 ? 1.05 : 1.0;
+  const sellerFinancialFactor =
+    sellerClub.budget < 120_000 ? 0.85 : sellerClub.budget > 20_000_000 ? 1.08 : 1.0;
+  const unhappyDiscount =
+    player.ambition?.status === 'ON_STRIKE'
+      ? 0.78
+      : player.ambition?.status === 'TRANSFER_REQUESTED'
+      ? 0.86
+      : 1.0;
+
+  if (typeof player.ambition?.agreedAskingPriceEur === 'number') {
+    return Math.max(25_000, Math.round(player.ambition.agreedAskingPriceEur / 5_000) * 5_000);
+  }
+
+  const combinedMult = Math.min(3.0, Math.max(0.7, roleMult * contractFactor * sellerFinancialFactor * unhappyDiscount));
+  const raw = player.marketValue * combinedMult;
+  const step = raw >= 10_000_000 ? 100_000 : 5_000;
+  return Math.max(25_000, Math.round(raw / step) * step);
+}
+
+/**
  * Stage 1 of 2-stage Transfer Negotiation: Club-to-Club Transfer Fee
  */
 export function evaluateClubTransferBid(
@@ -2323,6 +2492,12 @@ export function evaluateClubTransferBid(
     return {
       accepted: false,
       reason: 'Anggaran kas klub tidak mencukupi untuk biaya transfer ini.',
+    };
+  }
+  if (player.loanInfo) {
+    return {
+      accepted: false,
+      reason: `${player.name} sedang menjalani masa pinjaman di ${player.loanInfo.toClubName} dan tidak dapat dibeli langsung saat ini.`,
     };
   }
   if (!sellerClub || player.clubId === null) {
@@ -2340,17 +2515,15 @@ export function evaluateClubTransferBid(
     };
   }
 
-  const contractFactor =
-    player.contractYears <= 1 ? 0.85 : player.contractYears >= 3 ? 1.15 : 1.0;
-  const sellerFinancialFactor =
-    sellerClub.budget < 120_000 ? 0.88 : sellerClub.budget > 1_200_000 ? 1.12 : 1.0;
-  const askingPrice =
-    Math.round((player.marketValue * contractFactor * sellerFinancialFactor) / 5000) * 5000;
+  const askingPrice = computeSellerAskingPriceEur(player, sellerClub);
 
   if (offerFeeEur < askingPrice) {
+    const isStarter = Object.values(sellerClub.tactics.lineup).includes(player.id);
     return {
       accepted: false,
-      reason: `${sellerClub.name} menolak tawaran ini dan meminta biaya transfer yang lebih tinggi.`,
+      reason: isStarter
+        ? `${sellerClub.name} menganggap ${player.name} sebagai pemain inti dan hanya mau melepas di harga premium.`
+        : `${sellerClub.name} menolak tawaran ini dan meminta biaya transfer yang lebih tinggi.`,
       counterFeeEur: askingPrice,
     };
   }
@@ -2417,9 +2590,15 @@ export function evaluatePlayerContractOffer(
     };
   }
 
+  // Anti-exploit OVR Market Wage Floor: high-OVR players on old cheap contracts still demand market-rate wages!
+  const ovrMarketFloor = Math.round(
+    computeRealisticWeeklyWage(player.marketValue, player.overall, player.id) * 0.85
+  );
+  const wageBase = Math.max(player.wage, ovrMarketFloor);
+
   let baseExpected = isRenewal
     ? getExpectedRenewalWage(player).expectedWageEur
-    : Math.max(350, Math.round((player.wage * (player.clubId === null ? 0.95 : 1.08)) / 50) * 50);
+    : Math.max(350, Math.round((wageBase * (player.clubId === null ? 0.95 : 1.08)) / 50) * 50);
 
   // Role modifier: offering a higher role makes the player accept slightly less wage; lower role demands more
   if (roleGap < 0) baseExpected = Math.round((baseExpected * 0.94) / 50) * 50;
@@ -2433,9 +2612,13 @@ export function evaluatePlayerContractOffer(
     }
   }
 
-  // Longer contracts (4-5 yrs) for older players slightly lower wage demand
+  // Long-term lock-in premium for young/prime players (4-5 yrs demands +8%/+14% more); veterans accept slight discount
   if (years >= 4 && player.age >= 29) {
     baseExpected = Math.round((baseExpected * 0.95) / 50) * 50;
+  } else if (years === 4 && player.age <= 27) {
+    baseExpected = Math.round((baseExpected * 1.08) / 50) * 50;
+  } else if (years >= 5 && player.age <= 27) {
+    baseExpected = Math.round((baseExpected * 1.14) / 50) * 50;
   }
 
   if (offerWageEur < Math.round(baseExpected * 0.94)) {
@@ -2800,9 +2983,14 @@ export function getExpectedRenewalWage(player: Player): {
     demandReason = 'merasa berstatus pemain bintang di tim';
   }
 
-  // Market value alignment: if player is underpaid relative to marketValue
-  const fairBase = Math.max(300, Math.round(player.marketValue / 210 / 50) * 50);
-  const reference = Math.max(player.wage, fairBase);
+  // Anti-exploit OVR Market Wage Floor: prevents locking an OVR 85 player on an old €5K/wk contract!
+  const ovrMarketFloor = Math.round(
+    computeRealisticWeeklyWage(player.marketValue, player.overall, player.id) * 0.88
+  );
+  const reference = Math.max(player.wage, ovrMarketFloor);
+  if (ovrMarketFloor > player.wage * 1.35 && !demandReason) {
+    demandReason = `merasa gajinya saat ini jauh di bawah standar pasar untuk pemain OVR ${player.overall}`;
+  }
   const expectedWageEur = Math.max(350, Math.round((reference * mult) / 50) * 50);
 
   return { expectedWageEur, demandReason };
@@ -2843,13 +3031,21 @@ export function evaluateContractRenewal(
 export function applyWeeklyTraining(
   squad: Player[],
   focus: TrainingFocus,
-  trainingLevel: number
+  trainingLevel: number,
+  leagueId?: string,
+  isInEliteContinental = false
 ): { improvedCount: number } {
   let improvedCount = 0;
   // Balanced weekly base chance: Lv1 = 1.0%, Lv10 = 3.0%, Lv20 = 5.2% per week
   const baseGrowChance = 0.008 + trainingLevel * 0.0022;
 
   for (const p of squad) {
+    // Tick weekly strike countdown; striking players skip training & lose slight form
+    tickPlayerStrikeWeekly(p);
+    if (isPlayerOnStrike(p)) {
+      p.form = Math.max(30, p.form - 2);
+      continue;
+    }
     if (p.injuryWeeks > 0) continue;
     ensurePlayerPotentialMetadata(p);
 
@@ -2935,8 +3131,11 @@ export function applyWeeklyTraining(
         : 1.0;
 
     const breakthroughMult = canBreakthrough ? 0.35 : 1.0;
+    const softCapMult = leagueId
+      ? getSoftCapGrowthMultiplier(p.overall, leagueId, trainingLevel, isInEliteContinental)
+      : 1.0;
     const finalChance =
-      baseGrowChance * rateMult * ageMult * formMult * ovrDampener * breakthroughMult;
+      baseGrowChance * rateMult * ageMult * formMult * ovrDampener * breakthroughMult * softCapMult;
 
     if (Math.random() > finalChance) continue;
 
@@ -3225,8 +3424,7 @@ export function generateYouthProspects(
 ): YouthProspect[] {
   const acadLvl = club.facilities.academy; // 1..20
   const country = getCountryByLeagueId(club.leagueId);
-  const isL1 = club.leagueId.endsWith('-liga-1');
-  const repBonus = Math.max(0, Math.round((club.reputation - 60) * 0.25));
+  const tier = getLeagueTierNumber(club.leagueId);
   const prospects: YouthProspect[] = [];
 
   for (let i = 0; i < count; i++) {
@@ -3234,26 +3432,9 @@ export function generateYouthProspects(
     const fullName = pickYouthName(country.fifaCode, country.zone);
     const age = 16 + Math.floor(Math.random() * 3); // 16-18
 
-    const baseOvr =
-      (isL1 ? 52 : 48) +
-      Math.round(repBonus * 0.6) +
-      Math.round(acadLvl * 0.75) +
-      Math.floor(Math.random() * 5);
-    const overall = Math.min(76, baseOvr);
-
-    // Smooth 20-level Academy potential ceiling + rare generational wonderkid roll (89-94)
-    const minPot = Math.round(58 + (acadLvl - 1) * 1.05 + repBonus * 0.35);
-    const maxPot = Math.round(66 + (acadLvl - 1) * 1.1 + repBonus * 0.45);
-    const wonderkidChance = 0.005 + (acadLvl - 1) * 0.0045; // Lv1=0.5% .. Lv20=9%
-
-    let potential: number;
-    if (Math.random() < wonderkidChance) {
-      // Rare generational talent!
-      potential = 89 + Math.floor(Math.random() * 6); // 89..94
-    } else {
-      const rolled = minPot + Math.floor(Math.random() * (maxPot - minPot + 1));
-      potential = Math.max(overall + 3, Math.min(95, rolled));
-    }
+    const rolled = rollYouthPotentialByNation(country.code, acadLvl, club.reputation, tier);
+    const overall = rolled.overall;
+    const potential = rolled.potential;
 
     const secPool = SECONDARY_MAP[pos];
     const secCount = secPool.length === 0 ? 0 : Math.floor(Math.random() * Math.min(3, secPool.length + 1));
@@ -3491,17 +3672,13 @@ export function createRegenPlayer(
     potential = 84 + Math.floor(Math.random() * 10); // 84-93
     growthRate = 'FAST';
   } else {
-    const repBase = Math.max(46, Math.min(76, Math.round(clubReputation * 0.82 + academyLevel * 0.4)));
-    overall = Math.max(46, Math.min(78, repBase - 3 + Math.floor(Math.random() * 8)));
-
-    const wonderkidRoll = Math.random();
-    const wonderkidThreshold = 0.04 + academyLevel * 0.004;
-    if (wonderkidRoll < wonderkidThreshold) {
-      potential = Math.min(95, Math.max(overall + 12, 85 + Math.floor(Math.random() * 10)));
+    const tier = getLeagueTierNumber(leagueId);
+    const rolled = rollYouthPotentialByNation(country.code, academyLevel, clubReputation, tier);
+    overall = rolled.overall;
+    potential = rolled.potential;
+    if (rolled.isGenerationalWonderkid) {
       growthRate = 'FAST';
     } else {
-      const potBonus = 4 + Math.floor(Math.random() * (11 + Math.round(academyLevel * 0.5)));
-      potential = Math.min(92, Math.max(overall + 2, overall + potBonus));
       const r = Math.random();
       growthRate = r < 0.28 ? 'FAST' : r < 0.8 ? 'STANDARD' : 'SLOW';
     }
@@ -3983,7 +4160,8 @@ export function runAIClubManagement(
   recentlySignedPlayers?: Record<string, { season: string; matchday: number }>,
   activeLeagueIds?: Set<string>,
   clubSpendBySeason?: Record<string, Record<string, ClubSeasonSpend>>,
-  playerHistory?: Record<string, PlayerClubHistoryEntry[]>
+  playerHistory?: Record<string, PlayerClubHistoryEntry[]>,
+  lockedPlayerIds?: Set<string>
 ): TransferNewsItem[] {
   const news: TransferNewsItem[] = [];
   const windowOpen = isTransferWindowOpen(matchday);
@@ -4036,12 +4214,16 @@ export function runAIClubManagement(
     }
   }
 
-  // Lock players who already moved this matchday so nobody bounces between clubs in the same week
+  // Lock players who already moved this season so nobody bounces through 3+ clubs in 1 season (FIFA 2-club limit)
   const movedPlayerIds = new Set<string>();
-  const isOnCooldown = (playerId: string): boolean => {
+  const isOnCooldown = (playerId: string, isFreeAgentSigning = false): boolean => {
+    if (lockedPlayerIds?.has(playerId)) return true;
     if (movedPlayerIds.has(playerId)) return true;
+    if (isFreeAgentSigning) {
+      return hasReachedSeasonClubLimit(playerId, null, season, playerHistory);
+    }
     const signed = recentlySignedPlayers?.[playerId];
-    if (signed && signed.season === season && matchday - signed.matchday < 12) {
+    if (signed && signed.season === season) {
       return true;
     }
     return false;
@@ -4106,7 +4288,8 @@ export function runAIClubManagement(
         p.clubId === userClubId ||
         p.clubId === EXTERNAL_CLUB_ID ||
         p.loanInfo ||
-        isOnCooldown(p.id)
+        isOnCooldown(p.id) ||
+        hasReachedSeasonClubLimit(p.id, p.clubId, season, playerHistory)
       ) {
         continue;
       }
@@ -4144,7 +4327,7 @@ export function runAIClubManagement(
       const faIdx = freeAgents.findIndex(
         (fa) =>
           fa.clubId === null &&
-          !isOnCooldown(fa.id) &&
+          !isOnCooldown(fa.id, true) &&
           fa.position === neededPos &&
           (fa.nationality === clubCountryFifa ||
             squad.filter((x) => isForeignPlayer(x.nationality, club.leagueId)).length <
@@ -4296,6 +4479,7 @@ export function runAIClubManagement(
         releasable.clubId = null;
         releasable.contractYears = 0;
         freeAgents.push(releasable);
+        markMoved(releasable.id);
         return true;
       };
 
@@ -4479,7 +4663,7 @@ export function runAIClubManagement(
         const scoredFAs: { player: Player; score: number }[] = [];
         for (let idx = 0; idx < freeAgents.length; idx++) {
           const fa = freeAgents[idx];
-          if (fa.clubId !== null || isOnCooldown(fa.id)) continue;
+          if (fa.clubId !== null || isOnCooldown(fa.id, true)) continue;
           const faIsForeign = isForeignPlayer(fa.nationality, club.leagueId);
           if (faIsForeign && !needsForeign) continue;
           if (
@@ -4617,10 +4801,11 @@ export function runAIClubManagement(
     // 3) Proactive Facility Reinvestment (up to Lv 20!) with 1x/season cooldown per facility
     // Rich AI clubs actively invest surplus cash in Stadium, Training & Academy instead of hoarding!
     if ((matchday % 4 === 0 || isUltraRich) && club.budget > 750_000 && Math.random() < (isUltraRich ? 0.78 : isRichClub ? 0.55 : 0.35)) {
-      const keys: FacilityKey[] = ['training', 'stadium', 'academy'];
+      const keys: FacilityKey[] = ['training', 'stadium', 'academy', 'commercial'];
       for (const fk of keys) {
         if (club.facilityUpgradedSeason?.[fk] === season) continue;
-        const cost = getFacilityUpgradeCost(fk, club.facilities[fk]);
+        const curLv = fk === 'commercial' ? getClubCommercialLevel(club) : club.facilities[fk];
+        const cost = getFacilityUpgradeCost(fk, curLv);
         if (cost && club.budget - cost > 350_000) {
           club.budget -= cost;
           recordSpend(club.id, 'facilitySpentEur', cost);
@@ -4630,7 +4815,7 @@ export function runAIClubManagement(
               club.facilities.stadium
             );
           }
-          club.facilities[fk] += 1;
+          club.facilities[fk] = curLv + 1;
           club.facilityUpgradedSeason = {
             ...(club.facilityUpgradedSeason ?? {}),
             [fk]: season,

@@ -4,6 +4,12 @@ import type {
   AfcChampionRecord,
   AfcTournament,
 } from '@/lib/competition/afcContinentalEngine';
+import type { UefaCoefficientHistory } from '@/lib/competition/uefaCoefficientEngine';
+import type {
+  UefaChampionRecord,
+  UefaTournament,
+} from '@/lib/competition/uefaContinentalEngine';
+import type { IntercontinentalChampionRecord } from '@/lib/competition/globalEndgameEngine';
 import type { ClubRankingRow } from '@/lib/competition/clubRankingEngine';
 import type { SeasonResolution } from '@/lib/competition/competitionEngine';
 import type {
@@ -34,9 +40,11 @@ import type {
   TransferNewsItem,
   YouthProspect,
 } from '@/lib/engine/managementEngine';
+import type { FfpSeasonRecord } from '@/lib/engine/europeanEconomyEngine';
 import type {
   AfcCompetitionId,
   Club,
+  Confederation,
   ContinentalTournamentConfig,
   DomesticCupConfig,
   Fixture,
@@ -114,8 +122,16 @@ export interface SaveSlotRecord {
   afcTournaments?: AfcTournament[];
   afcChampionsHistory?: AfcChampionRecord[];
   afcCoefficients?: AfcCoefficientHistory;
+  uefaTournaments?: UefaTournament[];
+  uefaChampionsHistory?: UefaChampionRecord[];
+  uefaCoefficients?: UefaCoefficientHistory;
+  intercontinentalHistory?: IntercontinentalChampionRecord[];
   clubRankings?: ClubRankingRow[];
   consecutiveDeficitSeasons?: number;
+  ffpHistory?: FfpSeasonRecord[];
+  ffpBreachCount?: number;
+  ffpEmbargoActive?: boolean;
+  activeConfederation?: Confederation;
   gameOverReason?: string | null;
   isCustomDb?: boolean;
   domesticCupConfigs?: Record<string, DomesticCupConfig[]>;

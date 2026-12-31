@@ -1,6 +1,9 @@
+import { getLeagueTierNumber } from '@/lib/constants/countries';
+
 /**
- * Maps a season label (e.g. "2025/2026") and matchday (1..38) to realistic
- * calendar dates (August -> May) so users can browse fixtures & cups in a monthly calendar.
+ * Maps a season label (e.g. "2025/2026") and matchday (1..46+) to realistic
+ * calendar dates (August -> May) with automatic midweek rounds for 42-46 matchday
+ * leagues (e.g. England Tiers 2-6, Spain Segunda División).
  */
 
 export const MONTH_NAMES_ID = [
@@ -18,42 +21,217 @@ export const MONTH_NAMES_ID = [
   'Desember',
 ];
 
+export interface MatchdayCalendarSlot {
+  matchday: number;
+  date: Date;
+  dateKey: string;
+  isMidweek: boolean;
+}
+
 export function getSeasonStartYear(season: string): number {
   const y = parseInt(season.split('/')[0], 10);
   return Number.isNaN(y) ? 2025 : y;
 }
 
 /**
- * Returns the Saturday Date for a given league matchday (1-indexed).
- * Matchday 1 starts on the 2nd Saturday of August of the season start year.
+ * Returns the 2nd Saturday of August of the season start year (e.g., Aug 9, 2025).
  */
-export function getMatchdayDate(season: string, matchday: number): Date {
+export function getSeasonKickoffSaturday(season: string): Date {
   const startYear = getSeasonStartYear(season);
-  // Start around Aug 9 of startYear
-  const base = new Date(startYear, 7, 9); // Month 7 = August
-  const d = new Date(base);
-  d.setDate(base.getDate() + (Math.max(1, matchday) - 1) * 7);
-  return d;
+  const aug1 = new Date(startYear, 7, 1);
+  const dayOfWeek = aug1.getDay(); // 0=Sun..6=Sat
+  const daysToFirstSat = (6 - dayOfWeek + 7) % 7;
+  // 2nd Saturday of August (or 1st Saturday if Aug 1-2 is Sat/Fri for 46-matchday leagues)
+  return new Date(startYear, 7, 1 + daysToFirstSat + 7);
+}
+
+/**
+ * Generates a realistic August -> early May matchday schedule for any league length (14..46+ matchdays).
+ * - Leagues with <= 38 matchdays play on Saturdays across the ~39-week August-May window.
+ * - Leagues with > 38 matchdays (e.g. 42 or 46 in England Tiers 2-6) automatically insert
+ *   evenly distributed Tuesday/Wednesday midweek league rounds so the regular season still
+ *   finishes in early May before Promotion/Relegation Playoffs and Cup Finals.
+ */
+export function getSeasonMatchdayCalendar(
+  season: string,
+  totalMatchdays = 38
+): MatchdayCalendarSlot[] {
+  const safeTotal = Math.max(1, totalMatchdays);
+  const kickoffSat = getSeasonKickoffSaturday(season);
+
+  // Standard 38-weekend span from early August to early May (~266 days)
+  const MAX_WEEKEND_SLOTS = 38;
+  const slots: MatchdayCalendarSlot[] = [];
+
+  if (safeTotal <= MAX_WEEKEND_SLOTS) {
+    // Spread evenly across weekends (e.g. 34 matchdays across 37 weekends, or 1-to-1 for 38)
+    for (let md = 1; md <= safeTotal; md++) {
+      const d = new Date(kickoffSat);
+      d.setDate(kickoffSat.getDate() + (md - 1) * 7);
+      slots.push({
+        matchday: md,
+        date: d,
+        dateKey: toDateKey(d),
+        isMidweek: false,
+      });
+    }
+    return slots;
+  }
+
+  // > 38 matchdays (e.g., 42 in Segunda or 46 in EFL/National League):
+  // Run across 39 weekend slots from 2nd Saturday of August to 1st Saturday of May (~May 2),
+  // and place the remaining (safeTotal - 39) matchdays as Tuesday midweek rounds!
+  const earlyKickoff = new Date(kickoffSat);
+
+  const weekendCount = Math.min(safeTotal, 39);
+  const midweekNeeded = Math.max(0, safeTotal - weekendCount);
+
+  // Choose evenly spaced weekend indices (avoiding week 0 and final weekend) to attach a midweek round
+  const midweekAfterWeekendIdx = new Set<number>();
+  if (midweekNeeded > 0) {
+    const step = (weekendCount - 2) / midweekNeeded;
+    for (let i = 0; i < midweekNeeded; i++) {
+      const idx = Math.max(1, Math.min(weekendCount - 2, Math.round(1 + i * step)));
+      // Prevent collision
+      let target = idx;
+      while (midweekAfterWeekendIdx.has(target) && target < weekendCount - 2) {
+        target++;
+      }
+      midweekAfterWeekendIdx.add(target);
+    }
+  }
+
+  let md = 1;
+  for (let wk = 0; wk < weekendCount && md <= safeTotal; wk++) {
+    const sat = new Date(earlyKickoff);
+    sat.setDate(earlyKickoff.getDate() + wk * 7);
+    slots.push({
+      matchday: md++,
+      date: sat,
+      dateKey: toDateKey(sat),
+      isMidweek: false,
+    });
+
+    if (midweekAfterWeekendIdx.has(wk) && md <= safeTotal) {
+      const tue = new Date(sat);
+      tue.setDate(sat.getDate() + 3); // Tuesday midweek league round
+      slots.push({
+        matchday: md++,
+        date: tue,
+        dateKey: toDateKey(tue),
+        isMidweek: true,
+      });
+    }
+  }
+
+  return slots;
+}
+
+/**
+ * Returns the exact calendar slot (date + isMidweek flag) for a league matchday.
+ */
+export function getLeagueMatchdaySlot(
+  season: string,
+  matchday: number,
+  totalMatchdays = 38
+): MatchdayCalendarSlot {
+  const safeMd = Math.max(1, matchday);
+  if (safeMd <= totalMatchdays) {
+    const cal = getSeasonMatchdayCalendar(season, totalMatchdays);
+    return cal[safeMd - 1];
+  }
+  // Post-season playoff matchdays (late May)
+  const cal = getSeasonMatchdayCalendar(season, totalMatchdays);
+  const last = cal[cal.length - 1];
+  const extraDays = (safeMd - totalMatchdays) * 4;
+  const d = new Date(last.date);
+  d.setDate(last.date.getDate() + extraDays);
+  return {
+    matchday: safeMd,
+    date: d,
+    dateKey: toDateKey(d),
+    isMidweek: d.getDay() >= 2 && d.getDay() <= 4,
+  };
+}
+
+/**
+ * Returns the Saturday Date for a given league matchday (1-indexed).
+ * Backward-compatible signature; optionally accepts totalMatchdays for 42-46 matchday leagues.
+ */
+export function getMatchdayDate(season: string, matchday: number, totalMatchdays = 38): Date {
+  return getLeagueMatchdaySlot(season, matchday, totalMatchdays).date;
 }
 
 /**
  * Returns the midweek Wednesday Date for a Domestic Cup round triggered on a matchday.
  */
-export function getCupMatchDate(season: string, matchdayTrigger: number): Date {
-  const sat = getMatchdayDate(season, matchdayTrigger);
-  const wed = new Date(sat);
-  wed.setDate(sat.getDate() - 3); // Wednesday before Saturday
+export function getCupMatchDate(season: string, matchdayTrigger: number, totalMatchdays = 38): Date {
+  const base = getMatchdayDate(season, matchdayTrigger, totalMatchdays);
+  const wed = new Date(base);
+  wed.setDate(base.getDate() - 3);
   return wed;
 }
 
 /**
  * Returns the midweek Tuesday Date for an AFC Continental match triggered on a matchday.
  */
-export function getAfcMatchDate(season: string, matchdayTrigger: number): Date {
-  const sat = getMatchdayDate(season, matchdayTrigger);
-  const tue = new Date(sat);
-  tue.setDate(sat.getDate() - 4); // Tuesday before Saturday
+export function getAfcMatchDate(season: string, matchdayTrigger: number, totalMatchdays = 38): Date {
+  const base = getMatchdayDate(season, matchdayTrigger, totalMatchdays);
+  const tue = new Date(base);
+  tue.setDate(base.getDate() - 4);
   return tue;
+}
+
+/**
+ * Returns the realistic midweek Date for a UEFA Continental match:
+ * - UCL: Tuesday/Wednesday
+ * - UEL / UECL: Thursday
+ */
+export function getUefaMatchDate(
+  season: string,
+  matchdayTrigger: number,
+  competition: 'UCL' | 'UEL' | 'UECL',
+  totalMatchdays = 38
+): Date {
+  const base = getMatchdayDate(season, matchdayTrigger, totalMatchdays);
+  const d = new Date(base);
+  d.setDate(base.getDate() - (competition === 'UCL' ? 4 : 2)); // Tue for UCL, Thu for UEL/UECL
+  return d;
+}
+
+export type TransferWindowStatus = 'SUMMER' | 'WINTER' | 'OPEN_NON_LEAGUE' | 'CLOSED';
+
+/**
+ * Determines whether the transfer window is open for a given league & matchday:
+ * - Professional leagues (Tiers 1-4): Summer Window (Aug / early season) & Winter Window (January).
+ * - Semi-pro / Non-league (England Tiers 5-6): Free Agent & Loan market open until late March.
+ */
+export function getTransferWindowStatusForLeague(
+  season: string,
+  matchday: number,
+  totalMatchdays = 38,
+  leagueId?: string
+): { open: boolean; status: TransferWindowStatus } {
+  const tier = leagueId ? getLeagueTierNumber(leagueId) : 1;
+  const slot = getLeagueMatchdaySlot(season, matchday, totalMatchdays);
+  const month = slot.date.getMonth(); // 0=Jan .. 7=Aug .. 11=Dec
+
+  // Tier 5-6 (National League / North / South): flexible transfer/loan window until end of March
+  if (tier >= 5) {
+    if (month >= 7 || month <= 2) {
+      return { open: true, status: 'OPEN_NON_LEAGUE' };
+    }
+    return { open: false, status: 'CLOSED' };
+  }
+
+  // Professional leagues: Summer (July-August or MD 1-4) & Winter (January or mid-season MD 17-20)
+  if (month === 6 || month === 7 || matchday <= 4) {
+    return { open: true, status: 'SUMMER' };
+  }
+  if (month === 0 || (totalMatchdays <= 38 && matchday >= 17 && matchday <= 20)) {
+    return { open: true, status: 'WINTER' };
+  }
+  return { open: false, status: 'CLOSED' };
 }
 
 export function toDateKey(d: Date): string {
@@ -68,13 +246,14 @@ export function formatShortDateId(d: Date): string {
 }
 
 /**
- * Returns list of { year, month } spanning August(startYear) through May(startYear + 1).
+ * Returns list of { year, month } spanning July(startYear) through May(startYear + 1)
+ * to accommodate UEFA Qualifying Rounds (July) through Playoffs & Finals (May).
  */
 export function getSeasonMonths(season: string): { year: number; month: number; label: string }[] {
   const startYear = getSeasonStartYear(season);
   const months: { year: number; month: number; label: string }[] = [];
-  for (let offset = 0; offset < 10; offset++) {
-    const totalM = 7 + offset; // 7 = August
+  for (let offset = 0; offset < 11; offset++) {
+    const totalM = 6 + offset; // 6 = July -> May
     const year = startYear + Math.floor(totalM / 12);
     const month = totalM % 12;
     months.push({

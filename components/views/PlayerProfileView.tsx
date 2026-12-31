@@ -688,18 +688,15 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
             )}
 
             {isOwnPlayer && player.academyOriginClubId === userClubId ? (
-              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 space-y-1.5 text-xs">
+              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                    Lulusan Akademi Klub (Potensi Terbuka)
+                    Lulusan Akademi Klub
                   </span>
                   <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">
                     POT {player.potential}
                   </strong>
                 </div>
-                <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                  Pelatih akademi mengetahui secara pasti batas potensi perkembangan pemain ini ({player.potential}) selama ia masih membela klubmu.
-                </p>
               </div>
             ) : scoutReport ? (
               <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs">
@@ -725,9 +722,7 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                 <strong>{pendingScoutTask.scoutName} ({pendingScoutTask.scoutStars}★)</strong> sedang memantau pemain ini. Laporan selesai pada <strong>Pekan {pendingScoutTask.completesMatchday}</strong>.
               </div>
             ) : (
-              <p className="text-xs text-zinc-500">
-                Potensi asli pemain ini belum diketahui. Kirim pencari bakat untuk menilai potensi dan kualitas perkembangannya.
-              </p>
+              <p className="text-xs text-zinc-500">Potensi belum dipantau.</p>
             )}
 
             {!pendingScoutTask && (
@@ -773,9 +768,7 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
               Riwayat Karier per Musim
             </h2>
             {displayCareerHistory.length === 0 ? (
-              <p className="text-xs text-zinc-500">
-                Riwayat musim akan tercatat otomatis setelah musim berjalan berakhir atau saat pemain pindah klub di tengah musim.
-              </p>
+              <p className="text-xs text-zinc-500">Belum ada riwayat musim.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">

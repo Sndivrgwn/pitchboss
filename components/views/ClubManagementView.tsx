@@ -12,6 +12,7 @@ import {
   Landmark,
   Lock,
   Search,
+  ShoppingBag,
   Ticket,
   Trash2,
   Trophy,
@@ -31,9 +32,14 @@ const ClubAnalyticsCharts = dynamic(
 );
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { computeAfcCoefficientRankings } from '@/lib/competition/afcCoefficientEngine';
-import { getCountryByLeagueId } from '@/lib/constants/countries';
+import { getCountryByLeagueId, getCountryConfederation } from '@/lib/constants/countries';
+import {
+  getClubCommercialLevel,
+  getCommercialRevenueMultiplier,
+} from '@/lib/engine/europeanEconomyEngine';
 import {
   ALL_SPONSOR_SLOTS,
+  computeDomesticMeritPaymentEur,
   computeNextStadiumCapacity,
   estimateMatchAttendance,
   generateSponsorOffersForSlot,
@@ -290,6 +296,17 @@ export function ClubManagementView() {
           ? `Lv.${userClub.facilities.academy + 1}: standar potensi & peluang wonderkid meningkat`
           : undefined,
     },
+    {
+      key: 'commercial',
+      title: 'Penjualan & Merchandise',
+      icon: ShoppingBag,
+      level: getClubCommercialLevel(userClub),
+      benefit: `Multiplier pendapatan sponsor & merchandise ${getCommercialRevenueMultiplier(getClubCommercialLevel(userClub)).toFixed(2)}× • Est. retail ${formatMoney(weeklyMerchandise, currency, true)}/pekan.`,
+      nextPreview:
+        getClubCommercialLevel(userClub) < MAX_FACILITY_LEVEL
+          ? `Lv.${getClubCommercialLevel(userClub) + 1}: multiplier komersial naik ke ${getCommercialRevenueMultiplier(getClubCommercialLevel(userClub) + 1).toFixed(2)}× & level pendapatan retail meningkat`
+          : undefined,
+    },
   ];
 
   return (
@@ -434,7 +451,11 @@ export function ClubManagementView() {
                   </span>
                 </div>
                 <div className="flex justify-between py-1 border-b border-zinc-100 dark:border-zinc-800/70">
-                  <span>Hak Siar TV Liga (Rank #{afcRank} AFC)</span>
+                  <span>
+                    {getCountryConfederation(userCountry) === 'UEFA'
+                      ? `Hak Siar TV Liga (${userLeague?.name ?? 'UEFA'})`
+                      : `Hak Siar TV Liga (Rank #${afcRank} AFC)`}
+                  </span>
                   <span className="font-mono font-bold">
                     +{formatMoney(weeklyBroadcast, currency)}
                   </span>
@@ -501,17 +522,25 @@ export function ClubManagementView() {
 
           {/* Annual (Full-Season) Cashflow Projection */}
           {(() => {
-            const seasonWeeks = userLeague?.tier === 1 ? 34 : 26;
+            const seasonWeeks =
+              sameLeagueClubs.length > 1
+                ? Math.min(46, Math.max(24, (sameLeagueClubs.length - 1) * 2))
+                : userLeague?.tier === 1
+                ? 34
+                : 26;
             const annualOpsIncome = estWeeklyIncome * seasonWeeks;
             const annualOpsExpense = estWeeklyExpense * seasonWeeks;
             const sponsorSeasonBonuses = activeSponsorsList.reduce(
               (s, sc) => s + sc.seasonBonusEur,
               0
             );
-            const estMeritPrize =
-              userLeague?.tier === 1
-                ? Math.round((userLeague.championPrizeEur ?? 400_000) * 0.55)
-                : Math.round((userLeague?.promotionBonusEur ?? 250_000) * 0.45);
+            const estMeritPrize = computeDomesticMeritPaymentEur(
+              Math.max(1, Math.ceil((sameLeagueClubs.length || 20) * 0.4)),
+              sameLeagueClubs.length || 20,
+              userLeague?.tier === 1,
+              afcRank,
+              userClub.leagueId
+            );
             const userAfcTourn = afcTournaments.find((t) =>
               t.groups.some((g) => g.clubIds.includes(userClub.id))
             );
@@ -528,9 +557,6 @@ export function ClubManagementView() {
                     <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
                       Proyeksi Arus Kas Tahunan (1 Musim • ~{seasonWeeks} Pekan)
                     </h3>
-                    <p className="text-[11px] text-zinc-400">
-                      Estimasi kas setahun penuh termasuk hadiah liga, bonus target sponsor, dan kompetisi AFC
-                    </p>
                   </div>
                   <span
                     className={`text-xs font-mono font-black px-2 py-0.5 ${
@@ -633,11 +659,8 @@ export function ClubManagementView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Alokasi Anggaran Gaji Otomatis dari Kas Klub
+                  Alokasi Anggaran Gaji
                 </h3>
-                <p className="text-[11px] text-zinc-500">
-                  Atur persentase kas &amp; pemasukan yang dialokasikan ke anggaran gaji mingguan (selaras dengan Auto-Renew kontrak).
-                </p>
               </div>
               <span className="font-mono font-black text-sm px-2.5 py-1 bg-zinc-100 dark:bg-zinc-800">
                 {wageAllocationPct}% → {formatMoney(userClub.wageBudget, currency)} / mgg
@@ -703,7 +726,7 @@ export function ClubManagementView() {
                     label: 'Liga Domestik',
                     price: ticketPrices.league,
                     min: 3.0,
-                    max: 35.0,
+                    max: Math.max(35, Math.ceil((attendance.idealPriceEur * 1.8) / 5) * 5),
                     est: attendance,
                   },
                   {
@@ -711,15 +734,18 @@ export function ClubManagementView() {
                     label: 'Piala Domestik',
                     price: ticketPrices.cup,
                     min: 3.0,
-                    max: 40.0,
+                    max: Math.max(40, Math.ceil((cupAttendance.idealPriceEur * 1.8) / 5) * 5),
                     est: cupAttendance,
                   },
                   {
                     key: 'international' as const,
-                    label: 'Kompetisi Internasional (AFC)',
+                    label:
+                      getCountryConfederation(getCountryByLeagueId(userClub.leagueId)) === 'UEFA'
+                        ? 'Kompetisi Internasional (UEFA)'
+                        : 'Kompetisi Internasional (AFC)',
                     price: ticketPrices.international,
                     min: 4.0,
-                    max: 60.0,
+                    max: Math.max(60, Math.ceil((intlAttendance.idealPriceEur * 1.8) / 5) * 5),
                     est: intlAttendance,
                   },
                 ]
@@ -767,10 +793,6 @@ export function ClubManagementView() {
                   </div>
                 </div>
               ))}
-
-              <p className="text-[11px] text-zinc-500">
-                Elastisitas realistis: memasang harga terlalu mahal di atas harga ideal membuat stadion sepi dan menurunkan total pendapatan tiket. Laga AFC memiliki daya tarik &amp; harga ideal lebih tinggi!
-              </p>
             </section>
 
             {/* Bank Loans */}
@@ -843,9 +865,6 @@ export function ClubManagementView() {
                 <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
                   Kontrak Sponsor Klub ({activeSponsorsList.length}/{ALL_SPONSOR_SLOTS.length} Slot Aktif • +{formatMoney(weeklySponsorTotal, currency)}/mgg)
                 </h3>
-                <p className="text-[11px] text-zinc-400">
-                  Slot terbagi menjadi Jersey &amp; Kit (5), Komersial &amp; Stadion (4), serta Media &amp; Supplier (3).
-                </p>
               </div>
               {emptySponsorCount > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -979,13 +998,11 @@ export function ClubManagementView() {
                       Tawaran Kontrak Sponsor
                     </div>
                     <h3 className="text-base font-bold">{getSponsorSlotLabel(browsingSlot)}</h3>
-                    <p className="text-xs text-zinc-500">
-                      Pilih 1 tawaran. Nilai sponsor dipengaruhi peringkat klubmu
-                      {userClubRanking
-                        ? ` (Rank #${userClubRanking.overallRank} • Tier ${userClubRanking.tier} • ${userClubRanking.sponsorMultiplier.toFixed(2)}×)`
-                        : ''}
-                      .
-                    </p>
+                    {userClubRanking && (
+                      <p className="text-[11px] font-mono text-zinc-500">
+                        Rank #{userClubRanking.overallRank} • Tier {userClubRanking.tier} • {userClubRanking.sponsorMultiplier.toFixed(2)}×
+                      </p>
+                    )}
                   </div>
                   <button
                     onClick={() => setBrowsingSlot(null)}
@@ -1104,9 +1121,7 @@ export function ClubManagementView() {
               </span>
             </div>
             {managerProfile.trophies.length === 0 ? (
-              <p className="text-xs text-zinc-400">
-                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
-              </p>
+              <p className="text-xs text-zinc-400">Belum ada trofi.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {managerProfile.trophies.map((tr, i) => (
@@ -1139,7 +1154,7 @@ export function ClubManagementView() {
 
             {financeLedger.length === 0 ? (
               <div className="p-6 text-center text-xs text-zinc-400">
-                Belum ada transaksi tercatat. Mainkan pertandingan pertama untuk melihat arus kas.
+                Belum ada transaksi.
               </div>
             ) : (
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70 max-h-[340px] overflow-y-auto">
@@ -1180,9 +1195,6 @@ export function ClubManagementView() {
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                 Fokus Latihan Mingguan (Training Ground Lv.{userClub.facilities.training})
               </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Diterapkan otomatis setiap selesai pekan pertandingan.
-              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
               {TRAINING_OPTIONS.map((opt) => {
@@ -1218,20 +1230,20 @@ export function ClubManagementView() {
                   Fasilitas Klub
                 </span>
                 <span className="text-zinc-500 ml-2">
-                  Batas upgrade: 1× per fasilitas setiap musim/tahun (maks. 3 upgrade/tahun).
+                  Batas upgrade: 1× per fasilitas setiap musim/tahun (maks. 4 upgrade/tahun).
                 </span>
               </div>
               <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                 Terpakai musim ini:{' '}
                 {
-                  (['stadium', 'training', 'academy'] as FacilityKey[]).filter(
+                  (['stadium', 'training', 'academy', 'commercial'] as FacilityKey[]).filter(
                     (k) => userClub.facilityUpgradedSeason?.[k] === season
                   ).length
                 }
-                /3
+                /4
               </span>
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
               {facilityCards.map((fc) => {
                 const Icon = fc.icon;
                 const cost = getFacilityUpgradeCost(fc.key, fc.level);
@@ -1310,9 +1322,7 @@ export function ClubManagementView() {
               </span>
             </div>
             {managerProfile.trophies.length === 0 ? (
-              <p className="text-xs text-zinc-400">
-                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
-              </p>
+              <p className="text-xs text-zinc-400">Belum ada trofi.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {managerProfile.trophies.map((tr, i) => (
@@ -1339,7 +1349,7 @@ export function ClubManagementView() {
             </div>
             {youthProspects.length === 0 ? (
               <div className="p-6 text-center text-xs text-zinc-400">
-                Angkatan akademi baru (+4 pemain) akan hadir pada awal musim berikutnya.
+                Belum ada prospek akademi.
               </div>
             ) : (
               <>
@@ -1525,9 +1535,7 @@ export function ClubManagementView() {
               </span>
             </div>
             {managerProfile.trophies.length === 0 ? (
-              <p className="text-xs text-zinc-400">
-                Belum ada trofi yang diraih. Juara Liga, Piala Domestik, dan Kompetisi AFC akan tercatat otomatis di sini.
-              </p>
+              <p className="text-xs text-zinc-400">Belum ada trofi.</p>
             ) : (
               <div className="flex flex-wrap gap-2">
                 {managerProfile.trophies.map((tr, i) => (
@@ -1555,7 +1563,7 @@ export function ClubManagementView() {
 
           {seasonHistory.length === 0 ? (
             <div className="p-8 text-center text-xs text-zinc-400">
-              Belum ada musim yang selesai. Selesaikan musim berjalan untuk mencatat sejarah peringkat dan trofi klub!
+              Belum ada riwayat musim.
             </div>
           ) : (
             <div className="overflow-x-auto">

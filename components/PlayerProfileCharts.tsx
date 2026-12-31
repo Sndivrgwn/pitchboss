@@ -39,14 +39,9 @@ export function PlayerProfileCharts({
       {/* OVR History Chart */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Riwayat Perkembangan OVR
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Tren Overall Rating pemain dari musim ke musim
-            </p>
-          </div>
+          <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+            Riwayat OVR
+          </h2>
           <span className="text-sm font-mono font-black text-amber-600 dark:text-amber-400">
             OVR {overall}
           </span>
@@ -92,14 +87,9 @@ export function PlayerProfileCharts({
       {/* Market Value History Chart */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Riwayat Market Value
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Perkembangan nilai pasar pemain dari musim ke musim ({currency})
-            </p>
-          </div>
+          <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+            Riwayat Market Value ({currency})
+          </h2>
           <span className="text-sm font-mono font-black text-emerald-600">
             {formatMoney(marketValueEur, currency)}
           </span>
@@ -153,14 +143,9 @@ export function PlayerProfileCharts({
       {/* Weekly Wage History Chart */}
       <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Riwayat Gaji Mingguan
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Tren gaji kontrak per minggu ({currency})
-            </p>
-          </div>
+          <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+            Riwayat Gaji Mingguan ({currency})
+          </h2>
           <span className="text-sm font-mono font-black text-sky-600">
             {formatMoney(wageEur, currency)}/mgg
           </span>

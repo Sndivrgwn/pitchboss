@@ -11,7 +11,7 @@ import {
   computeAfcCoefficientRankings,
 } from '@/lib/competition/afcCoefficientEngine';
 import { computeStandings } from '@/lib/competition/competitionEngine';
-import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
+import { ALL_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
 import { getNonLeagueId } from '@/lib/db/customDbPatch';
 import { getT } from '@/lib/i18n/translations';
@@ -287,13 +287,13 @@ export function CompetitionsView() {
   const availableCountryCodes = useMemo(
     () =>
       new Set(
-        AFC_COUNTRIES.filter((ct) =>
+        ALL_COUNTRIES.filter((ct) =>
           leagues.some((l) => l.id.startsWith(`${ct.code}-`))
         ).map((ct) => ct.code)
       ),
     [leagues]
   );
-  const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : AFC_COUNTRIES[0];
+  const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : ALL_COUNTRIES[0];
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -367,7 +367,7 @@ export function CompetitionsView() {
                 value={selectedCountryCode}
                 availableCountryCodes={availableCountryCodes}
                 onChange={(code) => {
-                  const ct = AFC_COUNTRIES.find((c) => c.code === code);
+                  const ct = ALL_COUNTRIES.find((c) => c.code === code);
                   if (!ct) return;
                   setSelectedCountryCode(ct.code);
                   setSelectedLeagueId(ct.tier1LeagueId);
@@ -1258,7 +1258,7 @@ export function CompetitionsView() {
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
             {mdFixtures.length === 0 ? (
               <div className="p-6 text-center text-xs text-zinc-500">
-                Liga ini tidak disimulasikan pada musim ini karena tidak memiliki wakil di fase utama kompetisi AFC. Jika klub dari negara ini lolos ke AFC musim depan, liga akan disimulasikan otomatis.
+                Liga ini tidak disimulasikan musim ini (tidak ada wakil di fase utama AFC).
               </div>
             ) : (
               mdFixtures.map((f) => {

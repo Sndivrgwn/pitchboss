@@ -124,7 +124,11 @@ export function generateLeagueRegularFixtures(league: League, clubIds: string[])
  * 3. Overall Goal Difference
  * 4. Goals For
  */
-export function computeStandings(clubIds: string[], fixtures: Fixture[]): StandingRow[] {
+export function computeStandings(
+  clubIds: string[],
+  fixtures: Fixture[],
+  pointsDeductions?: Record<string, number>
+): StandingRow[] {
   const map = new Map<string, StandingRow>();
   for (const cid of clubIds) {
     map.set(cid, {
@@ -184,6 +188,9 @@ export function computeStandings(clubIds: string[], fixtures: Fixture[]): Standi
 
   for (const row of map.values()) {
     row.goalDifference = row.goalsFor - row.goalsAgainst;
+    if (pointsDeductions && pointsDeductions[row.clubId]) {
+      row.points -= Math.abs(pointsDeductions[row.clubId]);
+    }
     if (row.form.length > 5) {
       row.form = row.form.slice(-5);
     }

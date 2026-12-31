@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  ChevronRight,
   Database,
   FolderOpen,
   Globe,
@@ -29,12 +30,26 @@ const DbEditorModal = dynamic(
 );
 import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
 import {
-  AFC_COUNTRIES,
-  AFC_ZONE_LABELS,
   AFC_ZONES_ORDER,
+  UEFA_ZONES_ORDER,
   getCountryByLeagueId,
-  type AfcZone,
+  getCountryConfederation,
+  getCountryRegistrationRule,
+  type ContinentZone,
 } from '@/lib/constants/countries';
+
+const SHORT_ZONE_LABELS: Record<ContinentZone, string> = {
+  AFF: 'AFF',
+  EAFF: 'EAFF',
+  WAFF: 'WAFF',
+  CAFA: 'CAFA',
+  SAFF: 'SAFF',
+  UEFA_WEST: 'Barat',
+  UEFA_SOUTH: 'Selatan',
+  UEFA_CENTRAL: 'Tengah',
+  UEFA_NORTH: 'Utara',
+  UEFA_EAST: 'Timur',
+};
 import { getForeignQuotaRules } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useShallow } from 'zustand/react/shallow';
@@ -76,7 +91,10 @@ export function ClubPicker() {
   const t = getT(language);
 
   const [screen, setScreen] = useState<PickerScreen>('menu');
-  const [selectedZone, setSelectedZone] = useState<AfcZone | 'ALL'>('ALL');
+  const [selectedConfederation, setSelectedConfederation] = useState<'ALL' | 'UEFA' | 'AFC'>('UEFA');
+  const [selectedZone, setSelectedZone] = useState<ContinentZone | 'ALL'>('ALL');
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>('eng');
+  const [mobileShowPyramid, setMobileShowPyramid] = useState(false);
   const [leagueSearch, setLeagueSearch] = useState('');
   const [selectedLeagueId, setSelectedLeagueId] = useState<string | null>(null);
   const [clubSearch, setClubSearch] = useState('');
@@ -153,6 +171,12 @@ export function ClubPicker() {
       })
       .filter((item) => {
         if (item.clubCount === 0) return false;
+        if (
+          selectedConfederation !== 'ALL' &&
+          getCountryConfederation(item.country) !== selectedConfederation
+        ) {
+          return false;
+        }
         if (selectedZone !== 'ALL' && item.country.zone !== selectedZone) return false;
         if (!q) return true;
         return (
@@ -162,7 +186,48 @@ export function ClubPicker() {
         );
       })
       .sort((a, b) => b.avgOvr - a.avgOvr || a.league.tier - b.league.tier);
-  }, [baseDb, selectedZone, leagueSearch]);
+  }, [baseDb, selectedConfederation, selectedZone, leagueSearch]);
+
+  // Group leagues by country for Split-Pane Flag-First Country Grid -> Pyramid View
+  const countryGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        country: (typeof leagueCards)[number]['country'];
+        leagues: typeof leagueCards;
+        topOvr: number;
+        totalClubs: number;
+        tierCount: number;
+      }
+    >();
+    for (const card of leagueCards) {
+      const code = card.country.code;
+      let grp = map.get(code);
+      if (!grp) {
+        grp = {
+          country: card.country,
+          leagues: [],
+          topOvr: card.avgOvr,
+          totalClubs: 0,
+          tierCount: 0,
+        };
+        map.set(code, grp);
+      }
+      grp.leagues.push(card);
+      grp.topOvr = Math.max(grp.topOvr, card.avgOvr);
+      grp.totalClubs += card.clubCount;
+    }
+    const list = Array.from(map.values());
+    for (const grp of list) {
+      grp.leagues.sort((a, b) => a.league.tier - b.league.tier || a.league.name.localeCompare(b.league.name));
+      grp.tierCount = new Set(grp.leagues.map((l) => l.league.tier)).size;
+    }
+    return list.sort((a, b) => b.topOvr - a.topOvr || b.tierCount - a.tierCount || a.country.name.localeCompare(b.country.name));
+  }, [leagueCards]);
+
+  const activeCountryGroup = useMemo(() => {
+    return countryGroups.find((g) => g.country.code === selectedCountryCode) ?? countryGroups[0] ?? null;
+  }, [countryGroups, selectedCountryCode]);
 
   const leagueClubs = useMemo(() => {
     if (!baseDb || !selectedLeagueId) return [];
@@ -270,14 +335,11 @@ export function ClubPicker() {
                 <div className="space-y-2">
                   <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-mono font-bold uppercase tracking-widest">
                     <Trophy className="w-3 h-3" />
-                    Asian Football Manager • Musim {baseDb?.season ?? '2025/2026'}
+                    Global Football Manager • 102 Negara (UEFA + AFC) • Musim {baseDb?.season ?? '2025/2026'}
                   </div>
                   <h2 className="text-3xl sm:text-5xl font-black tracking-tight leading-none">
                     PITCH<span className="text-emerald-400">BOSS</span>
                   </h2>
-                  <p className="text-xs sm:text-sm text-zinc-400 max-w-xl">
-                    Kelola taktik, bursa transfer, akademi, keuangan klub, dan taklukkan kompetisi domestik hingga AFC Champions League Elite lintas {AFC_COUNTRIES.length} negara Asia.
-                  </p>
                 </div>
 
                 <div className="flex flex-col sm:items-end gap-2 shrink-0">
@@ -320,8 +382,8 @@ export function ClubPicker() {
                   <div className="font-black text-sm sm:text-base uppercase tracking-tight group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
                     Permainan Baru
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Pilih liga &amp; klub dari {baseDb?.leagues.length ?? 0} kompetisi AFC
+                  <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    {baseDb?.leagues.length ?? 0} Liga AFC
                   </div>
                 </div>
               </button>
@@ -337,11 +399,6 @@ export function ClubPicker() {
                   <div className="font-black text-sm sm:text-base uppercase tracking-tight group-hover:text-sky-600 dark:group-hover:text-sky-400">
                     Lanjutkan / Muat ({saveSlots.length})
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    {saveSlots.length > 0
-                      ? 'Kelola & lanjutkan slot karier tersimpan'
-                      : 'Belum ada karier tersimpan'}
-                  </div>
                 </div>
               </button>
 
@@ -355,9 +412,6 @@ export function ClubPicker() {
                 <div>
                   <div className="font-black text-sm sm:text-base uppercase tracking-tight group-hover:text-amber-600 dark:group-hover:text-amber-400">
                     Hall of Fame
-                  </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Penghargaan, daftar klub elite &amp; rekor liga
                   </div>
                 </div>
               </button>
@@ -378,9 +432,6 @@ export function ClubPicker() {
                       </span>
                     )}
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Ubah klub, pemain, transfer &amp; piala domestik
-                  </div>
                 </div>
               </button>
 
@@ -395,8 +446,8 @@ export function ClubPicker() {
                   <div className="font-black text-sm sm:text-base uppercase tracking-tight">
                     {language === 'id' ? 'Bahasa Indonesia' : 'English'}
                   </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Klik untuk ganti bahasa antarmuka (ID / EN)
+                  <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    ID / EN
                   </div>
                 </div>
               </button>
@@ -411,9 +462,6 @@ export function ClubPicker() {
                 <div>
                   <div className="font-black text-sm sm:text-base uppercase tracking-tight">
                     Tentang
-                  </div>
-                  <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Info game, sistem simulasi &amp; database AFC
                   </div>
                 </div>
               </button>
@@ -436,7 +484,6 @@ export function ClubPicker() {
                   <h2 className="text-lg font-black tracking-tight">
                     {t.common.savedCareers} ({saveSlots.length})
                   </h2>
-                  <p className="text-xs text-zinc-500">Pilih slot karier untuk melanjutkan</p>
                 </div>
               </div>
               <button
@@ -510,25 +557,28 @@ export function ClubPicker() {
           </div>
         )}
 
-        {/* ==================== SCREEN 3: EAFC / eFootball LEAGUE PICKER ==================== */}
+        {/* ==================== SCREEN 3: SPLIT-PANE COUNTRY & PYRAMID PICKER ==================== */}
         {screen === 'leagues' && (
-          <section className="space-y-5">
+          <section className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-3">
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => setScreen('menu')}
+                  onClick={() => {
+                    setMobileShowPyramid(false);
+                    setScreen('menu');
+                  }}
                   className="p-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
                 <div>
                   <h2 className="text-xl font-black tracking-tight">
-                    Pilih Liga — Musim {baseDb?.season ?? '2025/2026'}
+                    Pilih Negara & Liga — Musim {baseDb?.season ?? '2025/2026'}
                   </h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                     {loadingBaseDb || !baseDb
-                      ? 'Memuat database 47 negara AFC...'
-                      : `${leagueCards.length} kompetisi tersedia • Pilih liga untuk melihat daftar klub`}
+                      ? 'Memuat database 102 negara (UEFA + AFC)...'
+                      : `${countryGroups.length} Negara • ${leagueCards.length} Kompetisi`}
                   </p>
                 </div>
               </div>
@@ -543,94 +593,252 @@ export function ClubPicker() {
               </div>
             </div>
 
-            {/* Zone Filter + Search Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  onClick={() => setSelectedZone('ALL')}
-                  className={`px-3 py-1.5 text-xs font-mono font-bold border cursor-pointer ${
-                    selectedZone === 'ALL'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:border-zinc-400'
-                  }`}
-                >
-                  Semua Zona AFC
-                </button>
-                {AFC_ZONES_ORDER.map((z) => (
-                  <button
-                    key={z}
-                    onClick={() => setSelectedZone(z)}
-                    className={`px-3 py-1.5 text-xs font-mono font-bold border cursor-pointer ${
-                      selectedZone === z
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 hover:border-zinc-400'
-                    }`}
-                  >
-                    {AFC_ZONE_LABELS[z]}
-                  </button>
-                ))}
+            {/* Ultra-Compact Filter Bar (1-row Confederation + Short Zone Pills + Search) */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#13161B]">
+                  {(
+                    [
+                      ['UEFA', 'UEFA (55)'],
+                      ['AFC', 'AFC (47)'],
+                      ['ALL', 'Semua (102)'],
+                    ] as const
+                  ).map(([confKey, confLabel]) => (
+                    <button
+                      key={confKey}
+                      onClick={() => {
+                        setSelectedConfederation(confKey);
+                        setSelectedZone('ALL');
+                        setMobileShowPyramid(false);
+                      }}
+                      className={`px-3 py-1.5 text-xs font-mono font-bold transition-colors cursor-pointer ${
+                        selectedConfederation === confKey
+                          ? 'bg-zinc-950 text-white dark:bg-white dark:text-zinc-950'
+                          : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {confLabel}
+                    </button>
+                  ))}
+                </div>
+
+                {selectedConfederation !== 'ALL' && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      onClick={() => setSelectedZone('ALL')}
+                      className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                        selectedZone === 'ALL'
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400'
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    {(selectedConfederation === 'UEFA' ? UEFA_ZONES_ORDER : AFC_ZONES_ORDER).map((z) => (
+                      <button
+                        key={z}
+                        onClick={() => setSelectedZone(z)}
+                        className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                          selectedZone === z
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-[#13161B] border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:border-zinc-400'
+                        }`}
+                      >
+                        {SHORT_ZONE_LABELS[z]}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
-              <div className="relative w-full sm:w-64">
+              <div className="relative w-full sm:w-60">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
                 <input
                   type="text"
                   value={leagueSearch}
                   onChange={(e) => setLeagueSearch(e.target.value)}
-                  placeholder="Cari liga atau negara..."
+                  placeholder="Cari negara atau liga..."
                   className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
                 />
               </div>
             </div>
 
-            {/* Sleek EAFC / eFootball-Style Compact League Emblem Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-              {leagueCards.map(({ league: lg, country: ct, clubCount, avgOvr, stars }) => (
-                <button
-                  key={lg.id}
-                  onClick={() => handleSelectLeague(lg.id)}
-                  className="group relative text-center bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 hover:border-emerald-600 dark:hover:border-emerald-400 hover:shadow-md px-3 py-4 transition-all cursor-pointer flex flex-col items-center justify-between gap-2.5"
-                >
-                  {/* Top corner country flag & tier pill */}
-                  <div className="w-full flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-zinc-400 truncate max-w-[75%]">
-                      <CountryFlag code={ct.fifaCode} size="xs" />
-                      <span className="truncate">{ct.fifaCode}</span>
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 text-[9px] font-mono font-bold ${
-                        lg.tier === 1
-                          ? 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                      }`}
-                    >
-                      T{lg.tier}
-                    </span>
-                  </div>
+            {/* Split-Pane Master-Detail (Left: Flag-First Country Grid | Right: League Pyramid T1-T6) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* LEFT PANE: Compact Flag-First Country Selector */}
+              <div
+                className={`lg:col-span-5 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 ${
+                  mobileShowPyramid ? 'hidden lg:block' : 'block'
+                }`}
+              >
+                <div className="px-3 py-2 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-900/60">
+                  <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                    Daftar Negara ({countryGroups.length})
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    Urut: Kekuatan Liga
+                  </span>
+                </div>
+                <div className="p-2 grid grid-cols-2 gap-1.5 max-h-[64vh] overflow-y-auto">
+                  {countryGroups.map((grp) => {
+                    const isSelected = activeCountryGroup?.country.code === grp.country.code;
+                    return (
+                      <button
+                        key={grp.country.code}
+                        onClick={() => {
+                          setSelectedCountryCode(grp.country.code);
+                          setMobileShowPyramid(true);
+                        }}
+                        className={`text-left px-2.5 py-2 border transition-all cursor-pointer flex items-center gap-2.5 ${
+                          isSelected
+                            ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:text-white dark:border-emerald-500 shadow-sm'
+                            : 'bg-white dark:bg-[#111418] border-zinc-200/80 dark:border-zinc-800 hover:border-emerald-500 dark:hover:border-emerald-400'
+                        }`}
+                      >
+                        <CountryFlag code={grp.country.fifaCode} size="lg" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold truncate leading-tight">
+                            {grp.country.name}
+                          </div>
+                          <div
+                            className={`text-[10px] font-mono tabular-nums mt-0.5 flex items-center gap-1.5 ${
+                              isSelected ? 'text-emerald-300 dark:text-emerald-100' : 'text-zinc-500 dark:text-zinc-400'
+                            }`}
+                          >
+                            <span>{grp.tierCount} Kasta</span>
+                            <span>•</span>
+                            <span>OVR {grp.topOvr}</span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-                  {/* Center League Logo (Large EAFC/eFootball Emblem Focus) */}
-                  <div className="py-1 flex items-center justify-center group-hover:scale-105 transition-transform">
-                    <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="2xl" />
-                  </div>
+              {/* RIGHT PANE: Selected Country Pyramid (T1 -> T6) */}
+              <div
+                className={`lg:col-span-7 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 ${
+                  mobileShowPyramid ? 'block' : 'hidden lg:block'
+                }`}
+              >
+                {activeCountryGroup ? (
+                  <div>
+                    {/* Country Header */}
+                    <div className="p-4 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-900/50 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <button
+                          onClick={() => setMobileShowPyramid(false)}
+                          className="lg:hidden p-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                          aria-label="Kembali ke daftar negara"
+                        >
+                          <ArrowLeft className="w-4 h-4" />
+                        </button>
+                        <CountryFlag code={activeCountryGroup.country.fifaCode} size="xl" />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <h3 className="text-lg font-black tracking-tight leading-none">
+                              {activeCountryGroup.country.name}
+                            </h3>
+                            <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-950">
+                              {getCountryConfederation(activeCountryGroup.country)}
+                            </span>
+                          </div>
+                          <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-1 tabular-nums">
+                            {activeCountryGroup.tierCount} Kasta • {activeCountryGroup.totalClubs} Klub • Piala:{' '}
+                            <span className="text-zinc-700 dark:text-zinc-200 font-semibold">
+                              {activeCountryGroup.country.domesticCupName}
+                            </span>
+                            {activeCountryGroup.country.superCupName
+                              ? ` & ${activeCountryGroup.country.superCupName}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
 
-                  {/* League Name + Compact Meta */}
-                  <div className="w-full space-y-1">
-                    <h3 className="font-bold text-xs sm:text-[13px] tracking-tight leading-snug line-clamp-2 group-hover:text-emerald-600 dark:group-hover:text-emerald-400">
-                      {lg.name}
-                    </h3>
-                    <div className="flex items-center justify-center gap-1 text-[10px] font-mono text-zinc-500">
-                      <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500 shrink-0" />
-                      <span className="font-bold text-zinc-700 dark:text-zinc-300">
-                        {stars.toFixed(1).replace('.0', '')}
-                      </span>
-                      <span className="text-zinc-300 dark:text-zinc-700">•</span>
-                      <span>OVR {avgOvr}</span>
-                      <span className="text-zinc-300 dark:text-zinc-700">•</span>
-                      <span>{clubCount}</span>
+                      <div className="text-right">
+                        <span className="inline-block px-2 py-0.5 text-[10px] font-mono font-bold border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300">
+                          {(() => {
+                            const rule = getCountryRegistrationRule(activeCountryGroup.country);
+                            if (rule === 'HOMEGROWN_ENGLAND') return 'Aturan: Homegrown (Min 8)';
+                            if (rule === 'NON_EU_LIMIT')
+                              return `Aturan: Maks ${activeCountryGroup.country.nonEuLimit ?? 3} Non-EU`;
+                            if (rule === 'OPEN_EUROPE') return 'Aturan: Eropa Terbuka';
+                            return `Kuota Asing T1: ${activeCountryGroup.country.foreignRulesTier1.maxRegistered}`;
+                          })()}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Pyramid League Rows (T1 -> T6) */}
+                    <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
+                      {activeCountryGroup.leagues.map(({ league: lg, clubCount, avgOvr, stars }) => (
+                        <button
+                          key={lg.id}
+                          onClick={() => handleSelectLeague(lg.id)}
+                          className="w-full text-left px-4 py-3.5 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/25 transition-colors cursor-pointer flex items-center justify-between gap-3 group"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className={`w-8 text-center py-1 text-[11px] font-mono font-black shrink-0 ${
+                                lg.tier === 1
+                                  ? 'bg-emerald-600 text-white'
+                                  : lg.tier === 2
+                                  ? 'bg-zinc-900 text-white dark:bg-zinc-200 dark:text-zinc-950'
+                                  : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+                              }`}
+                            >
+                              T{lg.tier}
+                            </span>
+                            <CompetitionLogo logoUrl={lg.logoUrl} name={lg.name} size="md" />
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm truncate group-hover:text-emerald-700 dark:group-hover:text-emerald-400">
+                                {lg.name}
+                              </div>
+                              <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                                <span>{clubCount} Klub</span>
+                                <span>•</span>
+                                <span className="inline-flex items-center gap-0.5">
+                                  <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                                  {stars.toFixed(1).replace('.0', '')}
+                                </span>
+                                <span>•</span>
+                                <span>OVR {avgOvr}</span>
+                                {lg.promotionSpots > 0 && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400">
+                                      ↑ {lg.promotionSpots}
+                                      {lg.promotionPlayoffSpots ? `+PO` : ''}
+                                    </span>
+                                  </>
+                                )}
+                                {lg.relegationSpots > 0 && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="text-rose-600 dark:text-rose-400">
+                                      ↓ {lg.relegationSpots}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <span className="inline-flex items-center gap-1 text-xs font-mono font-bold text-zinc-400 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 shrink-0">
+                            <span className="hidden sm:inline">Pilih Klub</span>
+                            <ChevronRight className="w-4 h-4" />
+                          </span>
+                        </button>
+                      ))}
                     </div>
                   </div>
-                </button>
-              ))}
+                ) : (
+                  <div className="p-10 text-center text-xs font-mono text-zinc-500">
+                    Tidak ada negara yang cocok dengan pencarian.
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         )}
@@ -907,7 +1115,7 @@ export function ClubPicker() {
               </button>
             </div>
             <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
-              <strong>PitchBoss</strong> adalah game simulasi manajemen sepak bola berfokus pada ekosistem liga Asia (AFC), lengkap dengan simulasi matchday interaktif, taktik &amp; formasi adaptif, sistem AI 3 level per liga, scouting wonderkid, akademi pemain muda, bursa transfer, dan kompetisi kontinental ACLE / ACL2 / ACGL.
+              <strong>PitchBoss</strong> — Simulasi manajemen sepak bola ekosistem Asia (AFC).
             </p>
             <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] space-y-1">
               <div>Database: {baseDb?.leagues.length ?? 0} Liga • {baseDb?.clubs.length ?? 0} Klub • {(baseDb?.players.length ?? 0).toLocaleString('id-ID')} Pemain</div>

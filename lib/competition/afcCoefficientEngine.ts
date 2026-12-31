@@ -341,7 +341,7 @@ export function computeAfcCoefficientRankings(
       countryCode: ct.code,
       fifaCode: ct.fifaCode,
       countryName: ct.name,
-      zone: ct.zone,
+      zone: ct.zone as AfcZone,
       region: ct.region,
       activeClubsCount: live?.clubsCount ?? 0,
       currentSeasonPoints: currentPts,

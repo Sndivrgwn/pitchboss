@@ -1064,11 +1064,8 @@ export function TransferView() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800 pb-2">
               <div>
                 <h3 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Auto Masuk Daftar Jual (Kriteria Skuad)
+                  Auto Masuk Daftar Jual
                 </h3>
-                <p className="text-[11px] text-zinc-400">
-                  Masukkan pemain ke Daftar Jual otomatis jika memenuhi salah satu kriteria di bawah
-                </p>
               </div>
               <div className="flex items-center gap-2">
                 <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
@@ -1354,9 +1351,6 @@ export function TransferView() {
                 <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
                   Tim Pencari Bakat Klub ({hiredScouts.length}/3)
                 </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Pencari bakat digaji mingguan. Kualitas bintang menentukan akurasi estimasi potensi pemain.
-                </p>
               </div>
               <div className="text-xs font-mono">
                 Total Gaji Scout:{' '}
@@ -1372,7 +1366,7 @@ export function TransferView() {
 
             {hiredScouts.length === 0 ? (
               <div className="p-4 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 text-center">
-                Belum ada pencari bakat. Rekrut minimal 1 pencari bakat di bawah untuk membuka laporan potensi pemain!
+                Belum ada pencari bakat.
               </div>
             ) : (
               <div className="space-y-3">
@@ -1382,9 +1376,6 @@ export function TransferView() {
                     <div className="text-[10px] font-mono font-bold uppercase text-zinc-500">
                       Kriteria Misi Pencarian Bakat (2 Pekan)
                     </div>
-                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">
-                      Scout 4★–5★ fokus menemukan hidden gem &amp; wonderkid berpotensi tinggi sesuai filter
-                    </span>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2 text-xs">
                     <label className="space-y-1">
@@ -1553,9 +1544,6 @@ export function TransferView() {
               <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
                 Rekrut Pencari Bakat Baru ({season})
               </h2>
-              <span className="text-[10px] font-mono text-zinc-400">
-                Daftar &amp; kualitas pencari bakat diperbarui tiap musim
-              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
               {availableScouts
@@ -1602,16 +1590,11 @@ export function TransferView() {
                 <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
                   Riwayat Misi Scouting ({scoutHistory.length} Misi • Berlaku 2 Musim)
                 </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Setiap hasil pencarian/pemantauan dipisah per misi dan otomatis kedaluwarsa setelah 2 musim.
-                </p>
               </div>
             </div>
 
             {scoutHistory.length === 0 && Object.keys(scoutReports).length === 0 ? (
-              <p className="text-xs text-zinc-400">
-                Belum ada laporan pencari bakat. Kirim pencari bakat dari profil pemain atau misi pencarian di atas.
-              </p>
+              <p className="text-xs text-zinc-400">Belum ada laporan scout.</p>
             ) : scoutHistory.length > 0 ? (
               <div className="space-y-3">
                 {scoutHistory.map((mission) => {

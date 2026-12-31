@@ -12,13 +12,14 @@ import { simulateMatchInstant } from '../lib/engine/matchEngine';
 import type { Club, Player } from '../lib/types/game';
 
 const idx = JSON.parse(fs.readFileSync('public/data/packs/index.json', 'utf-8'));
-if (idx.packs.length !== 47) {
-  throw new Error('Expected 47 AFC countries in index.json, got ' + idx.packs.length);
+const afcPacks = idx.packs.filter((p: { confederation?: string }) => p.confederation !== 'UEFA');
+if (afcPacks.length !== 47) {
+  throw new Error('Expected 47 AFC countries in index.json, got ' + afcPacks.length);
 }
 
 const clubs: Club[] = [];
 const players: Player[] = [];
-for (const pk of idx.packs) {
+for (const pk of afcPacks) {
   const data = JSON.parse(fs.readFileSync('public' + pk.file, 'utf-8'));
   clubs.push(...data.clubs);
   players.push(...data.players);

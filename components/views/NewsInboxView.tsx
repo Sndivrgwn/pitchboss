@@ -125,10 +125,8 @@ export function NewsInboxView() {
           </div>
           <div>
             <h1 className="text-base sm:text-lg font-black tracking-tight">Berita &amp; Info Klub</h1>
-            <p className="text-[11px] text-zinc-500">
-              {windowOpen
-                ? 'Bursa Transfer BUKA — Pantau tawaran masuk & transfer mengejutkan!'
-                : 'Laporan klub, hasil besar, dan aktivitas bursa transfer liga.'}
+            <p className="text-[11px] font-mono text-zinc-500">
+              {windowOpen ? 'Bursa Transfer BUKA' : 'Bursa Transfer TUTUP'}
             </p>
           </div>
         </div>
@@ -229,10 +227,7 @@ export function NewsInboxView() {
           {filteredNews.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <Sparkles className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada berita di kategori ini</div>
-              <p className="text-[11px] text-zinc-500">
-                Mainkan pertandingan dan jalani bursa transfer untuk melihat berita terbaru klub dan liga.
-              </p>
+              <div className="text-xs font-bold">Belum ada berita.</div>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -330,10 +325,7 @@ export function NewsInboxView() {
           {incomingOffers.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <ArrowLeftRight className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada tawaran masuk untuk pemainmu</div>
-              <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
-                Saat Bursa Transfer dibuka (Pekan 1–4 &amp; Pekan 17–20), klub lain akan mengajukan penawaran untuk pemain bintang atau prospek mudamu!
-              </p>
+              <div className="text-xs font-bold">Belum ada tawaran masuk.</div>
             </div>
           ) : (
             incomingOffers.map((offer) => {
@@ -462,10 +454,7 @@ export function NewsInboxView() {
           {jobOffers.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <Briefcase className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada tawaran melatih klub lain</div>
-              <p className="text-[11px] text-zinc-500 max-w-md mx-auto">
-                Tawaran melatih dari klub domestik &amp; negara AFC lain datang setiap bursa paruh musim (Pekan 17) dan akhir musim sesuai reputasi manajermu.
-              </p>
+              <div className="text-xs font-bold">Belum ada tawaran melatih.</div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

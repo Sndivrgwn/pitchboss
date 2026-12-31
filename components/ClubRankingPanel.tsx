@@ -198,9 +198,6 @@ export function ClubRankingPanel({ onInspectClub }: { onInspectClub: (clubId: st
               <div className="font-black mt-0.5">{userRow.breakdown.prestigeScore}</div>
             </div>
           </div>
-          <p className="text-[10px] text-zinc-400">
-            Peringkat klub diperbarui resmi setiap akhir musim berdasarkan performa AFC, kekuatan skuad, liga domestik, &amp; trofi/fasilitas.
-          </p>
         </section>
       )}
 

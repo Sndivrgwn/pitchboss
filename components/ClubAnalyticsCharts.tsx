@@ -50,7 +50,7 @@ export function ClubAnalyticsCharts() {
   if (seasonData.length < 2) {
     return (
       <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-5 text-center text-xs text-zinc-400">
-        Grafik pertumbuhan saldo dan tren posisi klasemen akan muncul setelah minimal 2 pekan dimainkan.
+        Grafik muncul setelah 2 pekan.
       </div>
     );
   }

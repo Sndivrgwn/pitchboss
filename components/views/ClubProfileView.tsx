@@ -487,14 +487,9 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
           {/* Club Financial Condition & Facilities */}
           <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                  Kondisi Keuangan &amp; Fasilitas Klub
-                </h2>
-                <p className="text-[11px] text-zinc-400">
-                  Ringkasan kas transfer, anggaran gaji mingguan, dan level infrastruktur {club.name}
-                </p>
-              </div>
+              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                Keuangan &amp; Fasilitas Klub
+              </h2>
               <span className={`px-2.5 py-1 text-[11px] font-mono font-bold uppercase ${financeStatus.cls}`}>
                 {financeStatus.label}
               </span>
@@ -611,17 +606,12 @@ export function ClubProfileView({ clubId }: ClubProfileViewProps = {}) {
                 <ClubOvrTrendChart ovrChartData={ovrChartData} clubName={club.name} />
 
                 <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-                  <div>
-                    <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-                      Riwayat Finish Liga Klub
-                    </h2>
-                    <p className="text-[11px] text-zinc-400">
-                      Rekam jejak posisi akhir &amp; poin {club.name} di liga per musim
-                    </p>
-                  </div>
+                  <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
+                    Riwayat Finish Liga
+                  </h2>
                   {historyList.length === 0 ? (
                     <div className="p-6 text-center text-xs text-zinc-400 border border-dashed border-zinc-200 dark:border-zinc-800">
-                      Belum ada riwayat akhir musim tercatat. Peringkat finish akan terekam otomatis setiap akhir musim.
+                      Belum ada riwayat musim.
                     </div>
                   ) : (
                     <div className="overflow-x-auto">

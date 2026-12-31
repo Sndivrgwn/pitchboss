@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
   "season": "2025/2026",
-  "generatedAt": "2026-12-28T08:59:52.352040+00:00",
+  "generatedAt": "2026-12-31T03:56:04.298994+00:00",
   "packs": [
     {
       "code": "idn",
@@ -378,6 +378,501 @@
       "leagueCount": 1,
       "clubCount": 8,
       "playerCount": 176
+    },
+    {
+      "code": "eng",
+      "country": "Inggris",
+      "confederation": "UEFA",
+      "file": "/data/packs/eng.json",
+      "leagues": 7,
+      "clubs": 164,
+      "players": 3746
+    },
+    {
+      "code": "esp",
+      "country": "Spanyol",
+      "confederation": "UEFA",
+      "file": "/data/packs/esp.json",
+      "leagues": 3,
+      "clubs": 82,
+      "players": 1878
+    },
+    {
+      "code": "ita",
+      "country": "Italia",
+      "confederation": "UEFA",
+      "file": "/data/packs/ita.json",
+      "leagues": 3,
+      "clubs": 100,
+      "players": 2317
+    },
+    {
+      "code": "ger",
+      "country": "Jerman",
+      "confederation": "UEFA",
+      "file": "/data/packs/ger.json",
+      "leagues": 3,
+      "clubs": 56,
+      "players": 1305
+    },
+    {
+      "code": "fra",
+      "country": "Prancis",
+      "confederation": "UEFA",
+      "file": "/data/packs/fra.json",
+      "leagues": 3,
+      "clubs": 54,
+      "players": 1236
+    },
+    {
+      "code": "ned",
+      "country": "Belanda",
+      "confederation": "UEFA",
+      "file": "/data/packs/ned.json",
+      "leagues": 2,
+      "clubs": 38,
+      "players": 859
+    },
+    {
+      "code": "por",
+      "country": "Portugal",
+      "confederation": "UEFA",
+      "file": "/data/packs/por.json",
+      "leagues": 1,
+      "clubs": 18,
+      "players": 418
+    },
+    {
+      "code": "bel",
+      "country": "Belgia",
+      "confederation": "UEFA",
+      "file": "/data/packs/bel.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 379
+    },
+    {
+      "code": "tur",
+      "country": "Turki",
+      "confederation": "UEFA",
+      "file": "/data/packs/tur.json",
+      "leagues": 1,
+      "clubs": 18,
+      "players": 411
+    },
+    {
+      "code": "sco",
+      "country": "Skotlandia",
+      "confederation": "UEFA",
+      "file": "/data/packs/sco.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 277
+    },
+    {
+      "code": "aut",
+      "country": "Austria",
+      "confederation": "UEFA",
+      "file": "/data/packs/aut.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 268
+    },
+    {
+      "code": "sui",
+      "country": "Swiss",
+      "confederation": "UEFA",
+      "file": "/data/packs/sui.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 278
+    },
+    {
+      "code": "cze",
+      "country": "Ceko",
+      "confederation": "UEFA",
+      "file": "/data/packs/cze.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 354
+    },
+    {
+      "code": "gre",
+      "country": "Yunani",
+      "confederation": "UEFA",
+      "file": "/data/packs/gre.json",
+      "leagues": 1,
+      "clubs": 14,
+      "players": 315
+    },
+    {
+      "code": "den",
+      "country": "Denmark",
+      "confederation": "UEFA",
+      "file": "/data/packs/den.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 274
+    },
+    {
+      "code": "nor",
+      "country": "Norwegia",
+      "confederation": "UEFA",
+      "file": "/data/packs/nor.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 366
+    },
+    {
+      "code": "pol",
+      "country": "Polandia",
+      "confederation": "UEFA",
+      "file": "/data/packs/pol.json",
+      "leagues": 1,
+      "clubs": 18,
+      "players": 414
+    },
+    {
+      "code": "cro",
+      "country": "Kroasia",
+      "confederation": "UEFA",
+      "file": "/data/packs/cro.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 230
+    },
+    {
+      "code": "srb",
+      "country": "Serbia",
+      "confederation": "UEFA",
+      "file": "/data/packs/srb.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "ukr",
+      "country": "Ukraina",
+      "confederation": "UEFA",
+      "file": "/data/packs/ukr.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 361
+    },
+    {
+      "code": "rus",
+      "country": "Rusia",
+      "confederation": "UEFA",
+      "file": "/data/packs/rus.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 358
+    },
+    {
+      "code": "swe",
+      "country": "Swedia",
+      "confederation": "UEFA",
+      "file": "/data/packs/swe.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 373
+    },
+    {
+      "code": "rou",
+      "country": "Rumania",
+      "confederation": "UEFA",
+      "file": "/data/packs/rou.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "hun",
+      "country": "Hungaria",
+      "confederation": "UEFA",
+      "file": "/data/packs/hun.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 270
+    },
+    {
+      "code": "bul",
+      "country": "Bulgaria",
+      "confederation": "UEFA",
+      "file": "/data/packs/bul.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "svk",
+      "country": "Slowakia",
+      "confederation": "UEFA",
+      "file": "/data/packs/svk.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 266
+    },
+    {
+      "code": "svn",
+      "country": "Slovenia",
+      "confederation": "UEFA",
+      "file": "/data/packs/svn.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "isr",
+      "country": "Israel",
+      "confederation": "UEFA",
+      "file": "/data/packs/isr.json",
+      "leagues": 1,
+      "clubs": 14,
+      "players": 308
+    },
+    {
+      "code": "cyp",
+      "country": "Siprus",
+      "confederation": "UEFA",
+      "file": "/data/packs/cyp.json",
+      "leagues": 1,
+      "clubs": 14,
+      "players": 308
+    },
+    {
+      "code": "aze",
+      "country": "Azerbaijan",
+      "confederation": "UEFA",
+      "file": "/data/packs/aze.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "kaz",
+      "country": "Kazakhstan",
+      "confederation": "UEFA",
+      "file": "/data/packs/kaz.json",
+      "leagues": 1,
+      "clubs": 14,
+      "players": 308
+    },
+    {
+      "code": "fin",
+      "country": "Finlandia",
+      "confederation": "UEFA",
+      "file": "/data/packs/fin.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "irl",
+      "country": "Irlandia",
+      "confederation": "UEFA",
+      "file": "/data/packs/irl.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "bih",
+      "country": "Bosnia & Herzegovina",
+      "confederation": "UEFA",
+      "file": "/data/packs/bih.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "mkd",
+      "country": "Makedonia Utara",
+      "confederation": "UEFA",
+      "file": "/data/packs/mkd.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "alb",
+      "country": "Albania",
+      "confederation": "UEFA",
+      "file": "/data/packs/alb.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "arm",
+      "country": "Armenia",
+      "confederation": "UEFA",
+      "file": "/data/packs/arm.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "geo",
+      "country": "Georgia",
+      "confederation": "UEFA",
+      "file": "/data/packs/geo.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "blr",
+      "country": "Belarus",
+      "confederation": "UEFA",
+      "file": "/data/packs/blr.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "mda",
+      "country": "Moldova",
+      "confederation": "UEFA",
+      "file": "/data/packs/mda.json",
+      "leagues": 1,
+      "clubs": 8,
+      "players": 176
+    },
+    {
+      "code": "lva",
+      "country": "Latvia",
+      "confederation": "UEFA",
+      "file": "/data/packs/lva.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "ltu",
+      "country": "Lituania",
+      "confederation": "UEFA",
+      "file": "/data/packs/ltu.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "est",
+      "country": "Estonia",
+      "confederation": "UEFA",
+      "file": "/data/packs/est.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "isl",
+      "country": "Islandia",
+      "confederation": "UEFA",
+      "file": "/data/packs/isl.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "lux",
+      "country": "Luksemburg",
+      "confederation": "UEFA",
+      "file": "/data/packs/lux.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "mne",
+      "country": "Montenegro",
+      "confederation": "UEFA",
+      "file": "/data/packs/mne.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "kos",
+      "country": "Kosovo",
+      "confederation": "UEFA",
+      "file": "/data/packs/kos.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "nir",
+      "country": "Irlandia Utara",
+      "confederation": "UEFA",
+      "file": "/data/packs/nir.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "wal",
+      "country": "Wales",
+      "confederation": "UEFA",
+      "file": "/data/packs/wal.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "fro",
+      "country": "Kepulauan Faroe",
+      "confederation": "UEFA",
+      "file": "/data/packs/fro.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "mlt",
+      "country": "Malta",
+      "confederation": "UEFA",
+      "file": "/data/packs/mlt.json",
+      "leagues": 1,
+      "clubs": 12,
+      "players": 264
+    },
+    {
+      "code": "and",
+      "country": "Andorra",
+      "confederation": "UEFA",
+      "file": "/data/packs/and.json",
+      "leagues": 1,
+      "clubs": 10,
+      "players": 220
+    },
+    {
+      "code": "gib",
+      "country": "Gibraltar",
+      "confederation": "UEFA",
+      "file": "/data/packs/gib.json",
+      "leagues": 1,
+      "clubs": 11,
+      "players": 242
+    },
+    {
+      "code": "smr",
+      "country": "San Marino",
+      "confederation": "UEFA",
+      "file": "/data/packs/smr.json",
+      "leagues": 1,
+      "clubs": 16,
+      "players": 352
+    },
+    {
+      "code": "lie",
+      "country": "Liechtenstein",
+      "confederation": "UEFA",
+      "file": "/data/packs/lie.json",
+      "leagues": 1,
+      "clubs": 4,
+      "players": 88
     }
   ]
 }

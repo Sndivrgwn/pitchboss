@@ -564,9 +564,6 @@ export function SquadTacticsView() {
               <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
                 {t.squad.pitchTitle} ({userClub.tactics.formation})
               </h2>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
-                Drag &amp; drop pemain ke slot, atau klik slot untuk menukar.
-              </p>
             </div>
             {selectedSlotDef && (
               <button

@@ -5,7 +5,7 @@ import { getCountryIso2, getCountryName } from '@/lib/utils/flags';
 
 interface CountryFlagProps {
   code: string;
-  size?: 'xs' | 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
 }
 
@@ -13,6 +13,8 @@ const SIZE_CLS = {
   xs: 'w-3.5 h-2.5',
   sm: 'w-4 h-3',
   md: 'w-5 h-3.5',
+  lg: 'w-7 h-5',
+  xl: 'w-10 h-7',
 };
 
 /**
@@ -42,14 +44,15 @@ export function CountryFlag({ code, size = 'sm', className = '' }: CountryFlagPr
   }
 
   if (iso2 && !imgFailed) {
+    const res = size === 'lg' || size === 'xl' ? 'w80' : 'w40';
     return (
       /* eslint-disable-next-line @next/next/no-img-element */
       <img
-        src={`https://flagcdn.com/w40/${iso2}.png`}
+        src={`https://flagcdn.com/${res}/${iso2}.png`}
         alt={name}
         title={name}
         onError={() => setImgFailed(true)}
-        className={`inline-block shrink-0 object-cover border border-black/15 dark:border-white/15 rounded-[1px] ${sizeCls} ${className}`}
+        className={`inline-block shrink-0 object-cover border border-black/15 dark:border-white/15 rounded-[2px] ${sizeCls} ${className}`}
       />
     );
   }

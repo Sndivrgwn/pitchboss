@@ -66,7 +66,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
   if (!activeTournament) {
     return (
       <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center text-xs text-zinc-500">
-        Kompetisi Kontinental AFC belum tersedia untuk save ini. Mulai karier baru untuk mengaktifkan seluruh 14 negara AFC.
+        Kompetisi AFC belum tersedia untuk save ini. Mulai karier baru untuk mengaktifkannya.
       </div>
     );
   }
@@ -454,8 +454,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
         <div className="space-y-4">
           {knockoutMatches.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center text-xs text-zinc-500">
-              Bagan Fase Gugur akan otomatis terbentuk setelah seluruh laga{' '}
-              {isLeagueStage ? 'League Stage (8 Matchday)' : 'Fase Grup'} selesai.
+              Menunggu {isLeagueStage ? 'League Stage' : 'Fase Grup'} selesai.
             </div>
           ) : (
             (['FINAL', 'SF', 'QF', 'R16'] as const).map((stage) => {
@@ -593,14 +592,9 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
       {tab === 'coefficients' && (
         <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 space-y-3">
           <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-xs font-mono font-bold uppercase">
-                Ranking Koefisien Asosiasi AFC (Skala Ribuan • Bobot 8 Musim)
-              </h3>
-              <p className="text-[11px] text-zinc-500 mt-0.5">
-                Format Slot: Langsung + Play-off (Kalah Play-off ACLE → ACL2, Kalah Play-off ACL2 → ACGL) · Poin Play-off: 300/200/150 (M) & 150/100/75 (S) · Bobot 8 musim: 100%→30%.
-              </p>
-            </div>
+            <h3 className="text-xs font-mono font-bold uppercase">
+              Ranking Koefisien Asosiasi AFC (8 Musim)
+            </h3>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-1">
                 <button
@@ -831,9 +825,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
             </h3>
             {afcChampionsHistory.filter((h) => h.competitionId === activeTournament.id).length ===
             0 ? (
-              <p className="text-zinc-500 py-4">
-                Belum ada juara yang tercatat. Pemenang Final musim ini akan tercatat otomatis di sini.
-              </p>
+              <p className="text-zinc-500 py-4">Belum ada riwayat juara.</p>
             ) : (
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
                 {afcChampionsHistory

@@ -542,9 +542,6 @@ export function DashboardView() {
               <div className="text-[10px] font-mono uppercase font-bold text-sky-600 dark:text-sky-400">
                 Tur Uji Coba Pra-Musim {season}
               </div>
-              <div className="text-xs text-zinc-500">
-                Mainkan laga persahabatan untuk membangun form skuad, menguji taktik, dan meraih pemasukan tiket awal musim.
-              </div>
             </div>
             <button
               disabled={skippingFriendlies}
@@ -807,10 +804,10 @@ export function DashboardView() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-[11px] font-mono uppercase tracking-wider text-amber-400 font-bold">
-                  Pemain Habis Kontrak Musim Ini ({expiringPlayers.length})
+                  Habis Kontrak ({expiringPlayers.length})
                 </div>
-                <span className="text-[11px] text-zinc-400">
-                  Perpanjang manual atau gunakan Auto-Renew yang selaras dengan Anggaran Gaji ({formatMoney(userClub.wageBudget, currency)}/mgg).
+                <span className="text-[11px] font-mono text-zinc-400">
+                  Anggaran Gaji: {formatMoney(userClub.wageBudget, currency)}/mgg
                 </span>
               </div>
               {expiringPlayers.length > 0 && (
@@ -906,7 +903,7 @@ export function DashboardView() {
             )}
             {expiringPlayers.length === 0 ? (
               <div className="text-xs text-emerald-300 font-mono">
-                Semua pemain sudah terikat kontrak untuk musim depan.
+                Semua kontrak aman.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
@@ -941,7 +938,7 @@ export function DashboardView() {
           {jobOffers.length > 0 && (
             <div className="pt-3 border-t border-white/10 space-y-2">
               <div className="text-[10px] font-mono uppercase text-emerald-400 font-bold">
-                Tawaran Melatih Klub Lain (Opsional — Pindah untuk Musim Baru)
+                Tawaran Melatih Klub Lain
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {jobOffers.map((jo) => (

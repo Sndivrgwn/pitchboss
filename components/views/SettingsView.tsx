@@ -294,7 +294,7 @@ export function SettingsView() {
               </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Edit data karier yang sedang berjalan (nama/logo liga &amp; piala, identitas klub, nama/posisi/usia/negara pemain, serta tambah pemain baru). OVR, Potensi, Stats, Transfer klub, Hadiah, dan Reputasi dikunci untuk menjaga keseimbangan karier.
+              Edit nama, logo, identitas klub &amp; pemain (OVR/stats dikunci).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

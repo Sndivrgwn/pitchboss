@@ -1,4 +1,4 @@
-import type { AfcZone } from '@/lib/constants/countries';
+import type { ContinentZone } from '@/lib/constants/countries';
 
 export type SponsorBrandGroup =
   | 'MAIN'
@@ -27,6 +27,66 @@ export interface CountrySponsorPool {
  * receive distinct national brands instead of generic recycled names.
  */
 export const COUNTRY_SPONSOR_POOLS: Record<string, CountrySponsorPool> = {
+  eng: {
+    MAIN: ['Thames Standard Bank', 'Britannia Telecom', 'Crown Energy UK', 'Albion Financial', 'Meridian Insurance'],
+    APPAREL: ['Umbria Heritage', 'Savile Sport Lab', 'Lionheart Kit', 'Castore Pro UK'],
+    FINTECH: ['SterlingPay', 'LondonCloud Fin', 'Royal Rail Express', 'Yorkshire Brew Co'],
+    INDUSTRIAL: ['Midlands Motors', 'Clyde Maritime', 'BritSteel Works', 'Severn Logistics'],
+    FITNESS: ['LucoPeak Sport', 'Albion Recovery', 'Highland Hydro', 'PeakForm UK'],
+    STADIUM: ['Britannia Airways', 'Thames Arena Group', 'Canary Wharf Capital'],
+    MEDIA: ['Skyline Sports UK', 'Albion Stream', 'BritNet 5G', 'PremierVision TV'],
+    SUPPLIER: ['Cotswold Spring', 'Harley MedSport', 'Savile Row Bespoke', 'VitalBrit'],
+  },
+  esp: {
+    MAIN: ['Banco Ibérico', 'SolTel España', 'Iberia Energía', 'Castilla Seguros', 'Atlántico Capital'],
+    APPAREL: ['Joma Elite', 'Kelme Pro Lab', 'Iberia Sportwear', 'SolAthletics'],
+    FINTECH: ['IberPay Digital', 'MadridCloud', 'Costa Express', 'Sevilla Café'],
+    INDUSTRIAL: ['Cataluña Motors', 'Bilbao Steel', 'Valencia Port Cargo', 'Andalucía Solar'],
+    FITNESS: ['Sierra Hydro', 'VitalIberia', 'SolFit Performance', 'Costa Recovery'],
+    STADIUM: ['Iberia Sky Air', 'Castilla Arena Group', 'Madrid Capital'],
+    MEDIA: ['Iberia Sports TV', 'SolStream Live', 'MoviNet 5G', 'LaLigaVision'],
+    SUPPLIER: ['Pirineos Pure Water', 'Clínica Madrid Sport', 'Sastrería Real', 'NutriSol'],
+  },
+  ita: {
+    MAIN: ['Banca Milano', 'ItaliaTel 5G', 'Energia Azzurra', 'Lombardia Assicurazioni', 'Roma Holdings'],
+    APPAREL: ['Macron Pro Lab', 'Kappa Heritage', 'Erreà Elite', 'Diadora Craft'],
+    FINTECH: ['ItaliaPay', 'TorinoCloud', 'Espresso Primo', 'Venezia Travel'],
+    INDUSTRIAL: ['Torino Motors', 'Genova Maritime', 'Emilia Precision', 'Pirelli Pro Works'],
+    FITNESS: ['Dolomiti Hydro', 'Azzurri Fit', 'Milano Recovery', 'VitalItalia'],
+    STADIUM: ['Italia Airways', 'Arena Lombardia', 'Medici Capital'],
+    MEDIA: ['CalcioVision TV', 'Azzurra Stream', 'ItaliaNet 5G', 'Roma Broadcast'],
+    SUPPLIER: ['Alpi Pure Water', 'Istituto Sport Milano', 'Sartoria Napoli', 'BioItalia'],
+  },
+  ger: {
+    MAIN: ['Rheinland Bank', 'DeutschTel 5G', 'Bavaria Energie', 'AllianzTech DE', 'Hanseatische Finanz'],
+    APPAREL: ['Uhlsport Craft', 'Jako Pro Lab', 'Rhein Athletics', 'Bavaria Sportwear'],
+    FINTECH: ['EuroPay DE', 'BerlinCloud', 'Autobahn Express', 'München Roast'],
+    INDUSTRIAL: ['Stuttgart Motors', 'Ruhr Steelworks', 'Hamburg Port Logistics', 'SiemensTech Drive'],
+    FITNESS: ['Alpen Hydro', 'KraftFit Pro', 'Bavaria Recovery', 'VitalDeutsch'],
+    STADIUM: ['Lufthansa Horizon', 'Rhein Arena Group', 'Frankfurt Capital'],
+    MEDIA: ['BundesVision TV', 'RheinStream Live', 'DeutschNet 5G', 'SportKanal DE'],
+    SUPPLIER: ['Schwarzwald Spring', 'Charité SportMed', 'München Tailor', 'BioKraft'],
+  },
+  fra: {
+    MAIN: ['Banque Lumière', 'Hexagone Télécom', 'Énergie Azur', 'Paris Assurance', 'Loire Holdings'],
+    APPAREL: ['Le Coq Pro', 'Kipsta Elite Lab', 'Azur Athletics', 'Gaulois Sport'],
+    FINTECH: ['FrancPay', 'ParisCloud Tech', 'TGV Express', 'Bordeaux Roast'],
+    INDUSTRIAL: ['Lyon Motors', 'Marseille Maritime', 'Lille Precision', 'AéroFrance Cargo'],
+    FITNESS: ['MontBlanc Hydro', 'AzurFit Pro', 'Paris Recovery', 'VitalFrance'],
+    STADIUM: ['Air Lumière', 'Seine Arena Group', 'Élysée Capital'],
+    MEDIA: ['Canal Azur Sports', 'HexaStream Live', 'FranceNet 5G', 'LigueVision'],
+    SUPPLIER: ['Évian Alps Pure', 'Institut Sport Paris', 'Maison Couture FR', 'BioAzur'],
+  },
+  ned: {
+    MAIN: ['Oranje Handelsbank', 'NoordZee Telecom', 'WindKracht Energie', 'Hollandia Verzekering', 'Amstel Group'],
+    APPAREL: ['Robey Pro Lab', 'Cruyff Sportwear', 'Oranje Athletics', 'Lowlands Kit'],
+    FINTECH: ['TulipPay', 'AmstelCloud', 'Rotterdam Express', 'Utrecht Brew'],
+    INDUSTRIAL: ['Rotterdam Maritime', 'Eindhoven Tech', 'Brabant Logistics', 'Noord Motors'],
+    FITNESS: ['Oranje Hydro', 'Lowlands Fit', 'Amstel Recovery', 'VitalNL'],
+    STADIUM: ['Royal Dutch Air', 'Amstel Arena Group', 'Zuidas Capital'],
+    MEDIA: ['Oranje Sports TV', 'Lowlands Stream', 'HollandNet 5G', 'EreVision'],
+    SUPPLIER: ['Veluwe Pure Water', 'Amsterdam SportMed', 'Zuidas Tailor', 'NutriNL'],
+  },
   idn: {
     MAIN: ['Bank Nusantara', 'Garuda Telecom', 'IndoEnergy Corp', 'Pertiwi Mining', 'Sinar Mandiri Group'],
     APPAREL: ['Mills Sport', 'Specs Pro', 'Ortuseight Lab', 'League Athletics'],
@@ -172,7 +232,7 @@ export const COUNTRY_SPONSOR_POOLS: Record<string, CountrySponsorPool> = {
 /**
  * Regional fallback pools covering all remaining 33 AFC countries across WAFF, CAFA, SAFF, EAFF, AFF.
  */
-export const REGIONAL_SPONSOR_POOLS: Record<AfcZone, CountrySponsorPool> = {
+export const REGIONAL_SPONSOR_POOLS: Record<ContinentZone, CountrySponsorPool> = {
   WAFF: {
     MAIN: ['Levant Commercial Bank', 'Crescent Energy', 'Arabia Gulf Telecom', 'Cedar Holdings'],
     APPAREL: ['Levant Pro Kit', 'Desert Athletics', 'Gulf Sportwear'],
@@ -223,6 +283,56 @@ export const REGIONAL_SPONSOR_POOLS: Record<AfcZone, CountrySponsorPool> = {
     MEDIA: ['ASEAN Sports TV', 'Straits Stream', 'Tropic 5G'],
     SUPPLIER: ['Tropic Pure Water', 'Straits MedLab', 'ASEAN Tailor'],
   },
+  UEFA_WEST: {
+    MAIN: ['Atlantic Trust Bank', 'EuroWest Telecom', 'NorthSea Energy', 'Channel Holdings'],
+    APPAREL: ['EuroCraft Kit', 'Celtic Athletics', 'Atlantic Sport'],
+    FINTECH: ['EuroWest Pay', 'Channel Cloud', 'Atlantic Express'],
+    INDUSTRIAL: ['NorthSea Maritime', 'EuroRail Cargo', 'WestEuro Motors'],
+    FITNESS: ['Atlantic Hydro', 'EuroFit Pro', 'VitalWest'],
+    STADIUM: ['EuroWest Airways', 'Channel Arena Group', 'Atlantic Capital'],
+    MEDIA: ['EuroWest Sports TV', 'Atlantic Stream', 'WestNet 5G'],
+    SUPPLIER: ['Highland Spring', 'EuroWest MedLab', 'Bespoke Euro'],
+  },
+  UEFA_SOUTH: {
+    MAIN: ['MedBank Financial', 'Adriatic Telecom', 'SolMed Energy', 'IberMed Holdings'],
+    APPAREL: ['MedPro Kit', 'SolAthletics', 'Adriatic Sport'],
+    FINTECH: ['MedPay Digital', 'SolCloud', 'MedExpress'],
+    INDUSTRIAL: ['MedPort Logistics', 'Adriatic Motors', 'SolTech Works'],
+    FITNESS: ['MedHydro Pro', 'SolFit Lab', 'VitalMed'],
+    STADIUM: ['MedWings Air', 'SolArena Group', 'MedCapital'],
+    MEDIA: ['MedSports TV', 'SolStream Live', 'MedNet 5G'],
+    SUPPLIER: ['Alpine Med Water', 'MedSport Lab', 'Milano Tailor'],
+  },
+  UEFA_CENTRAL: {
+    MAIN: ['Danube Trust Bank', 'Alpine Telecom', 'CentralEuro Energy', 'Visegrad Holdings'],
+    APPAREL: ['Alpine Pro Kit', 'Danube Athletics', 'CentralSport'],
+    FINTECH: ['DanubePay', 'AlpineCloud', 'EuroRail Express'],
+    INDUSTRIAL: ['Danube Logistics', 'Bohemia Motors', 'Alpine Precision'],
+    FITNESS: ['Alpine Hydro', 'DanubeFit Pro', 'VitalCentral'],
+    STADIUM: ['Alpine Airways', 'Danube Arena Group', 'Vienna Capital'],
+    MEDIA: ['CentralSports TV', 'Danube Stream', 'AlpineNet 5G'],
+    SUPPLIER: ['Tyrol Spring Water', 'Vienna SportMed', 'Alpine Tailor'],
+  },
+  UEFA_NORTH: {
+    MAIN: ['Nordic Trust Bank', 'Fjord Telecom', 'Boreal Energy', 'Baltic Holdings'],
+    APPAREL: ['Nordic Pro Kit', 'Hummel Craft', 'Fjord Sport'],
+    FINTECH: ['NordicPay', 'FjordCloud', 'Baltic Express'],
+    INDUSTRIAL: ['Baltic Maritime', 'Nordic Motors', 'Fjord Logistics'],
+    FITNESS: ['Glacier Hydro', 'NordicFit Pro', 'VitalNorth'],
+    STADIUM: ['Nordic Sky Air', 'Fjord Arena Group', 'Stockholm Capital'],
+    MEDIA: ['Nordic Sports TV', 'Fjord Stream', 'NordicNet 5G'],
+    SUPPLIER: ['Arctic Pure Water', 'Oslo SportMed', 'Nordic Tailor'],
+  },
+  UEFA_EAST: {
+    MAIN: ['BlackSea Trust Bank', 'Carpathian Energy', 'EastEuro Telecom', 'Steppe Holdings'],
+    APPAREL: ['EastPro Kit', 'Carpathian Athletics', 'BlackSea Sport'],
+    FINTECH: ['EastPay Digital', 'BlackSea Cloud', 'Carpathian Express'],
+    INDUSTRIAL: ['BlackSea Maritime', 'EastEuro Steel', 'Carpathian Motors'],
+    FITNESS: ['Carpathian Hydro', 'EastFit Pro', 'VitalEastEuro'],
+    STADIUM: ['EastEuro Airways', 'BlackSea Arena', 'Carpathian Capital'],
+    MEDIA: ['EastEuro Sports TV', 'BlackSea Stream', 'EastNet 5G'],
+    SUPPLIER: ['Carpathian Spring', 'EastEuro MedLab', 'Royal East Tailor'],
+  },
 };
 
 /**
@@ -240,6 +350,6 @@ export const INTERNATIONAL_MEGA_SPONSORS: Record<SponsorBrandGroup, string[]> = 
   SUPPLIER: ['Alpine Pure Global', 'SwissMed Sports Lab', 'Milano Couture Tailors', 'VitaWorld Pro'],
 };
 
-export function getSponsorPoolForCountry(countryCode: string, zone: AfcZone): CountrySponsorPool {
-  return COUNTRY_SPONSOR_POOLS[countryCode] ?? REGIONAL_SPONSOR_POOLS[zone];
+export function getSponsorPoolForCountry(countryCode: string, zone: ContinentZone): CountrySponsorPool {
+  return COUNTRY_SPONSOR_POOLS[countryCode] ?? REGIONAL_SPONSOR_POOLS[zone] ?? REGIONAL_SPONSOR_POOLS.AFF;
 }

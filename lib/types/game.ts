@@ -66,15 +66,39 @@ export interface CompetitionFormatSpec {
   penaltyKicks?: 3 | 5;
 }
 
+export type Confederation = 'AFC' | 'UEFA';
+
+export type PlayoffFormat =
+  | 'NONE'
+  | 'EFL_4'
+  | 'NL_6'
+  | 'SERIE_B_6'
+  | 'SERIE_C_28'
+  | 'RELEGATION_2LEG'
+  | 'EERSTE_DIVISIE_PERIODS'
+  | 'IDN_LIGA2';
+
+export type SquadRegistrationRuleType =
+  | 'AFC_FOREIGN_QUOTA'
+  | 'HOMEGROWN_ENGLAND'
+  | 'NON_EU_LIMIT'
+  | 'OPEN_EUROPE';
+
 export interface League {
   id: string;
   name: string;
   country: string;
+  confederation?: Confederation;
   tier: number;
   format: 'ROUND_ROBIN' | 'REGIONAL_GROUPS_PLAYOFF';
   groups?: LeagueGroup[];
   promotionSpots: number;
   relegationSpots: number;
+  playoffFormat?: PlayoffFormat;
+  promotionPlayoffSpots?: number;
+  relegationPlayoffSpots?: number;
+  /** For parallel regional divisions at the same tier (e.g. National League North & South) */
+  parentTierLeagueId?: string;
   logoUrl?: string;
   championPrizeEur?: number;
   promotionBonusEur?: number;
@@ -139,6 +163,14 @@ export interface DomesticCupConfig {
   name: string;
   format: DomesticCupFormat;
   eligibility: DomesticCupEligibility;
+  /** Explicit tier numbers allowed (e.g. [1,2,3,4] for Carabao Cup, [3,4] for EFL Trophy, [5,6] for FA Trophy) */
+  eligibleTiers?: number[];
+  /** Whether higher-tier clubs enter in later rounds (e.g. FA Cup, Carabao Cup) */
+  staggeredEntry?: boolean;
+  /** Whether to dynamically include 16 Premier League U21 squads (EFL Trophy) */
+  includePremierU21?: boolean;
+  /** Pre-season Super Cup (League Winner vs Cup Winner / 4-team Super Cup) */
+  isSuperCup?: boolean;
   prizeEur: number;
   logoUrl?: string;
   formatSpec?: CompetitionFormatSpec;
@@ -148,6 +180,8 @@ export interface ClubFacilities {
   stadium: number;
   training: number;
   academy: number;
+  /** Penjualan & Merchandise (Lv.1-20): boosts merchandise base income & commercial/sponsor revenue multiplier */
+  commercial?: number;
 }
 
 export interface ClubTactics {
@@ -178,8 +212,14 @@ export interface Club {
     stadium?: string;
     training?: string;
     academy?: string;
+    commercial?: string;
   };
   recentForm?: ('W' | 'D' | 'L')[];
+  /** Reserve / B-team / Jong team flag (cannot be promoted to same or higher tier as parentClubId) */
+  isReserveTeam?: boolean;
+  parentClubId?: string;
+  /** Points deducted in current season due to FFP/PSR breach */
+  ffpPointsDeduction?: number;
   tactics: ClubTactics;
 }
 
@@ -213,12 +253,38 @@ export interface PlayerLoanInfo {
   optionToBuyEur?: number;
 }
 
+export type PlayerUnhappyStatus = 'CONTENT' | 'UNSETTLED' | 'TRANSFER_REQUESTED' | 'ON_STRIKE';
+
+export interface PlayerAmbitionMeta {
+  status: PlayerUnhappyStatus;
+  interestedClubId?: string;
+  interestedClubName?: string;
+  rejectedBigOfferCount: number;
+  /** Weeks remaining on strike (player unavailable for selection while > 0) */
+  strikeWeeksRemaining: number;
+  /** Manager promised to accept offers at or above this EUR amount */
+  agreedAskingPriceEur?: number;
+  /** Manager promised to let the player leave at the end of this season */
+  releasePromiseSeason?: string;
+}
+
+export interface PlayerSellOnClause {
+  beneficiaryClubId: string;
+  beneficiaryClubName: string;
+  /** Percentage of next transfer fee paid to beneficiary club (e.g. 10..25) */
+  percentage: number;
+}
+
 export interface Player {
   id: string;
   clubId: string | null;
   name: string;
   age: number;
   nationality: string;
+  /** True if player holds EU/EEA citizenship (used for Spain/Italy/France Non-EU rules) */
+  isEu?: boolean;
+  /** True if player counts as Homegrown in their domestic league (used for England Homegrown rule) */
+  isHomegrown?: boolean;
   position: Position;
   secondaryPositions: Position[];
   adaptability: number;
@@ -240,6 +306,10 @@ export interface Player {
   loanInfo?: PlayerLoanInfo;
   /** Club ID where this player graduated from the Youth Academy (potential remains visible while at this club) */
   academyOriginClubId?: string;
+  /** Ambition, unhappiness, strike state & release promises */
+  ambition?: PlayerAmbitionMeta;
+  /** Active sell-on clause owed to a former club on future permanent transfer */
+  sellOnClause?: PlayerSellOnClause;
   seasonStats: PlayerSeasonStats;
 }
 
@@ -306,6 +376,10 @@ export interface Fixture {
   stage: 'REGULAR' | 'GROUP' | 'PROMOTION_PLAYOFF' | 'RELEGATION_PLAYOFF' | 'FINAL';
   groupId?: string;
   matchday: number;
+  /** Optional ISO date YYYY-MM-DD mapped by the realistic Aug-May calendar */
+  scheduledDate?: string;
+  /** True when scheduled as a midweek (Tue/Wed) league round */
+  isMidweek?: boolean;
   homeClubId: string;
   awayClubId: string;
   played: boolean;
