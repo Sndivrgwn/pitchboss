@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pitchboss-offline-v4';
+const CACHE_NAME = 'pitchboss-offline-v5';
 const PRECACHE_URLS = [
   '/',
   '/dashboard',
@@ -38,7 +38,27 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first for static assets, club logos, and local database
+  // Network-first for database manifest so new packs/expansions load immediately when online
+  if (url.pathname === '/data/packs/index.json') {
+    event.respondWith(
+      fetch(req)
+        .then((resp) => {
+          if (resp.ok) {
+            const copy = resp.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return resp;
+        })
+        .catch(() =>
+          caches
+            .match(req)
+            .then((cached) => cached || caches.match('/data/packs/index.json'))
+        )
+    );
+    return;
+  }
+
+  // Cache-first for static assets, club logos, and versioned database packs
   if (
     url.pathname.startsWith('/_next/static/') ||
     url.pathname.startsWith('/logos/') ||

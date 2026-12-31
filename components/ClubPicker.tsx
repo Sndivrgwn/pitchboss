@@ -29,6 +29,7 @@ const DbEditorModal = dynamic(
   { ssr: false }
 );
 import { isPatchNonEmpty } from '@/lib/db/customDbPatch';
+import { APP_VERSION, CHANGELOG } from '@/lib/constants/changelog';
 import {
   AFC_ZONES_ORDER,
   UEFA_ZONES_ORDER,
@@ -383,7 +384,7 @@ export function ClubPicker() {
                     Permainan Baru
                   </div>
                   <div className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    {baseDb?.leagues.length ?? 0} Liga AFC
+                    {baseDb?.leagues.length ?? 0} Liga (UEFA & AFC)
                   </div>
                 </div>
               </button>
@@ -1059,7 +1060,7 @@ export function ClubPicker() {
 
             <div className="space-y-2">
               <div className="text-[10px] font-mono uppercase font-bold text-zinc-500">
-                Top 10 Klub Reputasi Tertinggi AFC
+                Top 10 Klub Reputasi Tertinggi Dunia
               </div>
               <div className="divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-800">
                 {(baseDb?.clubs ?? [])
@@ -1095,31 +1096,129 @@ export function ClubPicker() {
         </div>
       )}
 
-      {/* About Modal */}
+      {/* About & Changelog Modal */}
       {aboutOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4"
           onClick={() => setAboutOpen(false)}
         >
           <div
-            className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-md p-5 space-y-3 shadow-2xl text-xs"
+            className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl text-xs"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-2">
-              <h3 className="font-black text-sm uppercase">Tentang PitchBoss</h3>
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 px-5 py-3.5 shrink-0">
+              <div className="flex items-center gap-2">
+                <h3 className="font-black text-sm uppercase tracking-tight">
+                  {language === 'en' ? 'About PitchBoss' : 'Tentang PitchBoss'}
+                </h3>
+                <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border border-emerald-600/30">
+                  v{APP_VERSION}
+                </span>
+              </div>
               <button
                 onClick={() => setAboutOpen(false)}
                 className="p-1 text-zinc-400 hover:text-zinc-900 dark:hover:text-white cursor-pointer"
+                aria-label="Close"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
-              <strong>PitchBoss</strong> — Simulasi manajemen sepak bola ekosistem Asia (AFC).
-            </p>
-            <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800 font-mono text-[11px] space-y-1">
-              <div>Database: {baseDb?.leagues.length ?? 0} Liga • {baseDb?.clubs.length ?? 0} Klub • {(baseDb?.players.length ?? 0).toLocaleString('id-ID')} Pemain</div>
-              <div>Penyimpanan: Offline-first IndexedDB (PWA)</div>
+
+            {/* Body */}
+            <div className="p-5 space-y-4 overflow-y-auto">
+              <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                <strong>PitchBoss</strong> —{' '}
+                {language === 'en'
+                  ? 'Fast-paced global football management simulation across 102 nations (55 UEFA & 47 AFC), built offline-first.'
+                  : 'Simulasi manajemen sepak bola global mencakup 102 negara (55 UEFA & 47 AFC) yang cepat, mendalam, dan bisa dimainkan offline.'}
+              </p>
+
+              {/* Database Summary Scoreboard */}
+              <div className="grid grid-cols-3 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0D10] divide-x divide-zinc-200 dark:divide-zinc-800">
+                <div className="p-2.5 text-center">
+                  <div className="font-mono font-black text-sm tabular-nums text-zinc-900 dark:text-white">
+                    {(baseDb?.leagues.length ?? 0).toLocaleString('id-ID')}
+                  </div>
+                  <div className="text-[10px] font-mono uppercase text-zinc-500">
+                    {language === 'en' ? 'Leagues' : 'Liga'}
+                  </div>
+                </div>
+                <div className="p-2.5 text-center">
+                  <div className="font-mono font-black text-sm tabular-nums text-zinc-900 dark:text-white">
+                    {(baseDb?.clubs.length ?? 0).toLocaleString('id-ID')}
+                  </div>
+                  <div className="text-[10px] font-mono uppercase text-zinc-500">
+                    {language === 'en' ? 'Clubs' : 'Klub'}
+                  </div>
+                </div>
+                <div className="p-2.5 text-center">
+                  <div className="font-mono font-black text-sm tabular-nums text-zinc-900 dark:text-white">
+                    {(baseDb?.players.length ?? 0).toLocaleString('id-ID')}
+                  </div>
+                  <div className="text-[10px] font-mono uppercase text-zinc-500">
+                    {language === 'en' ? 'Players' : 'Pemain'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-3 py-2 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800 font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+                <span>{language === 'en' ? 'Storage' : 'Penyimpanan'}: Offline-first IndexedDB (PWA)</span>
+                <span>DB {baseDb?.version ?? APP_VERSION}</span>
+              </div>
+
+              {/* Changelog */}
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-zinc-500">
+                    {language === 'en' ? 'Changelog' : 'Riwayat Pembaruan (Changelog)'}
+                  </span>
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {CHANGELOG.length} {language === 'en' ? 'releases' : 'rilis'}
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {CHANGELOG.map((entry, idx) => (
+                    <div
+                      key={entry.version}
+                      className={`p-3 border ${
+                        idx === 0
+                          ? 'border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/15'
+                          : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111418]'
+                      } space-y-1.5`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-mono font-black ${
+                              idx === 0
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-zinc-900 dark:bg-zinc-700 text-white'
+                            }`}
+                          >
+                            v{entry.version}
+                          </span>
+                          <span className="text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 border border-zinc-300 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300">
+                            {entry.tag}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-zinc-400">{entry.date}</span>
+                      </div>
+
+                      <div className="font-bold text-xs text-zinc-900 dark:text-zinc-100">
+                        {entry.title[language]}
+                      </div>
+
+                      <ul className="space-y-1 text-[11px] text-zinc-600 dark:text-zinc-400 list-disc pl-4 leading-snug">
+                        {entry.highlights[language].map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>

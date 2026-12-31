@@ -1320,7 +1320,10 @@ export const useGameStore = create<GameState>((set, get) => ({
     baseDbLoadPromise = (async () => {
       try {
         const activePatch = get().customDbPatch ?? createEmptyCustomDbPatch();
-        const manifestResp = await fetch('/data/packs/index.json');
+        // Query param bypasses legacy v4 SW cache-first entry for /data/packs/index.json
+        const manifestResp = await fetch('/data/packs/index.json?v=2.0.0', {
+          cache: 'no-cache',
+        });
 
         if (manifestResp.ok) {
           const manifest = (await manifestResp.json()) as {
@@ -1329,8 +1332,14 @@ export const useGameStore = create<GameState>((set, get) => ({
             generatedAt: string;
             packs: { code: string; file: string }[];
           };
+          const packVersion = encodeURIComponent(manifest.generatedAt || manifest.version);
           const packResponses = await Promise.all(
-            manifest.packs.map((pk) => fetch(pk.file).then((r) => r.json()))
+            manifest.packs.map((pk) =>
+              fetch(`${pk.file}?v=${packVersion}`).then((r) => {
+                if (!r.ok) throw new Error(`Gagal memuat pack ${pk.code} (HTTP ${r.status})`);
+                return r.json();
+              })
+            )
           );
           const combined: PitchBossDatabase = {
             version: manifest.version,
