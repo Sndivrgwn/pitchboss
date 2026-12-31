@@ -36,6 +36,7 @@ export const LeagueSchema = z.object({
     .enum([
       'NONE',
       'EFL_4',
+      'EFL_6_CHAMPIONSHIP',
       'NL_6',
       'SERIE_B_6',
       'SERIE_C_28',

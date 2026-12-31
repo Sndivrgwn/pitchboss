@@ -148,6 +148,7 @@ export function TransferView() {
     leagues,
     clubs,
     players,
+    fixtures,
     registeredForeignIds,
     transferListedIds,
     autoTransferListConfig,
@@ -175,6 +176,7 @@ export function TransferView() {
       leagues: s.leagues,
       clubs: s.clubs,
       players: s.players,
+      fixtures: s.fixtures,
       registeredForeignIds: s.registeredForeignIds,
       transferListedIds: s.transferListedIds,
       autoTransferListConfig: s.autoTransferListConfig,
@@ -322,7 +324,19 @@ export function TransferView() {
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
   const localFifaCode = normalizeNationalityCode(userCountry?.fifaCode ?? 'IDN');
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
-  const windowOpen = isTransferWindowOpen(currentMatchday);
+  const userLeagueTotalMds = useMemo(() => {
+    if (!userClub) return 38;
+    const maxMd = fixtures
+      .filter((f) => f.leagueId === userClub.leagueId && (f.stage === 'REGULAR' || f.stage === 'GROUP'))
+      .reduce((m, f) => Math.max(m, f.matchday), 0);
+    return maxMd > 0 ? maxMd : 38;
+  }, [fixtures, userClub]);
+  const windowOpen = isTransferWindowOpen(
+    currentMatchday,
+    season,
+    userLeagueTotalMds,
+    userClub?.leagueId
+  );
 
   // All unique canonical nationalities across the entire player database (sorted alphabetically by country name)
   const allNationalities = useMemo(() => {
@@ -505,7 +519,7 @@ export function TransferView() {
             <div className="text-[11px] text-zinc-500">
               {windowOpen
                 ? `Pekan ${currentMatchday} — Transfer langsung aktif, Jual Cepat & Daftar Jual tersedia.`
-                : 'Buka Pekan 1–4 & 17–20. Tetap bisa negosiasi Pra-Kontrak (pindah saat bursa buka) & Jual Cepat.'}
+                : 'Buka 1 Jul – 1 Sep & 1 Jan – 1 Feb. Tetap bisa negosiasi Pra-Kontrak (pindah saat bursa buka) & Jual Cepat.'}
             </div>
           </div>
         </div>

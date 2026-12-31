@@ -411,13 +411,6 @@ export function getRegistrationRuleSummary(country: CountryConfig, leagueTier: n
   };
 }
 
-export function getTransferWindowDescription(country: CountryConfig, leagueTier: number): string {
-  const conf = getCountryConfederation(country);
-  if (conf === 'UEFA' && leagueTier >= 5) {
-    return 'Fleksibel (Agustus – Akhir Maret)';
-  }
-  if (conf === 'UEFA') {
-    return 'Musim Panas (Agustus / P1–4) & Musim Dingin (Januari)';
-  }
-  return 'Pekan 1–4 & Pekan 17–20';
+export function getTransferWindowDescription(_country: CountryConfig, _leagueTier: number): string {
+  return '1 Jul – 1 Sep & 1 Jan – 1 Feb';
 }

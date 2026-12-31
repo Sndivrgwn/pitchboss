@@ -549,6 +549,22 @@ export function UefaContinentalPanel({
                   </div>
                 </div>
                 <div className="overflow-x-auto">
+                  {leaguePhaseRows.length === 0 ? (
+                    <div className="p-6 text-center space-y-2">
+                      <div className="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">
+                        Fase Kualifikasi Juli–Agustus Sedang Berlangsung ({activeTournament.qualifyingPhase ?? 'Q1'})
+                      </div>
+                      <p className="text-xs text-zinc-500 max-w-md mx-auto">
+                        Undian Fase Liga 36 tim akan digelar otomatis pada awal September setelah babak Play-off Kualifikasi selesai. Cek tab <span className="font-bold">Kualifikasi (Q1–PO)</span> untuk memantau jadwal dan hasil laga kualifikasi!
+                      </p>
+                      <button
+                        onClick={() => setSubView('qualifying')}
+                        className="mt-1 px-3 py-1.5 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                      >
+                        Lihat Ronde Kualifikasi
+                      </button>
+                    </div>
+                  ) : (
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
@@ -634,6 +650,7 @@ export function UefaContinentalPanel({
                       })}
                     </tbody>
                   </table>
+                  )}
                 </div>
               </div>
               <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 px-4 py-2.5 flex flex-wrap gap-4 text-[11px] font-mono text-zinc-600 dark:text-zinc-300">

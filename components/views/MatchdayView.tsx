@@ -191,14 +191,17 @@ export function MatchdayView() {
         lf.stage === 'FINAL' ||
         lf.stage === 'PROMOTION_PLAYOFF' ||
         lf.stage === 'RELEGATION_PLAYOFF';
+      const isTwoLeg = lf.leg === 1 || lf.leg === 2;
+      const neutralVenue = lf.neutralVenue ?? (isPlayoffStage && !isTwoLeg && lf.stage === 'FINAL');
+      const allowPenalties = isPlayoffStage && lf.leg !== 1;
       return {
         kind: 'LEAGUE' as const,
         id: lf.id,
         homeClubId: lf.homeClubId,
         awayClubId: lf.awayClubId,
         stageLabel: lf.roundLabel ?? lf.stage,
-        neutralVenue: isPlayoffStage,
-        allowPenalties: isPlayoffStage,
+        neutralVenue,
+        allowPenalties,
       };
     }
     return null;

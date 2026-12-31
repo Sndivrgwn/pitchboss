@@ -145,8 +145,16 @@ export function computeStandings(
     });
   }
 
+  // Only count regular-season / group-stage fixtures in league standings —
+  // promotion/relegation playoff and final matches must NEVER pollute the league table!
   const playedFixtures = fixtures
-    .filter((f) => f.played && f.homeGoals !== undefined && f.awayGoals !== undefined)
+    .filter(
+      (f) =>
+        f.played &&
+        f.homeGoals !== undefined &&
+        f.awayGoals !== undefined &&
+        (f.stage === 'REGULAR' || f.stage === 'GROUP')
+    )
     .sort((a, b) => a.matchday - b.matchday);
 
   for (const f of playedFixtures) {

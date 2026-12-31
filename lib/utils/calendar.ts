@@ -184,15 +184,35 @@ export function getAfcMatchDate(season: string, matchdayTrigger: number, totalMa
 
 /**
  * Returns the realistic midweek Date for a UEFA Continental match:
- * - UCL: Tuesday/Wednesday
- * - UEL / UECL: Thursday
+ * - Qualifying Rounds (Q1–PLAYOFF): fixed July–August schedule before the September League Phase draw.
+ *   - Q1: Jul 10 / Jul 17
+ *   - Q2: Jul 24 / Jul 31
+ *   - Q3: Aug 7 / Aug 14
+ *   - PLAYOFF: Aug 21 / Aug 28
+ * - League Phase & Knockouts (Sep–May): Tue for UCL, Thu for UEL/UECL.
  */
 export function getUefaMatchDate(
   season: string,
   matchdayTrigger: number,
   competition: 'UCL' | 'UEL' | 'UECL',
-  totalMatchdays = 38
+  totalMatchdays = 38,
+  stage?: string,
+  leg?: 1 | 2
 ): Date {
+  const startYear = getSeasonStartYear(season);
+  const compDayOffset = competition === 'UCL' ? 0 : 2; // Tue for UCL, Thu for UEL/UECL
+  if (stage === 'Q1') {
+    return new Date(startYear, 6, (leg === 2 ? 15 : 8) + compDayOffset); // Jul 8-10 / Jul 15-17
+  }
+  if (stage === 'Q2') {
+    return new Date(startYear, 6, (leg === 2 ? 29 : 22) + compDayOffset); // Jul 22-24 / Jul 29-31
+  }
+  if (stage === 'Q3') {
+    return new Date(startYear, 7, (leg === 2 ? 12 : 5) + compDayOffset); // Aug 5-7 / Aug 12-14
+  }
+  if (stage === 'PLAYOFF') {
+    return new Date(startYear, 7, (leg === 2 ? 26 : 19) + compDayOffset); // Aug 19-21 / Aug 26-28
+  }
   const base = getMatchdayDate(season, matchdayTrigger, totalMatchdays);
   const d = new Date(base);
   d.setDate(base.getDate() - (competition === 'UCL' ? 4 : 2)); // Tue for UCL, Thu for UEL/UECL
@@ -202,36 +222,42 @@ export function getUefaMatchDate(
 export type TransferWindowStatus = 'SUMMER' | 'WINTER' | 'OPEN_NON_LEAGUE' | 'CLOSED';
 
 /**
- * Determines whether the transfer window is open for a given league & matchday:
- * - Professional leagues (Tiers 1-4): Summer Window (Aug / early season) & Winter Window (January).
- * - Semi-pro / Non-league (England Tiers 5-6): Free Agent & Loan market open until late March.
+ * Checks whether a specific calendar date falls inside the official transfer windows:
+ * - First window (Summer): 1 July – 1 September (inclusive)
+ * - Second window (Winter): 1 January – 1 February (inclusive)
+ */
+export function isDateInTransferWindow(date: Date): {
+  open: boolean;
+  status: TransferWindowStatus;
+} {
+  const month = date.getMonth(); // 0=Jan, 1=Feb, ..., 6=Jul, 7=Aug, 8=Sep
+  const day = date.getDate();
+
+  // Window 1: 1 July – 1 September (inclusive)
+  if (month === 6 || month === 7 || (month === 8 && day === 1)) {
+    return { open: true, status: 'SUMMER' };
+  }
+  // Window 2: 1 January – 1 February (inclusive)
+  if (month === 0 || (month === 1 && day === 1)) {
+    return { open: true, status: 'WINTER' };
+  }
+  return { open: false, status: 'CLOSED' };
+}
+
+/**
+ * Determines whether the transfer window is open for a given league & matchday
+ * using the calendar dates:
+ * - Window 1 (Summer): 1 July – 1 September
+ * - Window 2 (Winter): 1 January – 1 February
  */
 export function getTransferWindowStatusForLeague(
   season: string,
   matchday: number,
   totalMatchdays = 38,
-  leagueId?: string
+  _leagueId?: string
 ): { open: boolean; status: TransferWindowStatus } {
-  const tier = leagueId ? getLeagueTierNumber(leagueId) : 1;
   const slot = getLeagueMatchdaySlot(season, matchday, totalMatchdays);
-  const month = slot.date.getMonth(); // 0=Jan .. 7=Aug .. 11=Dec
-
-  // Tier 5-6 (National League / North / South): flexible transfer/loan window until end of March
-  if (tier >= 5) {
-    if (month >= 7 || month <= 2) {
-      return { open: true, status: 'OPEN_NON_LEAGUE' };
-    }
-    return { open: false, status: 'CLOSED' };
-  }
-
-  // Professional leagues: Summer (July-August or MD 1-4) & Winter (January or mid-season MD 17-20)
-  if (month === 6 || month === 7 || matchday <= 4) {
-    return { open: true, status: 'SUMMER' };
-  }
-  if (month === 0 || (totalMatchdays <= 38 && matchday >= 17 && matchday <= 20)) {
-    return { open: true, status: 'WINTER' };
-  }
-  return { open: false, status: 'CLOSED' };
+  return isDateInTransferWindow(slot.date);
 }
 
 export function toDateKey(d: Date): string {

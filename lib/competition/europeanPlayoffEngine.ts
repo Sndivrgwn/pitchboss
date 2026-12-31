@@ -127,7 +127,35 @@ export function filterPromotionEligible(
 }
 
 /**
- * EFL 4-Team Playoff (Championship, League One, League Two, Segunda División):
+ * EFL Championship 6-Team Playoff (2026–27 Official Format):
+ * - Auto promotion: #1 and #2.
+ * - Semifinal Bye: #3 and #4.
+ * - Eliminators (1-leg, higher seed home): #5 vs #8, #6 vs #7.
+ * - Semifinals (2-leg, no away goals, ET+penalties on tie): #3 vs winner(6v7), #4 vs winner(5v8).
+ * - Final (1-leg, Wembley neutral venue): determines 3rd promoted club.
+ */
+export function resolveEfl6ChampionshipPlayoff(
+  eligiblePlayoffIds: string[],
+  simTie: TieSimulator
+): PlayoffBracketSummary {
+  const s = eligiblePlayoffIds.slice(0, 6); // indices 0..5 = #3..#8
+  if (s.length < 6) {
+    return { format: 'EFL_6_CHAMPIONSHIP', winnerId: s[0] ?? '', ties: [] };
+  }
+  const elim1 = simTie(s[2], s[5], false, 'Championship Playoff Eliminator 1 (#5 vs #8)');
+  const elim2 = simTie(s[3], s[4], false, 'Championship Playoff Eliminator 2 (#6 vs #7)');
+  const sf1 = simTie(s[0], elim2.winnerId, true, 'Championship Playoff Semifinal 1');
+  const sf2 = simTie(s[1], elim1.winnerId, true, 'Championship Playoff Semifinal 2');
+  const final = simTie(sf1.winnerId, sf2.winnerId, false, 'Championship Playoff Final (Wembley)');
+  return {
+    format: 'EFL_6_CHAMPIONSHIP',
+    winnerId: final.winnerId,
+    ties: [elim1, elim2, sf1, sf2, final],
+  };
+}
+
+/**
+ * EFL 4-Team Playoff (League One, League Two, Segunda División):
  * - 2-leg Semifinals (#1 seed vs #4 seed, #2 seed vs #3 seed)
  * - 1-leg Final (Wembley)
  */
@@ -448,6 +476,9 @@ function makePlayoffFixture(params: {
   awayClubId: string;
   roundLabel: string;
   playoffKey: string;
+  tieId?: string;
+  leg?: 1 | 2;
+  neutralVenue?: boolean;
   targetLeagueId?: string;
 }): Fixture {
   return {
@@ -460,8 +491,98 @@ function makePlayoffFixture(params: {
     played: false,
     roundLabel: params.roundLabel,
     playoffKey: params.playoffKey,
+    tieId: params.tieId,
+    leg: params.leg,
+    neutralVenue: params.neutralVenue,
     targetLeagueId: params.targetLeagueId,
   };
+}
+
+/**
+ * Creates a realistic 2-legged Home & Away playoff tie (Leg 1 at lowerSeed/firstHome,
+ * Leg 2 at higherSeed/secondHome on nextMatchday + 1; no away goals, penalties on aggregate tie).
+ */
+function makeTwoLegPlayoffFixtures(params: {
+  tieId: string;
+  leagueId: string;
+  stage: 'PROMOTION_PLAYOFF' | 'RELEGATION_PLAYOFF';
+  leg1Matchday: number;
+  leg1HomeClubId: string;
+  leg2HomeClubId: string;
+  roundLabel: string;
+  playoffKey: string;
+  targetLeagueId?: string;
+}): [Fixture, Fixture] {
+  return [
+    makePlayoffFixture({
+      id: `${params.tieId}-l1`,
+      leagueId: params.leagueId,
+      stage: params.stage,
+      matchday: params.leg1Matchday,
+      homeClubId: params.leg1HomeClubId,
+      awayClubId: params.leg2HomeClubId,
+      roundLabel: `${params.roundLabel} (Leg 1)`,
+      playoffKey: params.playoffKey,
+      tieId: params.tieId,
+      leg: 1,
+      neutralVenue: false,
+      targetLeagueId: params.targetLeagueId,
+    }),
+    makePlayoffFixture({
+      id: `${params.tieId}-l2`,
+      leagueId: params.leagueId,
+      stage: params.stage,
+      matchday: params.leg1Matchday + 1,
+      homeClubId: params.leg2HomeClubId,
+      awayClubId: params.leg1HomeClubId,
+      roundLabel: `${params.roundLabel} (Leg 2)`,
+      playoffKey: params.playoffKey,
+      tieId: params.tieId,
+      leg: 2,
+      neutralVenue: false,
+      targetLeagueId: params.targetLeagueId,
+    }),
+  ];
+}
+
+/**
+ * Determines the winner of either a single-leg playoff fixture or a 2-legged playoff tie
+ * (standard aggregate without away goals rule; Leg 2 penalties break ties).
+ */
+export function getPlayoffTieWinners(stageFixtures: Fixture[]): string[] {
+  const winners: string[] = [];
+  const handledTies = new Set<string>();
+
+  for (const f of stageFixtures) {
+    if (f.tieId) {
+      if (handledTies.has(f.tieId)) continue;
+      handledTies.add(f.tieId);
+      const leg1 = stageFixtures.find((x) => x.tieId === f.tieId && x.leg === 1);
+      const leg2 = stageFixtures.find((x) => x.tieId === f.tieId && x.leg === 2);
+      if (leg1 && leg2 && leg1.played && leg2.played) {
+        // leg2.homeClubId was away in leg1; leg2.awayClubId was home in leg1
+        const leg2HomeAgg = (leg2.homeGoals ?? 0) + (leg1.awayGoals ?? 0);
+        const leg2AwayAgg = (leg2.awayGoals ?? 0) + (leg1.homeGoals ?? 0);
+        if (leg2HomeAgg > leg2AwayAgg) {
+          winners.push(leg2.homeClubId);
+        } else if (leg2AwayAgg > leg2HomeAgg) {
+          winners.push(leg2.awayClubId);
+        } else if (leg2.penalties) {
+          winners.push(
+            leg2.penalties.home >= leg2.penalties.away ? leg2.homeClubId : leg2.awayClubId
+          );
+        } else {
+          // Higher seed (Leg 2 host) advances if no penalty data
+          winners.push(leg2.homeClubId);
+        }
+      } else if (f.played) {
+        winners.push(getFixtureWinnerAndLoser(f).winner);
+      }
+    } else if (f.played) {
+      winners.push(getFixtureWinnerAndLoser(f).winner);
+    }
+  }
+  return winners;
 }
 
 /**
@@ -491,9 +612,15 @@ export function generateNextInteractivePlayoffFixtures(params: {
     const lowerLeague = leagueMap.get(lowerCfg.leagueId);
     if (!lowerLeague) continue;
 
-    const format = lowerLeague.playoffFormat ?? lowerCfg.playoffFormat ?? 'NONE';
+    // Upgrade legacy saved eng-liga-2 to 2026-27 EFL Championship 6-team format automatically
+    const format =
+      lowerCfg.playoffFormat === 'EFL_6_CHAMPIONSHIP'
+        ? 'EFL_6_CHAMPIONSHIP'
+        : lowerLeague.playoffFormat ?? lowerCfg.playoffFormat ?? 'NONE';
     const promoPlayoffSpots =
-      lowerLeague.promotionPlayoffSpots ?? lowerCfg.promotionPlayoffSpots ?? 0;
+      format === 'EFL_6_CHAMPIONSHIP'
+        ? 6
+        : lowerLeague.promotionPlayoffSpots ?? lowerCfg.promotionPlayoffSpots ?? 0;
     if (format === 'NONE' || promoPlayoffSpots <= 0) continue;
 
     const upperCfg = getUpperLeagueConfig(tiers, lowerCfg);
@@ -524,81 +651,163 @@ export function generateNextInteractivePlayoffFixtures(params: {
       return list.length > 0 && list.every((f) => f.played);
     };
 
-    // 1) EFL 4-Team Playoff (Championship, League One, League Two, Segunda División, Primera Federación)
+    // 0) EFL Championship 2026-27 6-Team Playoff (#3-#4 Bye, #5v#8 & #6v#7 1-leg Elim, 2-leg SF, 1-leg Wembley Final)
+    if (format === 'EFL_6_CHAMPIONSHIP' && poPool.length >= 6) {
+      if (byKey('CHAMP_ELIM').length === 0) {
+        newFixtures.push(
+          makePlayoffFixture({
+            id: `${lowerCfg.leagueId}-po-elim1`,
+            leagueId: lowerCfg.leagueId,
+            stage: 'PROMOTION_PLAYOFF',
+            matchday: nextMatchday,
+            homeClubId: poPool[2].clubId, // #5 at home
+            awayClubId: poPool[5].clubId, // #8
+            roundLabel: `${lowerLeague.name} Eliminator 1 (#5 vs #8)`,
+            playoffKey: 'CHAMP_ELIM',
+            neutralVenue: false,
+            targetLeagueId: upperCfg.leagueId,
+          }),
+          makePlayoffFixture({
+            id: `${lowerCfg.leagueId}-po-elim2`,
+            leagueId: lowerCfg.leagueId,
+            stage: 'PROMOTION_PLAYOFF',
+            matchday: nextMatchday,
+            homeClubId: poPool[3].clubId, // #6 at home
+            awayClubId: poPool[4].clubId, // #7
+            roundLabel: `${lowerLeague.name} Eliminator 2 (#6 vs #7)`,
+            playoffKey: 'CHAMP_ELIM',
+            neutralVenue: false,
+            targetLeagueId: upperCfg.leagueId,
+          })
+        );
+      } else if (keyDone('CHAMP_ELIM') && byKey('CHAMP_SF').length === 0) {
+        const elims = byKey('CHAMP_ELIM');
+        const elimWinners = getPlayoffTieWinners(elims);
+        if (elimWinners.length >= 2) {
+          // 2-leg Semifinals: Eliminator winners host Leg 1; #3 & #4 host Leg 2!
+          newFixtures.push(
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf1`,
+              leagueId: lowerCfg.leagueId,
+              stage: 'PROMOTION_PLAYOFF',
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: elimWinners[1], // Winner (#6 vs #7) hosts Leg 1
+              leg2HomeClubId: poPool[0].clubId, // #3 hosts Leg 2
+              roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
+              playoffKey: 'CHAMP_SF',
+              targetLeagueId: upperCfg.leagueId,
+            }),
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf2`,
+              leagueId: lowerCfg.leagueId,
+              stage: 'PROMOTION_PLAYOFF',
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: elimWinners[0], // Winner (#5 vs #8) hosts Leg 1
+              leg2HomeClubId: poPool[1].clubId, // #4 hosts Leg 2
+              roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
+              playoffKey: 'CHAMP_SF',
+              targetLeagueId: upperCfg.leagueId,
+            })
+          );
+        }
+      } else if (keyDone('CHAMP_SF') && byKey('CHAMP_FINAL').length === 0) {
+        const sfWinners = getPlayoffTieWinners(byKey('CHAMP_SF'));
+        if (sfWinners.length >= 2) {
+          newFixtures.push(
+            makePlayoffFixture({
+              id: `${lowerCfg.leagueId}-po-final`,
+              leagueId: lowerCfg.leagueId,
+              stage: 'PROMOTION_PLAYOFF',
+              matchday: nextMatchday,
+              homeClubId: sfWinners[0],
+              awayClubId: sfWinners[1],
+              roundLabel: `${lowerLeague.name} Playoff Final (Wembley)`,
+              playoffKey: 'CHAMP_FINAL',
+              neutralVenue: true,
+              targetLeagueId: upperCfg.leagueId,
+            })
+          );
+        }
+      }
+      continue;
+    }
+
+    // 1) EFL 4-Team Playoff (League One, League Two: 2-leg SF + 1-leg Wembley Final; Spain Segunda/Primera Fed: 2-leg SF + 2-leg Final)
     if (format === 'EFL_4') {
+      const isTwoLegFinal = lowerCfg.leagueId.startsWith('esp-');
       const isDoubleBracket = promoPlayoffSpots >= 8 && poPool.length >= 8;
       if (isDoubleBracket) {
         // Two parallel 4-team brackets (e.g. Primera Federación: 8 teams -> 2 winners)
         if (byKey('EFL_SF_A').length === 0) {
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf-a1`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf-a1`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[0].clubId,
-              awayClubId: poPool[7].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[7].clubId,
+              leg2HomeClubId: poPool[0].clubId,
               roundLabel: `${lowerLeague.name} Playoff SF A1`,
               playoffKey: 'EFL_SF_A',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf-a2`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf-a2`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[3].clubId,
-              awayClubId: poPool[4].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[4].clubId,
+              leg2HomeClubId: poPool[3].clubId,
               roundLabel: `${lowerLeague.name} Playoff SF A2`,
               playoffKey: 'EFL_SF_A',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf-b1`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf-b1`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[1].clubId,
-              awayClubId: poPool[6].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[6].clubId,
+              leg2HomeClubId: poPool[1].clubId,
               roundLabel: `${lowerLeague.name} Playoff SF B1`,
               playoffKey: 'EFL_SF_B',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf-b2`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf-b2`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[2].clubId,
-              awayClubId: poPool[5].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[5].clubId,
+              leg2HomeClubId: poPool[2].clubId,
               roundLabel: `${lowerLeague.name} Playoff SF B2`,
               playoffKey: 'EFL_SF_B',
               targetLeagueId: upperCfg.leagueId,
             })
           );
         } else if (keyDone('EFL_SF_A') && keyDone('EFL_SF_B') && byKey('EFL_FINAL').length === 0) {
-          const sfA = byKey('EFL_SF_A');
-          const sfB = byKey('EFL_SF_B');
-          if (sfA.length >= 2 && sfB.length >= 2) {
+          const wA = getPlayoffTieWinners(byKey('EFL_SF_A'));
+          const wB = getPlayoffTieWinners(byKey('EFL_SF_B'));
+          if (wA.length >= 2 && wB.length >= 2) {
             newFixtures.push(
-              makePlayoffFixture({
-                id: `${lowerCfg.leagueId}-po-final-a`,
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-final-a`,
                 leagueId: lowerCfg.leagueId,
                 stage: 'PROMOTION_PLAYOFF',
-                matchday: nextMatchday,
-                homeClubId: getFixtureWinnerAndLoser(sfA[0]).winner,
-                awayClubId: getFixtureWinnerAndLoser(sfA[1]).winner,
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: wA[1],
+                leg2HomeClubId: wA[0],
                 roundLabel: `${lowerLeague.name} Playoff Final A`,
                 playoffKey: 'EFL_FINAL',
                 targetLeagueId: upperCfg.leagueId,
               }),
-              makePlayoffFixture({
-                id: `${lowerCfg.leagueId}-po-final-b`,
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-final-b`,
                 leagueId: lowerCfg.leagueId,
                 stage: 'PROMOTION_PLAYOFF',
-                matchday: nextMatchday,
-                homeClubId: getFixtureWinnerAndLoser(sfB[0]).winner,
-                awayClubId: getFixtureWinnerAndLoser(sfB[1]).winner,
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: wB[1],
+                leg2HomeClubId: wB[0],
                 roundLabel: `${lowerLeague.name} Playoff Final B`,
                 playoffKey: 'EFL_FINAL',
                 targetLeagueId: upperCfg.leagueId,
@@ -609,57 +818,75 @@ export function generateNextInteractivePlayoffFixtures(params: {
       } else if (poPool.length >= 4) {
         if (byKey('EFL_SF').length === 0) {
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf1`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf1`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[0].clubId,
-              awayClubId: poPool[3].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[3].clubId, // Lower seed hosts Leg 1
+              leg2HomeClubId: poPool[0].clubId, // Higher seed hosts Leg 2
               roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
               playoffKey: 'EFL_SF',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf2`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf2`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[1].clubId,
-              awayClubId: poPool[2].clubId,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: poPool[2].clubId,
+              leg2HomeClubId: poPool[1].clubId,
               roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
               playoffKey: 'EFL_SF',
               targetLeagueId: upperCfg.leagueId,
             })
           );
         } else if (keyDone('EFL_SF') && byKey('EFL_FINAL').length === 0) {
-          const sfs = byKey('EFL_SF');
-          if (sfs.length >= 2) {
-            newFixtures.push(
-              makePlayoffFixture({
-                id: `${lowerCfg.leagueId}-po-final`,
-                leagueId: lowerCfg.leagueId,
-                stage: 'PROMOTION_PLAYOFF',
-                matchday: nextMatchday,
-                homeClubId: getFixtureWinnerAndLoser(sfs[0]).winner,
-                awayClubId: getFixtureWinnerAndLoser(sfs[1]).winner,
-                roundLabel: `${lowerLeague.name} Playoff Final`,
-                playoffKey: 'EFL_FINAL',
-                targetLeagueId: upperCfg.leagueId,
-              })
-            );
+          const sfWinners = getPlayoffTieWinners(byKey('EFL_SF'));
+          if (sfWinners.length >= 2) {
+            if (isTwoLegFinal) {
+              newFixtures.push(
+                ...makeTwoLegPlayoffFixtures({
+                  tieId: `${lowerCfg.leagueId}-po-final`,
+                  leagueId: lowerCfg.leagueId,
+                  stage: 'PROMOTION_PLAYOFF',
+                  leg1Matchday: nextMatchday,
+                  leg1HomeClubId: sfWinners[1],
+                  leg2HomeClubId: sfWinners[0],
+                  roundLabel: `${lowerLeague.name} Playoff Final`,
+                  playoffKey: 'EFL_FINAL',
+                  targetLeagueId: upperCfg.leagueId,
+                })
+              );
+            } else {
+              newFixtures.push(
+                makePlayoffFixture({
+                  id: `${lowerCfg.leagueId}-po-final`,
+                  leagueId: lowerCfg.leagueId,
+                  stage: 'PROMOTION_PLAYOFF',
+                  matchday: nextMatchday,
+                  homeClubId: sfWinners[0],
+                  awayClubId: sfWinners[1],
+                  roundLabel: `${lowerLeague.name} Playoff Final (Wembley)`,
+                  playoffKey: 'EFL_FINAL',
+                  neutralVenue: true,
+                  targetLeagueId: upperCfg.leagueId,
+                })
+              );
+            }
           }
         }
       }
       continue;
     }
 
-    // 2) 6-Team Playoff (National League, NL North, NL South, Serie B)
+    // 2) 6-Team Playoff (National League, NL North, NL South: 1-leg; Serie B: 1-leg Prelim + 2-leg SF + 2-leg Final)
     if ((format === 'NL_6' || format === 'SERIE_B_6') && poPool.length >= 6) {
       // Serie B 15-point rule: #3 promotes directly without playoff
       if (format === 'SERIE_B_6' && poPool[0].points - poPool[1].points >= 15) {
         continue;
       }
+      const isSerieB = format === 'SERIE_B_6';
       if (byKey('NL_ELIM').length === 0) {
         newFixtures.push(
           makePlayoffFixture({
@@ -669,8 +896,11 @@ export function generateNextInteractivePlayoffFixtures(params: {
             matchday: nextMatchday,
             homeClubId: poPool[2].clubId,
             awayClubId: poPool[5].clubId,
-            roundLabel: `${lowerLeague.name} Playoff Eliminator 1`,
+            roundLabel: isSerieB
+              ? `${lowerLeague.name} Playoff Prelim 1 (#5 vs #8)`
+              : `${lowerLeague.name} Playoff Eliminator 1 (#4 vs #7)`,
             playoffKey: 'NL_ELIM',
+            neutralVenue: false,
             targetLeagueId: upperCfg.leagueId,
           }),
           makePlayoffFixture({
@@ -680,63 +910,111 @@ export function generateNextInteractivePlayoffFixtures(params: {
             matchday: nextMatchday,
             homeClubId: poPool[3].clubId,
             awayClubId: poPool[4].clubId,
-            roundLabel: `${lowerLeague.name} Playoff Eliminator 2`,
+            roundLabel: isSerieB
+              ? `${lowerLeague.name} Playoff Prelim 2 (#6 vs #7)`
+              : `${lowerLeague.name} Playoff Eliminator 2 (#5 vs #6)`,
             playoffKey: 'NL_ELIM',
+            neutralVenue: false,
             targetLeagueId: upperCfg.leagueId,
           })
         );
       } else if (keyDone('NL_ELIM') && byKey('NL_SF').length === 0) {
-        const elims = byKey('NL_ELIM');
-        if (elims.length >= 2) {
-          const w1 = getFixtureWinnerAndLoser(elims[0]).winner;
-          const w2 = getFixtureWinnerAndLoser(elims[1]).winner;
-          newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf1`,
-              leagueId: lowerCfg.leagueId,
-              stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[0].clubId,
-              awayClubId: w2,
-              roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
-              playoffKey: 'NL_SF',
-              targetLeagueId: upperCfg.leagueId,
-            }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf2`,
-              leagueId: lowerCfg.leagueId,
-              stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[1].clubId,
-              awayClubId: w1,
-              roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
-              playoffKey: 'NL_SF',
-              targetLeagueId: upperCfg.leagueId,
-            })
-          );
+        const elimWinners = getPlayoffTieWinners(byKey('NL_ELIM'));
+        if (elimWinners.length >= 2) {
+          const [w1, w2] = elimWinners;
+          if (isSerieB) {
+            newFixtures.push(
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-sf1`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: w2,
+                leg2HomeClubId: poPool[0].clubId,
+                roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
+                playoffKey: 'NL_SF',
+                targetLeagueId: upperCfg.leagueId,
+              }),
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-sf2`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: w1,
+                leg2HomeClubId: poPool[1].clubId,
+                roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
+                playoffKey: 'NL_SF',
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          } else {
+            newFixtures.push(
+              makePlayoffFixture({
+                id: `${lowerCfg.leagueId}-po-sf1`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                matchday: nextMatchday,
+                homeClubId: poPool[0].clubId,
+                awayClubId: w2,
+                roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
+                playoffKey: 'NL_SF',
+                neutralVenue: false,
+                targetLeagueId: upperCfg.leagueId,
+              }),
+              makePlayoffFixture({
+                id: `${lowerCfg.leagueId}-po-sf2`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                matchday: nextMatchday,
+                homeClubId: poPool[1].clubId,
+                awayClubId: w1,
+                roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
+                playoffKey: 'NL_SF',
+                neutralVenue: false,
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          }
         }
       } else if (keyDone('NL_SF') && byKey('NL_FINAL').length === 0) {
-        const sfs = byKey('NL_SF');
-        if (sfs.length >= 2) {
-          newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-final`,
-              leagueId: lowerCfg.leagueId,
-              stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: getFixtureWinnerAndLoser(sfs[0]).winner,
-              awayClubId: getFixtureWinnerAndLoser(sfs[1]).winner,
-              roundLabel: `${lowerLeague.name} Playoff Final`,
-              playoffKey: 'NL_FINAL',
-              targetLeagueId: upperCfg.leagueId,
-            })
-          );
+        const sfWinners = getPlayoffTieWinners(byKey('NL_SF'));
+        if (sfWinners.length >= 2) {
+          if (isSerieB) {
+            newFixtures.push(
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-final`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: sfWinners[1],
+                leg2HomeClubId: sfWinners[0],
+                roundLabel: `${lowerLeague.name} Playoff Final`,
+                playoffKey: 'NL_FINAL',
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          } else {
+            newFixtures.push(
+              makePlayoffFixture({
+                id: `${lowerCfg.leagueId}-po-final`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                matchday: nextMatchday,
+                homeClubId: sfWinners[0],
+                awayClubId: sfWinners[1],
+                roundLabel: `${lowerLeague.name} Playoff Final`,
+                playoffKey: 'NL_FINAL',
+                neutralVenue: true,
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          }
         }
       }
       continue;
     }
 
-    // 3) Serie C Playoff (Top 8 playoff qualifiers -> QF -> SF -> Final)
+    // 3) Serie C Playoff (Top 8 playoff qualifiers -> QF -> 2-leg SF -> 2-leg Final)
     if (format === 'SERIE_C_28' && poPool.length >= 8) {
       if (byKey('SC_QF').length === 0) {
         for (let i = 0; i < 4; i++) {
@@ -750,32 +1028,33 @@ export function generateNextInteractivePlayoffFixtures(params: {
               awayClubId: poPool[7 - i].clubId,
               roundLabel: `${lowerLeague.name} Playoff QF ${i + 1}`,
               playoffKey: 'SC_QF',
+              neutralVenue: false,
               targetLeagueId: upperCfg.leagueId,
             })
           );
         }
       } else if (keyDone('SC_QF') && byKey('SC_SF').length === 0) {
-        const qfs = byKey('SC_QF');
-        if (qfs.length >= 4) {
+        const qfWinners = getPlayoffTieWinners(byKey('SC_QF'));
+        if (qfWinners.length >= 4) {
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf1`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf1`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: getFixtureWinnerAndLoser(qfs[0]).winner,
-              awayClubId: getFixtureWinnerAndLoser(qfs[3]).winner,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: qfWinners[3],
+              leg2HomeClubId: qfWinners[0],
               roundLabel: `${lowerLeague.name} Playoff Semifinal 1`,
               playoffKey: 'SC_SF',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf2`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf2`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: getFixtureWinnerAndLoser(qfs[1]).winner,
-              awayClubId: getFixtureWinnerAndLoser(qfs[2]).winner,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: qfWinners[2],
+              leg2HomeClubId: qfWinners[1],
               roundLabel: `${lowerLeague.name} Playoff Semifinal 2`,
               playoffKey: 'SC_SF',
               targetLeagueId: upperCfg.leagueId,
@@ -783,16 +1062,16 @@ export function generateNextInteractivePlayoffFixtures(params: {
           );
         }
       } else if (keyDone('SC_SF') && byKey('SC_FINAL').length === 0) {
-        const sfs = byKey('SC_SF');
-        if (sfs.length >= 2) {
+        const sfWinners = getPlayoffTieWinners(byKey('SC_SF'));
+        if (sfWinners.length >= 2) {
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-final`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-final`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: getFixtureWinnerAndLoser(sfs[0]).winner,
-              awayClubId: getFixtureWinnerAndLoser(sfs[1]).winner,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: sfWinners[1],
+              leg2HomeClubId: sfWinners[0],
               roundLabel: `${lowerLeague.name} Playoff Final`,
               playoffKey: 'SC_FINAL',
               targetLeagueId: upperCfg.leagueId,
@@ -803,7 +1082,7 @@ export function generateNextInteractivePlayoffFixtures(params: {
       continue;
     }
 
-    // 4) Cross-Tier Relegation/Promotion Playoff (Germany & France)
+    // 4) Cross-Tier Relegation/Promotion Playoff (Germany: 2-leg Relegation; France: Ligue 2 R1->R2 + 2-leg Barrage)
     if (format === 'RELEGATION_2LEG') {
       const upperTable = getLeagueStandingsForPlayoff(upperCfg.leagueId, clubs, fixtures);
       const upperDirectReleg = Math.max(
@@ -814,7 +1093,7 @@ export function generateNextInteractivePlayoffFixtures(params: {
         upperTable[upperTable.length - upperDirectReleg - 1]?.clubId;
       if (!upperPlayoffClub || poPool.length === 0) continue;
 
-      // France Ligue 2 has a 3-team mini-playoff (#4 vs #5 -> winner vs #3 -> winner vs Ligue 1 #16)
+      // France Ligue 2 has a 3-team mini-playoff (#4 vs #5 -> winner vs #3 -> winner vs Ligue 1 #16 2-leg Barrage)
       if (promoPlayoffSpots >= 3 && poPool.length >= 3) {
         if (byKey('FRA_R1').length === 0) {
           newFixtures.push(
@@ -825,51 +1104,58 @@ export function generateNextInteractivePlayoffFixtures(params: {
               matchday: nextMatchday,
               homeClubId: poPool[1].clubId,
               awayClubId: poPool[2].clubId,
-              roundLabel: `${lowerLeague.name} Playoff R1`,
+              roundLabel: `${lowerLeague.name} Playoff R1 (#4 vs #5)`,
               playoffKey: 'FRA_R1',
+              neutralVenue: false,
               targetLeagueId: upperCfg.leagueId,
             })
           );
         } else if (keyDone('FRA_R1') && byKey('FRA_R2').length === 0) {
-          const r1Winner = getFixtureWinnerAndLoser(byKey('FRA_R1')[0]).winner;
-          newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-r2`,
-              leagueId: lowerCfg.leagueId,
-              stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: poPool[0].clubId,
-              awayClubId: r1Winner,
-              roundLabel: `${lowerLeague.name} Playoff R2`,
-              playoffKey: 'FRA_R2',
-              targetLeagueId: upperCfg.leagueId,
-            })
-          );
+          const r1Winner = getPlayoffTieWinners(byKey('FRA_R1'))[0];
+          if (r1Winner) {
+            newFixtures.push(
+              makePlayoffFixture({
+                id: `${lowerCfg.leagueId}-po-r2`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'PROMOTION_PLAYOFF',
+                matchday: nextMatchday,
+                homeClubId: poPool[0].clubId,
+                awayClubId: r1Winner,
+                roundLabel: `${lowerLeague.name} Playoff R2 (#3 vs Pemenang R1)`,
+                playoffKey: 'FRA_R2',
+                neutralVenue: false,
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          }
         } else if (keyDone('FRA_R2') && byKey('CROSS_REL_FINAL').length === 0) {
-          const challenger = getFixtureWinnerAndLoser(byKey('FRA_R2')[0]).winner;
-          newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-cross-final`,
-              leagueId: lowerCfg.leagueId,
-              stage: 'RELEGATION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: upperPlayoffClub,
-              awayClubId: challenger,
-              roundLabel: `Playoff ${upperCfg.name} / ${lowerLeague.name}`,
-              playoffKey: 'CROSS_REL_FINAL',
-              targetLeagueId: upperCfg.leagueId,
-            })
-          );
+          const challenger = getPlayoffTieWinners(byKey('FRA_R2'))[0];
+          if (challenger) {
+            newFixtures.push(
+              ...makeTwoLegPlayoffFixtures({
+                tieId: `${lowerCfg.leagueId}-po-cross-final`,
+                leagueId: lowerCfg.leagueId,
+                stage: 'RELEGATION_PLAYOFF',
+                leg1Matchday: nextMatchday,
+                leg1HomeClubId: challenger,
+                leg2HomeClubId: upperPlayoffClub,
+                roundLabel: `Barrage ${upperCfg.name} / ${lowerLeague.name}`,
+                playoffKey: 'CROSS_REL_FINAL',
+                targetLeagueId: upperCfg.leagueId,
+              })
+            );
+          }
         }
       } else if (byKey('CROSS_REL_FINAL').length === 0) {
+        // Germany Bundesliga #16 hosts Leg 1, 2. Bundesliga #3 hosts Leg 2
         newFixtures.push(
-          makePlayoffFixture({
-            id: `${lowerCfg.leagueId}-po-cross-final`,
+          ...makeTwoLegPlayoffFixtures({
+            tieId: `${lowerCfg.leagueId}-po-cross-final`,
             leagueId: lowerCfg.leagueId,
             stage: 'RELEGATION_PLAYOFF',
-            matchday: nextMatchday,
-            homeClubId: upperPlayoffClub,
-            awayClubId: poPool[0].clubId,
+            leg1Matchday: nextMatchday,
+            leg1HomeClubId: upperPlayoffClub,
+            leg2HomeClubId: poPool[0].clubId,
             roundLabel: `Playoff ${upperCfg.name} / ${lowerLeague.name}`,
             playoffKey: 'CROSS_REL_FINAL',
             targetLeagueId: upperCfg.leagueId,
@@ -879,7 +1165,7 @@ export function generateNextInteractivePlayoffFixtures(params: {
       continue;
     }
 
-    // 5) Netherlands Eerste Divisie 6-team + Eredivisie #16 Playoff
+    // 5) Netherlands Eerste Divisie 6-team + Eredivisie #16 Playoff (all 2-legged!)
     if (format === 'EERSTE_DIVISIE_PERIODS' && poPool.length >= 6) {
       const upperTable = getLeagueStandingsForPlayoff(upperCfg.leagueId, clubs, fixtures);
       const upperDirectReleg = Math.max(
@@ -891,65 +1177,63 @@ export function generateNextInteractivePlayoffFixtures(params: {
 
       if (byKey('NED_R1').length === 0) {
         newFixtures.push(
-          makePlayoffFixture({
-            id: `${lowerCfg.leagueId}-po-r1a`,
+          ...makeTwoLegPlayoffFixtures({
+            tieId: `${lowerCfg.leagueId}-po-r1a`,
             leagueId: lowerCfg.leagueId,
             stage: 'PROMOTION_PLAYOFF',
-            matchday: nextMatchday,
-            homeClubId: poPool[0].clubId,
-            awayClubId: poPool[5].clubId,
+            leg1Matchday: nextMatchday,
+            leg1HomeClubId: poPool[5].clubId,
+            leg2HomeClubId: poPool[0].clubId,
             roundLabel: 'Keuken Kampioen Playoff R1 (1)',
             playoffKey: 'NED_R1',
             targetLeagueId: upperCfg.leagueId,
           }),
-          makePlayoffFixture({
-            id: `${lowerCfg.leagueId}-po-r1b`,
+          ...makeTwoLegPlayoffFixtures({
+            tieId: `${lowerCfg.leagueId}-po-r1b`,
             leagueId: lowerCfg.leagueId,
             stage: 'PROMOTION_PLAYOFF',
-            matchday: nextMatchday,
-            homeClubId: poPool[1].clubId,
-            awayClubId: poPool[4].clubId,
+            leg1Matchday: nextMatchday,
+            leg1HomeClubId: poPool[4].clubId,
+            leg2HomeClubId: poPool[1].clubId,
             roundLabel: 'Keuken Kampioen Playoff R1 (2)',
             playoffKey: 'NED_R1',
             targetLeagueId: upperCfg.leagueId,
           }),
-          makePlayoffFixture({
-            id: `${lowerCfg.leagueId}-po-r1c`,
+          ...makeTwoLegPlayoffFixtures({
+            tieId: `${lowerCfg.leagueId}-po-r1c`,
             leagueId: lowerCfg.leagueId,
             stage: 'PROMOTION_PLAYOFF',
-            matchday: nextMatchday,
-            homeClubId: poPool[2].clubId,
-            awayClubId: poPool[3].clubId,
+            leg1Matchday: nextMatchday,
+            leg1HomeClubId: poPool[3].clubId,
+            leg2HomeClubId: poPool[2].clubId,
             roundLabel: 'Keuken Kampioen Playoff R1 (3)',
             playoffKey: 'NED_R1',
             targetLeagueId: upperCfg.leagueId,
           })
         );
       } else if (keyDone('NED_R1') && byKey('NED_SF').length === 0) {
-        const r1s = byKey('NED_R1');
-        if (r1s.length >= 3) {
-          const w1 = getFixtureWinnerAndLoser(r1s[0]).winner;
-          const w2 = getFixtureWinnerAndLoser(r1s[1]).winner;
-          const w3 = getFixtureWinnerAndLoser(r1s[2]).winner;
+        const r1Winners = getPlayoffTieWinners(byKey('NED_R1'));
+        if (r1Winners.length >= 3) {
+          const [w1, w2, w3] = r1Winners;
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf1`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf1`,
               leagueId: lowerCfg.leagueId,
               stage: 'RELEGATION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: eredivisie16,
-              awayClubId: w3,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: w3,
+              leg2HomeClubId: eredivisie16,
               roundLabel: 'Playoff Eredivisie Semifinal 1',
               playoffKey: 'NED_SF',
               targetLeagueId: upperCfg.leagueId,
             }),
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-sf2`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-sf2`,
               leagueId: lowerCfg.leagueId,
               stage: 'PROMOTION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: w1,
-              awayClubId: w2,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: w2,
+              leg2HomeClubId: w1,
               roundLabel: 'Playoff Eredivisie Semifinal 2',
               playoffKey: 'NED_SF',
               targetLeagueId: upperCfg.leagueId,
@@ -957,16 +1241,16 @@ export function generateNextInteractivePlayoffFixtures(params: {
           );
         }
       } else if (keyDone('NED_SF') && byKey('CROSS_REL_FINAL').length === 0) {
-        const sfs = byKey('NED_SF');
-        if (sfs.length >= 2) {
+        const sfWinners = getPlayoffTieWinners(byKey('NED_SF'));
+        if (sfWinners.length >= 2) {
           newFixtures.push(
-            makePlayoffFixture({
-              id: `${lowerCfg.leagueId}-po-cross-final`,
+            ...makeTwoLegPlayoffFixtures({
+              tieId: `${lowerCfg.leagueId}-po-cross-final`,
               leagueId: lowerCfg.leagueId,
               stage: 'RELEGATION_PLAYOFF',
-              matchday: nextMatchday,
-              homeClubId: getFixtureWinnerAndLoser(sfs[0]).winner,
-              awayClubId: getFixtureWinnerAndLoser(sfs[1]).winner,
+              leg1Matchday: nextMatchday,
+              leg1HomeClubId: sfWinners[1],
+              leg2HomeClubId: sfWinners[0],
               roundLabel: 'Playoff Eredivisie Final',
               playoffKey: 'CROSS_REL_FINAL',
               targetLeagueId: upperCfg.leagueId,
@@ -1045,9 +1329,12 @@ export function resolveCountryMultiTierSeason(params: {
     const upperCfg = upperCfgs[0];
     const upperLeague = leagueMap.get(upperCfg.leagueId);
     const upperTable = tableByLeague.get(upperCfg.leagueId) ?? [];
+    // Use Math.max so parallel lower divisions (e.g. ENG Tier 6 North + South -> 4 spots)
+    // always receive their full relegation slot count even on legacy saves.
     const upperDirectReleg = Math.max(
       0,
-      upperLeague?.relegationSpots ?? upperCfg.relegationSpots ?? 0
+      upperLeague?.relegationSpots ?? 0,
+      upperCfg.relegationSpots ?? 0
     );
     const upperRelegPlayoff = upperCfg.relegationPlayoffSpots ?? 0;
 
@@ -1070,9 +1357,14 @@ export function resolveCountryMultiTierSeason(params: {
         0,
         lowerLeague?.promotionSpots ?? lowerCfg.promotionSpots ?? 0
       );
-      const format = lowerLeague?.playoffFormat ?? lowerCfg.playoffFormat ?? 'NONE';
+      const format =
+        lowerCfg.playoffFormat === 'EFL_6_CHAMPIONSHIP'
+          ? 'EFL_6_CHAMPIONSHIP'
+          : lowerLeague?.playoffFormat ?? lowerCfg.playoffFormat ?? 'NONE';
       const promoPlayoffSpots =
-        lowerLeague?.promotionPlayoffSpots ?? lowerCfg.promotionPlayoffSpots ?? 0;
+        format === 'EFL_6_CHAMPIONSHIP'
+          ? 6
+          : lowerLeague?.promotionPlayoffSpots ?? lowerCfg.promotionPlayoffSpots ?? 0;
 
       const directIds = eligible.slice(0, directSpots).map((r) => r.clubId);
       for (const cid of directIds) {
@@ -1096,10 +1388,10 @@ export function resolveCountryMultiTierSeason(params: {
             : undefined;
         if (!upperPlayoffClub) continue;
 
-        const crossFinal = playedPo.find((f) => f.playoffKey === 'CROSS_REL_FINAL');
+        const crossFinals = playedPo.filter((f) => f.playoffKey === 'CROSS_REL_FINAL');
         let winnerId: string | undefined;
-        if (crossFinal) {
-          winnerId = getFixtureWinnerAndLoser(crossFinal).winner;
+        if (crossFinals.length > 0) {
+          winnerId = getPlayoffTieWinners(crossFinals)[0];
         } else if (format === 'EERSTE_DIVISIE_PERIODS') {
           const summary = resolveEersteDivisiePeriodsPlayoff(
             clubs.filter((c) => c.leagueId === lowerCfg.leagueId).map((c) => c.id),
@@ -1149,9 +1441,10 @@ export function resolveCountryMultiTierSeason(params: {
         continue;
       }
 
-      // Intra-tier playoff (EFL_4, NL_6, SERIE_B_6, SERIE_C_28)
+      // Intra-tier playoff (EFL_6_CHAMPIONSHIP, EFL_4, NL_6, SERIE_B_6, SERIE_C_28)
       const finalFixtures = playedPo.filter(
         (f) =>
+          f.playoffKey === 'CHAMP_FINAL' ||
           f.playoffKey === 'EFL_FINAL' ||
           f.playoffKey === 'NL_FINAL' ||
           f.playoffKey === 'SC_FINAL'
@@ -1159,13 +1452,16 @@ export function resolveCountryMultiTierSeason(params: {
 
       let winners: string[] = [];
       if (finalFixtures.length > 0) {
-        winners = finalFixtures.map((f) => getFixtureWinnerAndLoser(f).winner);
+        winners = getPlayoffTieWinners(finalFixtures);
       } else {
         // Fallback simulation if playoff fixtures were not generated
         const poIds = eligible
           .slice(directSpots, directSpots + promoPlayoffSpots)
           .map((r) => r.clubId);
-        if (format === 'EFL_4' && promoPlayoffSpots >= 8 && poIds.length >= 8) {
+        if (format === 'EFL_6_CHAMPIONSHIP') {
+          const w = resolveEfl6ChampionshipPlayoff(poIds, simTie).winnerId;
+          if (w) winners = [w];
+        } else if (format === 'EFL_4' && promoPlayoffSpots >= 8 && poIds.length >= 8) {
           const w1 = resolveEfl4Playoff([poIds[0], poIds[3], poIds[4], poIds[7]], simTie).winnerId;
           const w2 = resolveEfl4Playoff([poIds[1], poIds[2], poIds[5], poIds[6]], simTie).winnerId;
           winners = [w1, w2].filter(Boolean);
@@ -1197,8 +1493,24 @@ export function resolveCountryMultiTierSeason(params: {
       }
     }
 
-    // 2) Execute symmetric swaps between upperLeague and lowerCfgs
-    const allStandardPromos = [...lowerDirectPromos, ...lowerPlayoffPromos];
+    // 2) Execute symmetric swaps between upperLeague and lowerCfgs.
+    //    For parallel divisions (e.g. National League North & South -> 2 from North + 2 from South),
+    //    interleave per-division promotions so EVERY parallel division gets both direct & playoff slots!
+    const allStandardPromos: { lowerLeagueId: string; clubId: string }[] = [];
+    if (lowerCfgs.length > 1) {
+      const byDiv = lowerCfgs.map((cfg) => [
+        ...lowerDirectPromos.filter((p) => p.lowerLeagueId === cfg.leagueId),
+        ...lowerPlayoffPromos.filter((p) => p.lowerLeagueId === cfg.leagueId),
+      ]);
+      const maxLen = Math.max(0, ...byDiv.map((a) => a.length));
+      for (let idx = 0; idx < maxLen; idx++) {
+        for (const arr of byDiv) {
+          if (arr[idx]) allStandardPromos.push(arr[idx]);
+        }
+      }
+    } else {
+      allStandardPromos.push(...lowerDirectPromos, ...lowerPlayoffPromos);
+    }
     const directRelegCandidates =
       upperDirectReleg > 0
         ? upperTable.slice(-upperDirectReleg).map((r) => r.clubId)

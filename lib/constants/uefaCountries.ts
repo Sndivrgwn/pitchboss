@@ -100,9 +100,9 @@ export const UEFA_COUNTRIES: CountryConfig[] = [
         name: 'EFL Championship',
         clubCount: 24,
         promotionSpots: 2,
-        promotionPlayoffSpots: 4,
+        promotionPlayoffSpots: 6,
         relegationSpots: 3,
-        playoffFormat: 'EFL_4',
+        playoffFormat: 'EFL_6_CHAMPIONSHIP',
       },
       {
         tier: 3,

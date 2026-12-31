@@ -37,26 +37,44 @@ export function rollYouthPotentialByNation(
 ): YouthPotentialRollResult {
   const youthRating = getCountryYouthRating(countryCodeOrFifa);
   const clampedAcad = Math.max(1, Math.min(20, academyLevel));
-  const repBonus = Math.max(0, (clubReputation - 55) * 0.22);
-  const tierPenalty = Math.max(0, (tier - 1) * 2.5);
+  const clampedRep = Math.max(35, Math.min(99, clubReputation));
+  const repBonus = Math.max(0, (clampedRep - 55) * 0.22);
+  const tierPenalty = Math.max(0, (tier - 1) * 3.0);
+
+  // Club stature factor (0..1): big clubs (rep 82+, tier 1) have vastly better scouting & academy pipelines
+  const isEliteClub = clampedRep >= 82 && tier === 1;
+  const isStrongClub = clampedRep >= 73 && tier <= 2;
+  const repFactor = Math.max(0, Math.min(1, (clampedRep - 52) / 38)); // 0 at rep 52, ~1 at rep 90
 
   // Starting OVR at age 16-18
   const rawOvr =
-    42 +
-    youthRating * 0.18 +
-    clampedAcad * 0.55 +
+    41 +
+    youthRating * 0.16 +
+    clampedAcad * 0.48 +
     repBonus * 0.45 -
     tierPenalty +
     rand() * 5;
-  const maxStartOvr = youthRating >= 85 ? 74 : youthRating >= 70 ? 68 : 63;
+  const maxStartOvr = isEliteClub
+    ? 72
+    : isStrongClub
+    ? 67
+    : youthRating >= 85 && tier <= 2
+    ? 64
+    : youthRating >= 70
+    ? 62
+    : 59;
   const overall = Math.max(44, Math.min(maxStartOvr, Math.round(rawOvr)));
 
-  // Nation-based soft ceiling & wonderkid probabilities
+  // Nation-based soft ceiling & wonderkid probabilities (strictly gated by club stature & tier!)
   const isTopEuro = youthRating >= 88;
-  const isMidEuro = youthRating >= 72 && youthRating < 88 && !['jpn', 'kor'].includes(countryCodeOrFifa.toLowerCase());
+  const isMidEuro =
+    youthRating >= 72 &&
+    youthRating < 88 &&
+    !['jpn', 'kor'].includes(countryCodeOrFifa.toLowerCase());
   const isTopAsia = ['jpn', 'kor', 'irn', 'aus'].includes(countryCodeOrFifa.toLowerCase());
 
   const acadFactor = (clampedAcad - 1) / 19; // 0..1
+  const clubQuality = acadFactor * 0.55 + repFactor * 0.45;
   let minPot: number;
   let maxPot: number;
   let wonderkidChance: number;
@@ -64,48 +82,70 @@ export function rollYouthPotentialByNation(
   let wonderkidMax: number;
 
   if (isTopEuro) {
-    minPot = Math.round(62 + acadFactor * 12 + repBonus * 0.35 - tierPenalty * 0.6);
-    maxPot = Math.round(74 + acadFactor * 12 + repBonus * 0.4 - tierPenalty * 0.5);
-    wonderkidChance = 0.008 + acadFactor * 0.055; // 0.8% .. 6.3%
-    wonderkidMin = 87;
-    wonderkidMax = 95;
+    minPot = Math.round(58 + clubQuality * 12 + repBonus * 0.3 - tierPenalty * 0.7);
+    maxPot = Math.round(69 + clubQuality * 12 + repBonus * 0.35 - tierPenalty * 0.65);
+    if (isEliteClub) {
+      wonderkidChance = 0.012 + acadFactor * 0.032; // 1.2% .. 4.4% at elite giants
+      wonderkidMin = 86;
+      wonderkidMax = 93;
+      // Ultra-rare generational talent (94..95) ONLY at elite Tier 1 giants
+      if (rand() < 0.0012 + acadFactor * 0.0025) {
+        const pot = Math.max(overall + 8, 94 + (rand() < 0.25 ? 1 : 0));
+        return { overall, potential: pot, isGenerationalWonderkid: true };
+      }
+    } else if (isStrongClub) {
+      wonderkidChance = 0.005 + acadFactor * 0.016; // 0.5% .. 2.1%
+      wonderkidMin = 82;
+      wonderkidMax = 88;
+    } else {
+      // Lower-tier / small-rep clubs in Top Euro nations: rare gem up to 80-84, never 90+
+      wonderkidChance = 0.0015 + acadFactor * 0.006;
+      wonderkidMin = Math.max(72, 80 - Math.min(8, (tier - 1) * 2));
+      wonderkidMax = Math.max(76, 84 - Math.min(8, (tier - 1) * 2));
+    }
   } else if (isTopAsia) {
-    // Japan / Korea / Iran / Australia: realistic European-caliber stars 78-84; 85-87 generational & rare
-    minPot = Math.round(58 + acadFactor * 10 + repBonus * 0.25 - tierPenalty * 0.5);
-    maxPot = Math.round(68 + acadFactor * 10 + repBonus * 0.3 - tierPenalty * 0.4);
-    wonderkidChance = 0.002 + acadFactor * 0.018; // 0.2% .. 2.0%
-    wonderkidMin = 79;
-    wonderkidMax = 84;
-    // Ultra-rare once-in-a-decade Asian superstar (Son / Kubo / Mitoma ceiling: 85-87)
-    if (rand() < 0.0008 + acadFactor * 0.003) {
-      const pot = Math.max(overall + 6, 85 + Math.floor(rand() * 3)); // 85..87
+    // Japan / Korea / Iran / Australia: realistic European-caliber stars 77-83; 84-86 generational & rare
+    minPot = Math.round(55 + clubQuality * 10 + repBonus * 0.2 - tierPenalty * 0.5);
+    maxPot = Math.round(65 + clubQuality * 10 + repBonus * 0.25 - tierPenalty * 0.45);
+    wonderkidChance = 0.0015 + clubQuality * 0.012;
+    wonderkidMin = 77;
+    wonderkidMax = 82;
+    if (rand() < 0.0005 + acadFactor * 0.0015) {
+      const pot = Math.max(overall + 6, 83 + Math.floor(rand() * 4)); // 83..86
       return { overall, potential: pot, isGenerationalWonderkid: true };
     }
   } else if (isMidEuro) {
-    minPot = Math.round(58 + acadFactor * 11 + repBonus * 0.3 - tierPenalty * 0.5);
-    maxPot = Math.round(70 + acadFactor * 11 + repBonus * 0.35 - tierPenalty * 0.4);
-    wonderkidChance = 0.004 + acadFactor * 0.03; // 0.4% .. 3.4%
-    wonderkidMin = 82;
-    wonderkidMax = 89;
+    // Mid-Europe (Poland, Czechia, Ukraine, Sweden, Russia, Turkey, Belgium, etc.)
+    minPot = Math.round(55 + clubQuality * 10 + repBonus * 0.22 - tierPenalty * 0.55);
+    maxPot = Math.round(65 + clubQuality * 10 + repBonus * 0.25 - tierPenalty * 0.5);
+    if (isStrongClub) {
+      wonderkidChance = 0.003 + acadFactor * 0.012;
+      wonderkidMin = 80;
+      wonderkidMax = 86;
+    } else {
+      wonderkidChance = 0.001 + acadFactor * 0.005;
+      wonderkidMin = 76;
+      wonderkidMax = 82;
+    }
   } else if (youthRating >= 50) {
-    // Developing Asia / ASEAN / Small Europe (IDN, THA, SAU, VIE, MAS, etc.)
-    minPot = Math.round(53 + acadFactor * 9 + repBonus * 0.2 - tierPenalty * 0.5);
-    maxPot = Math.round(63 + acadFactor * 9 + repBonus * 0.25 - tierPenalty * 0.4);
-    wonderkidChance = 0.002 + acadFactor * 0.015; // 0.2% .. 1.7%
-    wonderkidMin = 74;
-    wonderkidMax = 80;
-    // Ultra-rare once-in-a-generation talent (81..84) — never floods 85+
-    if (rand() < 0.0005 + acadFactor * 0.002) {
-      const pot = Math.max(overall + 6, 81 + Math.floor(rand() * 4)); // 81..84
+    // Developing Asia / ASEAN / Small Europe (Azerbaijan, IDN, THA, SAU, etc.)
+    minPot = Math.round(51 + clubQuality * 8 + repBonus * 0.15 - tierPenalty * 0.5);
+    maxPot = Math.round(61 + clubQuality * 8 + repBonus * 0.2 - tierPenalty * 0.45);
+    wonderkidChance = 0.0012 + clubQuality * 0.008;
+    wonderkidMin = 73;
+    wonderkidMax = 78;
+    // Ultra-rare once-in-a-generation talent (79..82) — never floods 85+
+    if (rand() < 0.0003 + acadFactor * 0.001) {
+      const pot = Math.max(overall + 6, 79 + Math.floor(rand() * 4)); // 79..82
       return { overall, potential: pot, isGenerationalWonderkid: true };
     }
   } else {
     // Very small football nations (youthRating < 50)
-    minPot = Math.round(48 + acadFactor * 8 - tierPenalty * 0.4);
-    maxPot = Math.round(58 + acadFactor * 8 - tierPenalty * 0.3);
-    wonderkidChance = 0.001 + acadFactor * 0.008;
-    wonderkidMin = 68;
-    wonderkidMax = 75;
+    minPot = Math.round(47 + clubQuality * 7 - tierPenalty * 0.4);
+    maxPot = Math.round(56 + clubQuality * 7 - tierPenalty * 0.35);
+    wonderkidChance = 0.0008 + acadFactor * 0.004;
+    wonderkidMin = 67;
+    wonderkidMax = 73;
   }
 
   const safeMin = Math.max(overall + 2, minPot);
@@ -120,7 +160,21 @@ export function rollYouthPotentialByNation(
   }
 
   const rolled = safeMin + Math.floor(rand() * (safeMax - safeMin + 1));
-  const hardCeiling = isTopEuro ? 94 : isMidEuro ? 89 : isTopAsia ? 85 : youthRating >= 50 ? 81 : 76;
+  const hardCeiling = isTopEuro
+    ? isEliteClub
+      ? 90
+      : isStrongClub
+      ? 85
+      : Math.max(72, 81 - (tier - 1) * 2)
+    : isMidEuro
+    ? isStrongClub
+      ? 83
+      : 78
+    : isTopAsia
+    ? 82
+    : youthRating >= 50
+    ? 77
+    : 72;
   return {
     overall,
     potential: Math.max(overall + 2, Math.min(hardCeiling, rolled)),
@@ -438,4 +492,164 @@ export function evaluateCrossContinentWillingness(
   }
 
   return { willing: true };
+}
+
+export type ContinentalStageReached = 'GROUP' | 'KO' | 'SF' | 'FINAL' | 'CHAMPION';
+
+export interface ClubReputationSeasonContext {
+  club: Club;
+  /** Previous season leagueId (before promotion/relegation swaps) */
+  leagueIdBefore: string;
+  leagueRank?: number;
+  totalTeams?: number;
+  promoted: boolean;
+  relegated: boolean;
+  wonLeague: boolean;
+  wonDomesticCup: boolean;
+  continentalTier?: 1 | 2 | 3;
+  continentalStageReached?: ContinentalStageReached;
+}
+
+export interface ClubReputationUpdateResult {
+  oldReputation: number;
+  newReputation: number;
+  delta: number;
+  reasons: string[];
+}
+
+/**
+ * Computes realistic end-of-season Club Reputation evolution (User + AI parity).
+ * - Rewards promotions, league titles, domestic cups, and continental runs (UCL/UEL/UECL & ACLE/ACL2/ACGL)
+ *   so a lower-league club climbing to the top flight & Europe genuinely grows into a world-class brand.
+ * - Applies gentle organic decay when big clubs suffer relegation or repeated bottom-half finishes.
+ * - Dampens gains at 88+ so reaching 95–99 requires sustained multi-season dominance.
+ */
+export function computeEndOfSeasonClubReputationUpdate(
+  ctx: ClubReputationSeasonContext
+): ClubReputationUpdateResult {
+  const oldRep = Math.max(35, Math.min(99, Math.round(ctx.club.reputation)));
+  const country = getCountryByLeagueId(ctx.leagueIdBefore);
+  const conf = getCountryConfederation(country);
+  const econ = getCountryEconomyIndex(country.code);
+  const tier = getLeagueTierNumber(ctx.leagueIdBefore);
+
+  let delta = 0;
+  const reasons: string[] = [];
+
+  // 1) Promotion / Relegation
+  if (ctx.promoted) {
+    const gain = oldRep < 70 ? 3 : 2;
+    delta += gain;
+    reasons.push(`Promosi (+${gain})`);
+  } else if (ctx.relegated) {
+    const drop = oldRep > 65 ? -3 : -2;
+    delta += drop;
+    reasons.push(`Degradasi (${drop})`);
+  }
+
+  // 2) League Title & Standing Performance
+  if (ctx.wonLeague) {
+    const titleGain =
+      tier === 1 && econ >= 0.55
+        ? 3
+        : tier === 1 && econ >= 0.25
+        ? 2
+        : 1;
+    delta += titleGain;
+    reasons.push(`Juara Liga (+${titleGain})`);
+  } else if (ctx.leagueRank && ctx.totalTeams && ctx.totalTeams >= 8) {
+    // Top-4 finish boost for rising clubs in Tier 1
+    const naturalTop4Cap =
+      conf === 'UEFA'
+        ? econ >= 0.55
+          ? 87
+          : econ >= 0.25
+          ? 80
+          : 73
+        : econ >= 0.25
+        ? 78
+        : 71;
+    if (tier === 1 && ctx.leagueRank <= 4 && oldRep < naturalTop4Cap) {
+      delta += 1;
+      reasons.push(`Finis Papan Atas #${ctx.leagueRank} (+1)`);
+    }
+    // Gentle organic decay when established big clubs underperform badly
+    if (!ctx.relegated && tier === 1) {
+      if (oldRep >= 82 && ctx.leagueRank > Math.ceil(ctx.totalTeams * 0.55)) {
+        delta -= 1;
+        reasons.push(`Performa Liga Menurun (-1)`);
+      } else if (oldRep >= 74 && ctx.leagueRank > Math.ceil(ctx.totalTeams * 0.78)) {
+        delta -= 1;
+        reasons.push(`Finis Papan Bawah (-1)`);
+      }
+    }
+  }
+
+  // 3) Domestic Cup
+  if (ctx.wonDomesticCup) {
+    const cupGain = econ >= 0.3 ? 2 : 1;
+    delta += cupGain;
+    reasons.push(`Juara Piala Domestik (+${cupGain})`);
+  }
+
+  // 4) Continental Performance (UCL/UEL/UECL or ACLE/ACL2/ACGL)
+  if (ctx.continentalTier && ctx.continentalStageReached) {
+    const isUefa = conf === 'UEFA';
+    let contGain = 0;
+    if (ctx.continentalTier === 1) {
+      // UCL / ACLE
+      if (ctx.continentalStageReached === 'CHAMPION') contGain = isUefa ? 4 : 3;
+      else if (ctx.continentalStageReached === 'FINAL') contGain = isUefa ? 3 : 2;
+      else if (ctx.continentalStageReached === 'SF') contGain = isUefa ? 2 : 1;
+      else if (oldRep < (isUefa ? 85 : 78)) contGain = 1;
+    } else if (ctx.continentalTier === 2) {
+      // UEL / ACL2
+      if (ctx.continentalStageReached === 'CHAMPION') contGain = isUefa ? 3 : 2;
+      else if (ctx.continentalStageReached === 'FINAL' || ctx.continentalStageReached === 'SF') {
+        contGain = isUefa ? 2 : 1;
+      } else if (oldRep < (isUefa ? 78 : 72)) contGain = 1;
+    } else {
+      // UECL / ACGL
+      if (ctx.continentalStageReached === 'CHAMPION') contGain = isUefa ? 2 : 1;
+      else if (
+        (ctx.continentalStageReached === 'FINAL' || ctx.continentalStageReached === 'SF') &&
+        oldRep < (isUefa ? 76 : 70)
+      ) {
+        contGain = 1;
+      }
+    }
+    if (contGain > 0) {
+      delta += contGain;
+      const compLabel = isUefa
+        ? ctx.continentalTier === 1
+          ? 'UCL'
+          : ctx.continentalTier === 2
+          ? 'UEL'
+          : 'UECL'
+        : ctx.continentalTier === 1
+        ? 'ACLE'
+        : ctx.continentalTier === 2
+        ? 'ACL2'
+        : 'ACGL';
+      reasons.push(`Prestasi ${compLabel} (+${contGain})`);
+    }
+  }
+
+  // 5) Diminishing returns at elite reputation (88+) so 95-99 requires a genuine dynasty
+  if (delta > 0 && oldRep >= 90) {
+    delta = Math.min(2, Math.max(1, Math.ceil(delta * 0.45)));
+  } else if (delta > 0 && oldRep >= 86) {
+    delta = Math.min(3, Math.max(1, Math.ceil(delta * 0.7)));
+  }
+
+  const maxGain = oldRep >= 85 ? 4 : 6;
+  delta = Math.max(-4, Math.min(maxGain, delta));
+
+  const newRep = Math.max(35, Math.min(99, oldRep + delta));
+  return {
+    oldReputation: oldRep,
+    newReputation: newRep,
+    delta: newRep - oldRep,
+    reasons,
+  };
 }

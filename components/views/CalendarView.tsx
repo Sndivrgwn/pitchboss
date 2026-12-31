@@ -260,7 +260,9 @@ export function CalendarView() {
           season,
           um.matchdayTrigger,
           tourn.id === 'UEFA_SUPER_CUP' ? 'UCL' : tourn.id,
-          userLeagueTotalMatchdays
+          userLeagueTotalMatchdays,
+          um.stage,
+          um.leg
         );
         let outcome: 'W' | 'D' | 'L' | undefined;
         let scoreText: string | undefined;

@@ -38,6 +38,9 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       f.stage === 'FINAL' ||
       f.stage === 'PROMOTION_PLAYOFF' ||
       f.stage === 'RELEGATION_PLAYOFF';
+    const isTwoLeg = f.leg === 1 || f.leg === 2;
+    const isNeutralVenue = f.neutralVenue ?? (isPlayoff && !isTwoLeg && f.stage === 'FINAL');
+    const allowPens = isPlayoff && f.leg !== 1;
     const skipPlayerDeltas = detailedSet !== null && !detailedSet.has(f.leagueId);
 
     const res = simulateMatchWeightedFast(
@@ -46,8 +49,8 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       squadsByClubId[homeClub.id] ?? [],
       squadsByClubId[awayClub.id] ?? [],
       {
-        neutralVenue: isPlayoff,
-        allowPenalties: isPlayoff,
+        neutralVenue: isNeutralVenue,
+        allowPenalties: allowPens,
         skipPlayerDeltas,
       }
     );

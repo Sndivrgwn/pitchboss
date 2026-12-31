@@ -42,13 +42,15 @@ export interface UefaMatch {
   loserDropTo?: UefaDropDestination;
 }
 
+export type UefaQualifyingPhase = 'Q1' | 'Q2' | 'Q3' | 'PLAYOFF' | 'LEAGUE_PHASE_DRAWN';
+
 export interface UefaTournament {
   id: UefaCompetitionId;
   name: string;
   shortName: string;
   tier: 1 | 2 | 3;
   season: string;
-  /** 36 clubs participating in the Swiss League Phase */
+  /** 36 clubs participating in the Swiss League Phase (populated in September after Qualifying Play-offs) */
   leaguePhaseClubIds: string[];
   /** Clubs that entered League Phase directly via league rank/coefficient */
   directClubIds?: string[];
@@ -56,6 +58,10 @@ export interface UefaTournament {
   qualifiedViaQualifyingIds?: string[];
   /** Clubs that dropped down from a higher UEFA competition (UCL->UEL or UEL->UECL) */
   droppedFromHigherIds?: string[];
+  /** Current qualifying phase state (Q1 -> Q2 -> Q3 -> PLAYOFF -> LEAGUE_PHASE_DRAWN) */
+  qualifyingPhase?: UefaQualifyingPhase;
+  /** Active qualifying pool of clubs still competing for League Phase slots */
+  qualifyingPoolClubIds?: string[];
   matches: UefaMatch[];
   championId?: string;
   runnerUpId?: string;
@@ -217,7 +223,7 @@ export function generateUefaLeaguePhaseMatches(
   for (const id of ring) playedAgainst.set(id, new Set([id]));
 
   const triggers =
-    matchesPerTeam === 8 ? [4, 6, 8, 10, 12, 14, 18, 20] : [5, 7, 9, 11, 13, 15];
+    matchesPerTeam === 8 ? [5, 7, 9, 11, 13, 15, 19, 21] : [6, 8, 10, 12, 14, 16];
   const matches: UefaMatch[] = [];
 
   for (let round = 0; round < matchesPerTeam; round++) {
@@ -280,23 +286,127 @@ export function generateUefaLeaguePhaseMatches(
   return matches;
 }
 
+function makePlayableQualifyingTwoLegTie(
+  compId: UefaCompetitionId,
+  stage: UefaStage,
+  roundName: string,
+  tieIdx: number,
+  homeId: string,
+  awayId: string,
+  matchdayTrigger: number,
+  loserDropTo: UefaDropDestination
+): [UefaMatch, UefaMatch] {
+  const tieId = `${compId}-${stage}-t${tieIdx + 1}`;
+  return [
+    {
+      id: `${tieId}-l1`,
+      competitionId: compId,
+      stage,
+      roundName: `${roundName} (Leg 1)`,
+      tieId,
+      leg: 1,
+      matchdayTrigger,
+      homeClubId: homeId,
+      awayClubId: awayId,
+      played: false,
+      loserDropTo,
+    },
+    {
+      id: `${tieId}-l2`,
+      competitionId: compId,
+      stage,
+      roundName: `${roundName} (Leg 2)`,
+      tieId,
+      leg: 2,
+      matchdayTrigger,
+      homeClubId: awayId,
+      awayClubId: homeId,
+      played: false,
+      loserDropTo,
+    },
+  ];
+}
+
+const UEFA_QUAL_STAGES: ('Q1' | 'Q2' | 'Q3' | 'PLAYOFF')[] = ['Q1', 'Q2', 'Q3', 'PLAYOFF'];
+
+function computeQualRoundPairs(
+  currLen: number,
+  targetFinal: number,
+  stageIdx: number,
+  totalStages: number
+): number {
+  const neededElim = Math.max(0, currLen - targetFinal);
+  if (neededElim <= 0) return 0;
+  const isLastStage = stageIdx === totalStages - 1;
+  if (isLastStage) {
+    return Math.min(Math.floor(currLen / 2), neededElim);
+  }
+  const idealForFinalRound = Math.min(currLen, targetFinal * 2);
+  const excessBeforePlayoff = currLen - idealForFinalRound;
+  if (excessBeforePlayoff <= 0) return 0;
+  const remainingPrePlayoff = totalStages - 1 - stageIdx;
+  return Math.min(
+    Math.floor(currLen / 2),
+    Math.ceil(excessBeforePlayoff / remainingPrePlayoff)
+  );
+}
+
+function scheduleQualifyingStageMatches(
+  tourn: UefaTournament,
+  stage: UefaStage,
+  stageIdx: number,
+  matchdayTrigger: number,
+  clubMap: Map<string, Club>,
+  loserDropTo: UefaDropDestination
+): UefaMatch[] {
+  const directCount = (tourn.directClubIds ?? []).length;
+  const targetSlots = Math.max(0, 36 - directCount);
+  const pool = [...(tourn.qualifyingPoolClubIds ?? [])].sort(
+    (a, b) => (clubMap.get(b)?.reputation ?? 60) - (clubMap.get(a)?.reputation ?? 60)
+  );
+  const pairsCount = computeQualRoundPairs(pool.length, targetSlots, stageIdx, UEFA_QUAL_STAGES.length);
+  if (pairsCount <= 0) return [];
+  const byeCount = pool.length - pairsCount * 2;
+  const playing = pool.slice(byeCount);
+  const generated: UefaMatch[] = [];
+  for (let i = 0; i < pairsCount; i++) {
+    generated.push(
+      ...makePlayableQualifyingTwoLegTie(
+        tourn.id,
+        stage,
+        `${tourn.shortName} ${stage}`,
+        i,
+        playing[i],
+        playing[playing.length - 1 - i],
+        matchdayTrigger,
+        loserDropTo
+      )
+    );
+  }
+  return generated;
+}
+
 /**
  * Generates full UEFA season competitions (UCL, UEL, UECL + UEFA Super Cup) across all 55 UEFA associations:
- * 1) Runs full Qualifying Rounds (Q1 -> Q2 -> Q3 -> Play-off) with Champions/League Path & authentic drop-downs (UCL -> UEL -> UECL).
- * 2) Populates exact 36-team League Phases for UCL (8 matches), UEL (8 matches), UECL (6 matches) with Country Protection.
- * 3) Schedules the UEFA Super Cup (UCL holder vs UEL holder).
+ * - Uses actual previous-season league standings (`uefaLeagueRankings`) for every simulated country
+ *   (falling back to club reputation only for non-simulated countries).
+ * - By default (`autoSimQualifying = false`), schedules live PLAYABLE Qualifying Rounds in July–August
+ *   (Q1 -> Q2 -> Q3 -> PLAYOFF), followed by the September 36-team League Phase Draw & kickoff!
  */
 export function generateUefaTournaments(
   season: string,
   allClubs: Club[],
   coeffHistory: UefaCoefficientHistory = createInitialUefaCoefficients(),
   prevHolders?: { uclWinnerId?: string; uelWinnerId?: string },
-  rand: () => number = Math.random
+  rand: () => number = Math.random,
+  uefaLeagueRankings?: Record<string, string[]>,
+  autoSimQualifying = false
 ): UefaSeasonBundle {
   const clubMap = new Map(allClubs.map((c) => [c.id, c]));
   const rankings = computeUefaCoefficientRankings(coeffHistory);
 
-  // Rank Tier-1 clubs per UEFA country by reputation (or previous standings)
+  // Rank Tier-1 clubs per UEFA country by actual previous-season league finish (when available),
+  // falling back to reputation for non-simulated leagues.
   const clubsByCountry = new Map<string, Club[]>();
   for (const c of allClubs) {
     const ct = getCountryByLeagueId(c.leagueId);
@@ -306,8 +416,21 @@ export function generateUefaTournaments(
     arr.push(c);
     clubsByCountry.set(ct.code, arr);
   }
-  for (const arr of clubsByCountry.values()) {
-    arr.sort((a, b) => b.reputation - a.reputation);
+  for (const [cc, arr] of clubsByCountry.entries()) {
+    const standingOrder = uefaLeagueRankings?.[`${cc}-liga-1`];
+    if (standingOrder && standingOrder.length > 0) {
+      const rankIdx = new Map(standingOrder.map((id, idx) => [id, idx]));
+      arr.sort((a, b) => {
+        const ra = rankIdx.get(a.id);
+        const rb = rankIdx.get(b.id);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return b.reputation - a.reputation;
+      });
+    } else {
+      arr.sort((a, b) => b.reputation - a.reputation);
+    }
   }
 
   const uclDirect: string[] = [];
@@ -339,6 +462,128 @@ export function generateUefaTournaments(
     ueclQualPool.push(...take(row.slots.ueclQualifying));
   }
 
+  const scHome = prevHolders?.uclWinnerId ?? uclDirect[0] ?? uclQualPool[0];
+  const scAway = prevHolders?.uelWinnerId ?? uelDirect[0] ?? uelQualPool[0];
+  const superCup: UefaTournament = {
+    id: 'UEFA_SUPER_CUP',
+    name: 'UEFA Super Cup',
+    shortName: 'USC',
+    tier: 1,
+    season,
+    leaguePhaseClubIds: [scHome, scAway].filter(Boolean),
+    qualifyingPhase: 'LEAGUE_PHASE_DRAWN',
+    matches: [
+      {
+        id: `UEFA_SUPER_CUP-final-${season}`,
+        competitionId: 'UEFA_SUPER_CUP',
+        stage: 'FINAL',
+        roundName: 'UEFA Super Cup',
+        neutralVenue: true,
+        matchdayTrigger: 1,
+        homeClubId: scHome,
+        awayClubId: scAway,
+        played: false,
+      },
+    ],
+    prizeParticipationEur: 4_000_000,
+    prizeWinEur: 1_000_000,
+    prizeDrawEur: 0,
+    prizeR16Eur: 0,
+    prizeQfEur: 0,
+    prizeSfEur: 0,
+    prizeRunnerUpEur: 4_000_000,
+    prizeChampionEur: 5_000_000,
+  };
+
+  if (!autoSimQualifying) {
+    // Live playable July–August Qualifying Phase!
+    // Schedule Q1 now (matchdayTrigger: 1); Q2 (2), Q3 (3), PLAYOFF (4), and the September
+    // 36-team League Phase Draw will progress dynamically as each round finishes.
+    const ucl: UefaTournament = {
+      id: 'UCL',
+      name: 'UEFA Champions League',
+      shortName: 'UCL',
+      tier: 1,
+      season,
+      leaguePhaseClubIds: [],
+      directClubIds: [...uclDirect],
+      qualifiedViaQualifyingIds: [],
+      droppedFromHigherIds: [],
+      qualifyingPhase: 'Q1',
+      qualifyingPoolClubIds: [...uclQualPool],
+      matches: [],
+      prizeParticipationEur: 18_620_000,
+      prizeWinEur: 2_100_000,
+      prizeDrawEur: 700_000,
+      prizeR16Eur: 11_000_000,
+      prizeQfEur: 12_500_000,
+      prizeSfEur: 15_000_000,
+      prizeRunnerUpEur: 18_500_000,
+      prizeChampionEur: 25_000_000,
+    };
+
+    const uel: UefaTournament = {
+      id: 'UEL',
+      name: 'UEFA Europa League',
+      shortName: 'UEL',
+      tier: 2,
+      season,
+      leaguePhaseClubIds: [],
+      directClubIds: [...uelDirect],
+      qualifiedViaQualifyingIds: [],
+      droppedFromHigherIds: [],
+      qualifyingPhase: 'Q1',
+      qualifyingPoolClubIds: [...uelQualPool],
+      matches: [],
+      prizeParticipationEur: 4_310_000,
+      prizeWinEur: 450_000,
+      prizeDrawEur: 150_000,
+      prizeR16Eur: 1_750_000,
+      prizeQfEur: 2_500_000,
+      prizeSfEur: 4_200_000,
+      prizeRunnerUpEur: 7_000_000,
+      prizeChampionEur: 13_000_000,
+    };
+
+    const uecl: UefaTournament = {
+      id: 'UECL',
+      name: 'UEFA Conference League',
+      shortName: 'UECL',
+      tier: 3,
+      season,
+      leaguePhaseClubIds: [],
+      directClubIds: [],
+      qualifiedViaQualifyingIds: [],
+      droppedFromHigherIds: [],
+      qualifyingPhase: 'Q1',
+      qualifyingPoolClubIds: [...ueclQualPool],
+      matches: [],
+      prizeParticipationEur: 3_170_000,
+      prizeWinEur: 400_000,
+      prizeDrawEur: 133_000,
+      prizeR16Eur: 800_000,
+      prizeQfEur: 1_300_000,
+      prizeSfEur: 2_500_000,
+      prizeRunnerUpEur: 4_000_000,
+      prizeChampionEur: 7_000_000,
+    };
+
+    // Schedule initial Q1 playable matches (July)
+    ucl.matches.push(...scheduleQualifyingStageMatches(ucl, 'Q1', 0, 1, clubMap, 'UEL_QUAL'));
+    uel.matches.push(...scheduleQualifyingStageMatches(uel, 'Q1', 0, 1, clubMap, 'UECL_QUAL'));
+    uecl.matches.push(...scheduleQualifyingStageMatches(uecl, 'Q1', 0, 1, clubMap, 'ELIMINATED'));
+
+    return {
+      ucl,
+      uel,
+      uecl,
+      superCup,
+      qualifyingMatchesPlayed: 0,
+      dropDownsUclToUel: 0,
+      dropDownsUelToUecl: 0,
+    };
+  }
+
   const uclQualMatches: UefaMatch[] = [];
   const uelQualMatches: UefaMatch[] = [];
   const ueclQualMatches: UefaMatch[] = [];
@@ -349,28 +594,6 @@ export function generateUefaTournaments(
   let dropDownsUclToUel = 0;
   let dropDownsUelToUecl = 0;
 
-  // Helper to pace eliminations across all 4 authentic UEFA qualifying rounds (Q1 -> Q2 -> Q3 -> PLAYOFF)
-  // so the final Play-off round always features the decisive ties for League Phase entry!
-  const computeRoundPairs = (currLen: number, targetFinal: number, stageIdx: number, totalStages: number) => {
-    const neededElim = Math.max(0, currLen - targetFinal);
-    if (neededElim <= 0) return 0;
-    const isLastStage = stageIdx === totalStages - 1;
-    if (isLastStage) {
-      return Math.min(Math.floor(currLen / 2), neededElim);
-    }
-    const idealForFinalRound = Math.min(currLen, targetFinal * 2);
-    const excessBeforePlayoff = currLen - idealForFinalRound;
-    if (excessBeforePlayoff <= 0) {
-      // Even if pool is already small, play a light round or let clubs advance to Play-off
-      return 0;
-    }
-    const remainingPrePlayoff = totalStages - 1 - stageIdx;
-    return Math.min(
-      Math.floor(currLen / 2),
-      Math.ceil(excessBeforePlayoff / remainingPrePlayoff)
-    );
-  };
-
   // --- UCL QUALIFYING (Q1 -> Q2 -> Q3 -> Play-off -> top winners fill UCL to exact 36; losers drop to UEL!) ---
   const uclSlotsNeeded = Math.max(0, 36 - uclDirect.length);
   let uclCurr = [...uclQualPool].sort(
@@ -379,11 +602,10 @@ export function generateUefaTournaments(
   const uclStages: UefaStage[] = ['Q1', 'Q2', 'Q3', 'PLAYOFF'];
   for (let sIdx = 0; sIdx < uclStages.length && uclCurr.length > uclSlotsNeeded; sIdx++) {
     const st = uclStages[sIdx];
-    const pairsCount = computeRoundPairs(uclCurr.length, uclSlotsNeeded, sIdx, uclStages.length);
+    const pairsCount = computeQualRoundPairs(uclCurr.length, uclSlotsNeeded, sIdx, uclStages.length);
     if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
     const byeCount = uclCurr.length - pairsCount * 2;
-    // Higher-seeded clubs receive byes to later qualifying rounds
     nextWave.push(...uclCurr.slice(0, byeCount));
     const playing = uclCurr.slice(byeCount);
     for (let i = 0; i < pairsCount; i++) {
@@ -394,7 +616,7 @@ export function generateUefaTournaments(
         i,
         playing[i],
         playing[playing.length - 1 - i],
-        1,
+        sIdx + 1,
         clubMap,
         rand
       );
@@ -405,7 +627,6 @@ export function generateUefaTournaments(
       });
       uclQualMatches.push(...res.matches);
       nextWave.push(res.winnerId);
-      // Drop-down: UCL Qualifying losers enter UEL Qualifying (or UEL League Phase from Play-off!)
       uelDroppedFromUcl.add(res.loserId);
       if (dropDest === 'UEL_LP') {
         uelDirect.push(res.loserId);
@@ -427,7 +648,7 @@ export function generateUefaTournaments(
   );
   for (let sIdx = 0; sIdx < uclStages.length && uelCurr.length > uelSlotsNeeded; sIdx++) {
     const st = uclStages[sIdx];
-    const pairsCount = computeRoundPairs(uelCurr.length, uelSlotsNeeded, sIdx, uclStages.length);
+    const pairsCount = computeQualRoundPairs(uelCurr.length, uelSlotsNeeded, sIdx, uclStages.length);
     if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
     const byeCount = uelCurr.length - pairsCount * 2;
@@ -441,7 +662,7 @@ export function generateUefaTournaments(
         i,
         playing[i],
         playing[playing.length - 1 - i],
-        1,
+        sIdx + 1,
         clubMap,
         rand
       );
@@ -450,7 +671,6 @@ export function generateUefaTournaments(
       });
       uelQualMatches.push(...res.matches);
       nextWave.push(res.winnerId);
-      // Drop-down: UEL Qualifying losers drop into UECL Qualifying!
       ueclDroppedFromUel.add(res.loserId);
       ueclQualPool.push(res.loserId);
       dropDownsUelToUecl++;
@@ -469,7 +689,7 @@ export function generateUefaTournaments(
   );
   for (let sIdx = 0; sIdx < uclStages.length && ueclCurr.length > 36; sIdx++) {
     const st = uclStages[sIdx];
-    const pairsCount = computeRoundPairs(ueclCurr.length, 36, sIdx, uclStages.length);
+    const pairsCount = computeQualRoundPairs(ueclCurr.length, 36, sIdx, uclStages.length);
     if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
     const byeCount = ueclCurr.length - pairsCount * 2;
@@ -483,7 +703,7 @@ export function generateUefaTournaments(
         i,
         playing[i],
         playing[playing.length - 1 - i],
-        1,
+        sIdx + 1,
         clubMap,
         rand
       );
@@ -512,6 +732,7 @@ export function generateUefaTournaments(
     directClubIds: uclDirectInitial,
     qualifiedViaQualifyingIds: uclQualifiedViaQual,
     droppedFromHigherIds: [],
+    qualifyingPhase: 'LEAGUE_PHASE_DRAWN',
     matches: [...uclQualMatches, ...uclLp],
     prizeParticipationEur: 18_620_000,
     prizeWinEur: 2_100_000,
@@ -533,6 +754,7 @@ export function generateUefaTournaments(
     directClubIds: uelDirectInitial,
     qualifiedViaQualifyingIds: uelQualifiedViaQual,
     droppedFromHigherIds: uelLeague36.filter((id) => uelDroppedFromUcl.has(id)),
+    qualifyingPhase: 'LEAGUE_PHASE_DRAWN',
     matches: [...uelQualMatches, ...uelLp],
     prizeParticipationEur: 4_310_000,
     prizeWinEur: 450_000,
@@ -554,6 +776,7 @@ export function generateUefaTournaments(
     directClubIds: [],
     qualifiedViaQualifyingIds: ueclLeague36.filter((id) => !ueclDroppedFromUel.has(id)),
     droppedFromHigherIds: ueclLeague36.filter((id) => ueclDroppedFromUel.has(id)),
+    qualifyingPhase: 'LEAGUE_PHASE_DRAWN',
     matches: [...ueclQualMatches, ...ueclLp],
     prizeParticipationEur: 3_170_000,
     prizeWinEur: 400_000,
@@ -565,38 +788,6 @@ export function generateUefaTournaments(
     prizeChampionEur: 7_000_000,
   };
 
-  const scHome = prevHolders?.uclWinnerId ?? uclLeague36[0];
-  const scAway = prevHolders?.uelWinnerId ?? uelLeague36[0];
-  const superCup: UefaTournament = {
-    id: 'UEFA_SUPER_CUP',
-    name: 'UEFA Super Cup',
-    shortName: 'USC',
-    tier: 1,
-    season,
-    leaguePhaseClubIds: [scHome, scAway],
-    matches: [
-      {
-        id: `UEFA_SUPER_CUP-final-${season}`,
-        competitionId: 'UEFA_SUPER_CUP',
-        stage: 'FINAL',
-        roundName: 'UEFA Super Cup',
-        neutralVenue: true,
-        matchdayTrigger: 1,
-        homeClubId: scHome,
-        awayClubId: scAway,
-        played: false,
-      },
-    ],
-    prizeParticipationEur: 4_000_000,
-    prizeWinEur: 1_000_000,
-    prizeDrawEur: 0,
-    prizeR16Eur: 0,
-    prizeQfEur: 0,
-    prizeSfEur: 0,
-    prizeRunnerUpEur: 4_000_000,
-    prizeChampionEur: 5_000_000,
-  };
-
   return {
     ucl,
     uel,
@@ -606,6 +797,179 @@ export function generateUefaTournaments(
     dropDownsUclToUel,
     dropDownsUelToUecl,
   };
+}
+
+/**
+ * Coordinates progression across [UCL, UEL, UECL, UEFA_SUPER_CUP]:
+ * 1) During July–August Qualifying (Q1 -> Q2 -> Q3 -> PLAYOFF), advances all 3 competitions
+ *    together once the current round finishes, applying authentic drop-downs (UCL->UEL->UECL).
+ * 2) When PLAYOFF finishes (late August / start of September), performs the September Draw
+ *    for the 36-team League Phases (UCL 8 MD, UEL 8 MD, UECL 6 MD starting mid-September).
+ * 3) After League Phase is drawn, progresses each tournament's Knockout Phase normally.
+ */
+export function progressUefaBundleStages(
+  tournaments: UefaTournament[],
+  allClubs: Club[]
+): { tournaments: UefaTournament[]; drawJustHappened: boolean } {
+  const clubMap = new Map(allClubs.map((c) => [c.id, c]));
+  const next = tournaments.map((t) => ({
+    ...t,
+    matches: [...t.matches],
+    directClubIds: t.directClubIds ? [...t.directClubIds] : [],
+    qualifyingPoolClubIds: t.qualifyingPoolClubIds ? [...t.qualifyingPoolClubIds] : [],
+    droppedFromHigherIds: t.droppedFromHigherIds ? [...t.droppedFromHigherIds] : [],
+    qualifiedViaQualifyingIds: t.qualifiedViaQualifyingIds ? [...t.qualifiedViaQualifyingIds] : [],
+  }));
+
+  const ucl = next.find((t) => t.id === 'UCL');
+  const uel = next.find((t) => t.id === 'UEL');
+  const uecl = next.find((t) => t.id === 'UECL');
+
+  let drawJustHappened = false;
+
+  if (
+    ucl &&
+    uel &&
+    uecl &&
+    ucl.qualifyingPhase &&
+    ucl.qualifyingPhase !== 'LEAGUE_PHASE_DRAWN'
+  ) {
+    const currStage = ucl.qualifyingPhase;
+    const mainThree = [ucl, uel, uecl];
+    const allStageMatches = mainThree.flatMap((t) =>
+      t.matches.filter((m) => m.stage === currStage)
+    );
+    const stageCompleted =
+      allStageMatches.length === 0 || allStageMatches.every((m) => m.played);
+
+    if (stageCompleted) {
+      // Collect eliminated losers & update pools for UCL -> UEL -> UECL in order
+      const resolvePoolAfterStage = (t: UefaTournament): { losers: string[] } => {
+        const leg2s = t.matches.filter((m) => m.stage === currStage && m.leg === 2);
+        const losers: string[] = [];
+        const loserSet = new Set<string>();
+        for (const m of leg2s) {
+          if (!m.winnerId) continue;
+          const loserId = m.winnerId === m.homeClubId ? m.awayClubId : m.homeClubId;
+          losers.push(loserId);
+          loserSet.add(loserId);
+        }
+        t.qualifyingPoolClubIds = (t.qualifyingPoolClubIds ?? []).filter((id) => !loserSet.has(id));
+        return { losers };
+      };
+
+      const { losers: uclLosers } = resolvePoolAfterStage(ucl);
+      for (const lid of uclLosers) {
+        if (!uel.droppedFromHigherIds!.includes(lid)) uel.droppedFromHigherIds!.push(lid);
+        if (currStage === 'PLAYOFF' && uel.directClubIds!.length < 36) {
+          if (!uel.directClubIds!.includes(lid)) uel.directClubIds!.push(lid);
+        } else {
+          if (!uel.qualifyingPoolClubIds!.includes(lid)) uel.qualifyingPoolClubIds!.push(lid);
+        }
+      }
+
+      const { losers: uelLosers } = resolvePoolAfterStage(uel);
+      for (const lid of uelLosers) {
+        if (!uecl.droppedFromHigherIds!.includes(lid)) uecl.droppedFromHigherIds!.push(lid);
+        if (currStage === 'PLAYOFF' && uecl.directClubIds!.length < 36) {
+          if (!uecl.directClubIds!.includes(lid)) uecl.directClubIds!.push(lid);
+        } else {
+          if (!uecl.qualifyingPoolClubIds!.includes(lid)) uecl.qualifyingPoolClubIds!.push(lid);
+        }
+      }
+
+      resolvePoolAfterStage(uecl);
+
+      const currIdx = UEFA_QUAL_STAGES.indexOf(currStage);
+      if (currIdx >= 0 && currIdx < UEFA_QUAL_STAGES.length - 1) {
+        const nextStage = UEFA_QUAL_STAGES[currIdx + 1];
+        const nextTrigger = currIdx + 2; // Q2 -> 2, Q3 -> 3, PLAYOFF -> 4
+        ucl.qualifyingPhase = nextStage;
+        uel.qualifyingPhase = nextStage;
+        uecl.qualifyingPhase = nextStage;
+
+        ucl.matches.push(
+          ...scheduleQualifyingStageMatches(
+            ucl,
+            nextStage,
+            currIdx + 1,
+            nextTrigger,
+            clubMap,
+            nextStage === 'PLAYOFF' ? 'UEL_LP' : 'UEL_QUAL'
+          )
+        );
+        uel.matches.push(
+          ...scheduleQualifyingStageMatches(
+            uel,
+            nextStage,
+            currIdx + 1,
+            nextTrigger,
+            clubMap,
+            'UECL_QUAL'
+          )
+        );
+        uecl.matches.push(
+          ...scheduleQualifyingStageMatches(
+            uecl,
+            nextStage,
+            currIdx + 1,
+            nextTrigger,
+            clubMap,
+            'ELIMINATED'
+          )
+        );
+      } else {
+        // PLAYOFF finished (end of August) -> Perform September 36-Team League Phase Draw!
+        const buildFinal36 = (t: UefaTournament): string[] => {
+          const direct = t.directClubIds ?? [];
+          const directSet = new Set(direct);
+          const pool = (t.qualifyingPoolClubIds ?? []).filter((id) => !directSet.has(id));
+          return [...direct, ...pool].slice(0, 36);
+        };
+
+        const ucl36 = buildFinal36(ucl);
+        const uel36 = buildFinal36(uel);
+        const uecl36 = buildFinal36(uecl);
+
+        const uclDirectSet = new Set(ucl.directClubIds ?? []);
+        const uelDroppedSet = new Set(uel.droppedFromHigherIds ?? []);
+        const uelDirectPureSet = new Set(
+          (uel.directClubIds ?? []).filter((id) => !uelDroppedSet.has(id))
+        );
+        const ueclDroppedSet = new Set(uecl.droppedFromHigherIds ?? []);
+
+        ucl.leaguePhaseClubIds = ucl36;
+        ucl.qualifiedViaQualifyingIds = ucl36.filter((id) => !uclDirectSet.has(id));
+        ucl.qualifyingPhase = 'LEAGUE_PHASE_DRAWN';
+        ucl.matches.push(...generateUefaLeaguePhaseMatches('UCL', ucl36, clubMap, 8));
+
+        uel.leaguePhaseClubIds = uel36;
+        uel.qualifiedViaQualifyingIds = uel36.filter(
+          (id) => !uelDirectPureSet.has(id) && !uelDroppedSet.has(id)
+        );
+        uel.droppedFromHigherIds = uel36.filter((id) => uelDroppedSet.has(id));
+        uel.qualifyingPhase = 'LEAGUE_PHASE_DRAWN';
+        uel.matches.push(...generateUefaLeaguePhaseMatches('UEL', uel36, clubMap, 8));
+
+        uecl.leaguePhaseClubIds = uecl36;
+        uecl.qualifiedViaQualifyingIds = uecl36.filter((id) => !ueclDroppedSet.has(id));
+        uecl.droppedFromHigherIds = uecl36.filter((id) => ueclDroppedSet.has(id));
+        uecl.qualifyingPhase = 'LEAGUE_PHASE_DRAWN';
+        uecl.matches.push(...generateUefaLeaguePhaseMatches('UECL', uecl36, clubMap, 6));
+
+        drawJustHappened = true;
+      }
+    }
+  }
+
+  // Progress knockout stages for any tournament already in League Phase / Knockouts
+  const finalTournaments = next.map((t) =>
+    t.leaguePhaseClubIds.length > 0 || t.id === 'UEFA_SUPER_CUP'
+      ? progressUefaKnockoutStage(t)
+      : t
+  );
+
+  return { tournaments: finalTournaments, drawJustHappened };
 }
 
 /**
@@ -693,7 +1057,7 @@ export function progressUefaKnockoutStage(
     for (let i = 0; i < 8 && i < seeds9to16.length && i < unseeded17to24.length; i++) {
       pairs.push([unseeded17to24[7 - i], seeds9to16[i]]);
     }
-    makeTwoLegRound('KO_PLAYOFF', 'Knockout Play-off', 22, 23, pairs);
+    makeTwoLegRound('KO_PLAYOFF', 'Knockout Play-off', 23, 24, pairs);
     return next;
   }
 
@@ -706,7 +1070,7 @@ export function progressUefaKnockoutStage(
     for (let i = 0; i < 8 && i < top8.length && i < poWinners.length; i++) {
       pairs.push([poWinners[i], top8[i]]);
     }
-    makeTwoLegRound('R16', 'Round of 16', 26, 27, pairs);
+    makeTwoLegRound('R16', 'Round of 16', 27, 28, pairs);
     return next;
   }
 
@@ -715,7 +1079,7 @@ export function progressUefaKnockoutStage(
     const w = stageWinners('R16');
     const pairs: [string, string][] = [];
     for (let i = 0; i + 1 < w.length; i += 2) pairs.push([w[i], w[i + 1]]);
-    makeTwoLegRound('QF', 'Quarter-Final', 30, 31, pairs);
+    makeTwoLegRound('QF', 'Quarter-Final', 31, 32, pairs);
     return next;
   }
 
@@ -724,7 +1088,7 @@ export function progressUefaKnockoutStage(
     const w = stageWinners('QF');
     const pairs: [string, string][] = [];
     for (let i = 0; i + 1 < w.length; i += 2) pairs.push([w[i], w[i + 1]]);
-    makeTwoLegRound('SF', 'Semi-Final', 34, 35, pairs);
+    makeTwoLegRound('SF', 'Semi-Final', 35, 36, pairs);
     return next;
   }
 

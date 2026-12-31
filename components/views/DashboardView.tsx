@@ -319,7 +319,9 @@ export function DashboardView() {
             season,
             currentMatchday,
             tourn.id === 'UEFA_SUPER_CUP' ? 'UCL' : tourn.id,
-            userLeagueTotalMatchdays
+            userLeagueTotalMatchdays,
+            um.stage,
+            um.leg
           ),
           badge: `${tourn.shortName} • ${um.roundName}`,
           buttonLabel: `Mainkan Laga ${tourn.shortName}`,

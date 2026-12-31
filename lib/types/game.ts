@@ -71,6 +71,7 @@ export type Confederation = 'AFC' | 'UEFA';
 export type PlayoffFormat =
   | 'NONE'
   | 'EFL_4'
+  | 'EFL_6_CHAMPIONSHIP'
   | 'NL_6'
   | 'SERIE_B_6'
   | 'SERIE_C_28'
@@ -391,6 +392,12 @@ export interface Fixture {
   roundLabel?: string;
   /** Internal stage key for multi-round interactive playoff progression */
   playoffKey?: string;
+  /** Shared tie identifier for 2-legged home & away playoff ties */
+  tieId?: string;
+  /** Leg number (1 or 2) for 2-legged playoff ties */
+  leg?: 1 | 2;
+  /** True when played at a neutral venue (e.g. Wembley Final) */
+  neutralVenue?: boolean;
   /** Target upper league ID for cross-tier promotion/relegation playoffs */
   targetLeagueId?: string;
 }

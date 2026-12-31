@@ -116,13 +116,16 @@ export async function simulateFixturesOffThread(
         f.stage === 'FINAL' ||
         f.stage === 'PROMOTION_PLAYOFF' ||
         f.stage === 'RELEGATION_PLAYOFF';
+      const isTwoLeg = f.leg === 1 || f.leg === 2;
+      const isNeutralVenue = f.neutralVenue ?? (isPlayoff && !isTwoLeg && f.stage === 'FINAL');
+      const allowPens = isPlayoff && f.leg !== 1;
       const skipPlayerDeltas = Boolean(detailedLeagueIds && !detailedLeagueIds.has(f.leagueId));
       const res = simulateMatchWeightedFast(
         homeClub,
         awayClub,
         squadsByClubId.get(homeClub.id) ?? [],
         squadsByClubId.get(awayClub.id) ?? [],
-        { neutralVenue: isPlayoff, allowPenalties: isPlayoff, skipPlayerDeltas }
+        { neutralVenue: isNeutralVenue, allowPenalties: allowPens, skipPlayerDeltas }
       );
       return {
         fixtureId: f.id,

@@ -16,6 +16,7 @@ import {
 } from '@/lib/engine/europeanEconomyEngine';
 import {
   evaluateCrossContinentWillingness,
+  getLeagueDevelopmentSoftCap,
   getSoftCapGrowthMultiplier,
   isPlayerOnStrike,
   rollYouthPotentialByNation,
@@ -35,6 +36,7 @@ import {
   SURNAME_PARTICLES,
   pickWeightedItem,
 } from '@/lib/constants/namePools';
+import { getTransferWindowStatusForLeague } from '@/lib/utils/calendar';
 import { normalizeNationalityCode } from '@/lib/utils/flags';
 import {
   POSITIONS,
@@ -2421,9 +2423,14 @@ export interface TransferNegotiationResult {
   counterWageEur?: number;
 }
 
-export function isTransferWindowOpen(matchday: number): boolean {
-  // Real-world style: Awal Musim (Pekan 1-4) & Paruh Musim (Pekan 17-20)
-  return matchday <= 4 || (matchday >= 17 && matchday <= 20);
+export function isTransferWindowOpen(
+  matchday: number,
+  season = '2025/2026',
+  totalMatchdays = 38,
+  leagueId?: string
+): boolean {
+  // Calendar-driven windows: 1 July – 1 September & 1 January – 1 February
+  return getTransferWindowStatusForLeague(season, matchday, totalMatchdays, leagueId).open;
 }
 
 export function getFacilityUpgradeCost(key: FacilityKey, currentLevel: number): number | null {
@@ -2798,7 +2805,7 @@ export function generateIncomingOffersForUserClub(
   matchday: number,
   transferListedIds: string[] = []
 ): { offers: IncomingTransferOffer[]; news: ClubNewsItem[] } {
-  if (!isTransferWindowOpen(matchday)) return { offers: [], news: [] };
+  if (!isTransferWindowOpen(matchday, season)) return { offers: [], news: [] };
 
   const pendingOffers = existingOffers.filter((o) => o.status === 'PENDING');
   if (pendingOffers.length >= 6) return { offers: [], news: [] };
@@ -3262,67 +3269,120 @@ export function applyWeeklyTraining(
 
 /**
  * End-of-season Dynamic Potential & OVR evolution:
- * - Potential can rise above basePotential (up to +3 for low-potential players, up to +5 for high-potential talents)
- * - Potential can drop if a player plays poorly or barely plays
- * - OVR growth/decline scales realistically with growthRate, age, and match performance
+ * - Strictly respects the league's development soft-cap (plus Dynasty Override for Training Lv.15+ in UCL/ACLE)
+ *   so small clubs in lower-reputation leagues cannot inflate regens to 94-97 OVR.
+ * - Potential can rise above basePotential (max +2, or +3 for U21 elite performers in Tier 1),
+ *   never exceeding the league's development ceiling + 2.
+ * - OVR growth dampens naturally at 85+ so 90+ OVR remains the rare habitat of elite giants.
  */
 export function applyEndOfSeasonDevelopment(
   p: Player,
   prevApps: number,
   prevAvgRtg: number,
-  prevGA: number
+  prevGA: number,
+  context?: {
+    leagueId?: string;
+    trainingLevel?: number;
+    clubReputation?: number;
+    isInEliteContinental?: boolean;
+  }
 ): void {
   ensurePlayerPotentialMetadata(p);
   const growthRate = getPlayerGrowthRate(p);
   const basePot = p.basePotential ?? p.potential;
   const isLowPotential = basePot <= p.overall + 2;
-  const maxDynamicPot = Math.min(99, basePot + (isLowPotential ? 3 : 5));
+
+  const leagueId = context?.leagueId;
+  const trainingLevel = context?.trainingLevel ?? 5;
+  const clubReputation = context?.clubReputation ?? 65;
+  const isInEliteContinental = context?.isInEliteContinental ?? false;
+
+  const softCap = leagueId
+    ? getLeagueDevelopmentSoftCap(leagueId, trainingLevel, isInEliteContinental)
+    : 84;
+  const softCapMult = leagueId
+    ? getSoftCapGrowthMultiplier(p.overall, leagueId, trainingLevel, isInEliteContinental)
+    : 0.5;
+
+  // Dynamic Potential ceiling: max +2 (or +3 for U21 breakout stars in strong leagues),
+  // capped by the league's soft-cap so small leagues cannot manufacture 94+ POT players.
+  const isTier1League = !leagueId || getLeagueTierNumber(leagueId) === 1;
+  const dynamicBonusCap =
+    isLowPotential ? 2 : p.age <= 21 && isTier1League && clubReputation >= 78 ? 3 : 2;
+  const leagueAwarePotCap = Math.min(96, Math.max(basePot, softCap + 2));
+  const maxDynamicPot = Math.min(leagueAwarePotCap, basePot + dynamicBonusCap);
 
   // 1) Dynamic Potential shift based on actual season performance
-  if (p.age <= 29) {
-    if (prevApps >= 14 && (prevAvgRtg >= 7.35 || prevGA >= 16)) {
-      const potGain = prevAvgRtg >= 7.7 ? 2 : 1;
+  if (p.age <= 28) {
+    if (prevApps >= 16 && (prevAvgRtg >= 7.5 || prevGA >= 18) && p.potential < maxDynamicPot) {
+      const potGain = prevAvgRtg >= 7.85 && p.age <= 22 ? 2 : 1;
       p.potential = Math.min(maxDynamicPot, p.potential + potGain);
-    } else if (prevApps >= 8 && prevAvgRtg >= 7.05 && Math.random() < 0.45) {
+    } else if (prevApps >= 10 && prevAvgRtg >= 7.2 && Math.random() < 0.3 && p.potential < maxDynamicPot) {
       p.potential = Math.min(maxDynamicPot, p.potential + 1);
     } else if (
       p.age >= 21 &&
       p.potential > p.overall &&
-      ((prevApps >= 8 && prevAvgRtg < 6.35) || (prevApps < 4 && Math.random() < 0.55))
+      ((prevApps >= 8 && prevAvgRtg < 6.4) || (prevApps < 4 && Math.random() < 0.55))
     ) {
       const potDrop = prevAvgRtg > 0 && prevAvgRtg < 6.1 ? 2 : 1;
       p.potential = Math.max(p.overall, p.potential - potDrop);
     }
   }
 
-  // 2) End-of-season OVR evolution (includes explosive wonderkid breakout leaps: e.g. 60 -> 85 in 2 seasons!)
-  const maxGrowAge = growthRate === 'SLOW' ? 29 : 26;
-  if (p.age <= maxGrowAge && p.overall < p.potential) {
-    const gap = p.potential - p.overall;
-    const rateChance = growthRate === 'FAST' ? 0.85 : growthRate === 'SLOW' ? 0.45 : 0.65;
-    const perfBonus = prevApps >= 10 && prevAvgRtg >= 7.0 ? 0.25 : prevApps < 4 ? -0.1 : 0;
+  // 2) End-of-season OVR evolution (respecting league soft-cap, training facility & elite OVR dampener)
+  const maxGrowAge = growthRate === 'SLOW' ? 28 : 26;
+  const effectiveOvrCeiling = Math.min(p.potential, softCap + (isInEliteContinental ? 2 : 1));
 
-    if (Math.random() < Math.max(0.2, rateChance + perfBonus)) {
+  if (p.age <= maxGrowAge && p.overall < effectiveOvrCeiling) {
+    const gap = effectiveOvrCeiling - p.overall;
+    const rateChance = growthRate === 'FAST' ? 0.78 : growthRate === 'SLOW' ? 0.42 : 0.6;
+    const perfBonus = prevApps >= 12 && prevAvgRtg >= 7.1 ? 0.2 : prevApps < 4 ? -0.18 : 0;
+    const facilityBonus = Math.max(-0.08, Math.min(0.14, (trainingLevel - 6) * 0.012));
+
+    // Strong high-OVR dampener so 88 -> 94 is genuinely rare and requires elite club + form
+    const eliteDampener =
+      p.overall >= 91
+        ? clubReputation >= 85 && prevAvgRtg >= 7.5
+          ? 0.22
+          : 0.04
+        : p.overall >= 88
+        ? clubReputation >= 80
+          ? 0.42
+          : 0.14
+        : p.overall >= 84
+        ? 0.65
+        : 1.0;
+
+    const growProb = Math.max(
+      0.04,
+      Math.min(0.95, (rateChance + perfBonus + facilityBonus) * softCapMult * eliteDampener)
+    );
+
+    if (Math.random() < growProb) {
       let step = 1;
-      if (p.age <= 22 && gap >= 12 && growthRate === 'FAST') {
-        // Explosive Breakout Season! Allows a 60 OVR hidden gem to surge to ~73 in year 1 and ~85 in year 2
-        const breakoutChance = prevApps >= 6 ? 0.58 : 0.42;
+      if (p.overall >= 88) {
+        step = 1;
+      } else if (p.overall >= 84) {
+        step = Math.min(gap, growthRate === 'FAST' && prevAvgRtg >= 7.3 ? 2 : 1);
+      } else if (p.age <= 22 && gap >= 10 && growthRate === 'FAST' && softCapMult >= 0.9) {
+        // Realistic wonderkid breakout: +3 to +6 OVR in a strong season (instead of +12!)
+        const breakoutChance = prevApps >= 8 ? 0.45 : 0.22;
         if (Math.random() < breakoutChance) {
-          step = Math.min(gap, 7 + Math.floor(Math.random() * 6)); // +7 to +12 OVR
+          step = Math.min(gap, 4 + Math.floor(Math.random() * 3)); // +4 to +6 OVR
         } else {
-          step = Math.min(gap, 3 + Math.floor(Math.random() * 4)); // +3 to +6 OVR
+          step = Math.min(gap, 2 + Math.floor(Math.random() * 2)); // +2 to +3 OVR
         }
-      } else if (p.age <= 23 && gap >= 6) {
+      } else if (p.age <= 23 && gap >= 5 && softCapMult >= 0.9) {
         step =
           growthRate === 'FAST'
-            ? Math.min(gap, 3 + Math.floor(Math.random() * 3))
-            : Math.min(gap, 2 + Math.floor(Math.random() * 2));
-      } else if (growthRate === 'FAST' && p.age <= 22 && prevAvgRtg >= 7.2) {
+            ? Math.min(gap, 2 + Math.floor(Math.random() * 2)) // +2 to +3
+            : Math.min(gap, 1 + (Math.random() < 0.65 ? 1 : 0)); // +1 to +2
+      } else if (growthRate === 'FAST' && p.age <= 22 && prevAvgRtg >= 7.2 && softCapMult >= 0.9) {
         step = Math.min(gap, 2);
       }
 
       const prevOvr = p.overall;
-      p.overall = Math.min(p.potential, p.overall + step);
+      p.overall = Math.min(effectiveOvrCeiling, p.overall + step);
       const gained = p.overall - prevOvr;
       if (gained > 0) {
         const isGk = p.position === 'GK';
@@ -3711,14 +3771,15 @@ export function createRegenPlayer(
   let growthRate: GrowthRate;
 
   if (tierOverride === 'ELITE_WONDERKID') {
-    // Expensive ready-made prodigy (80-89 OVR, 87-95 POT)
-    overall = 80 + Math.floor(Math.random() * 9); // 80-88
-    potential = Math.min(96, Math.max(overall + 4, 87 + Math.floor(Math.random() * 9))); // 87-95
-    growthRate = Math.random() < 0.7 ? 'FAST' : 'STANDARD';
+    // True elite prodigy spawned only at top giants (74-81 OVR, 86-92 POT, ultra-rare 93-94)
+    overall = 74 + Math.floor(Math.random() * 8); // 74-81
+    const rawPot = 86 + Math.floor(Math.random() * 7) + (Math.random() < 0.12 ? 2 : 0); // 86-92, rare 93-94
+    potential = Math.min(94, Math.max(overall + 5, rawPot));
+    growthRate = Math.random() < 0.65 ? 'FAST' : 'STANDARD';
   } else if (tierOverride === 'SLEEPER_WONDERKID') {
-    // Hidden gem / breakout sleeper: starts 58-68 OVR, 84-93 POT, FAST growth -> explodes to ~85 in ~2 years!
-    overall = 58 + Math.floor(Math.random() * 11); // 58-68
-    potential = 84 + Math.floor(Math.random() * 10); // 84-93
+    // High-upside gem at strong academies (58-66 OVR, 81-87 POT, rare 88-89)
+    overall = 58 + Math.floor(Math.random() * 9); // 58-66
+    potential = 81 + Math.floor(Math.random() * 7) + (Math.random() < 0.15 ? 2 : 0); // 81-87, rare 88-89
     growthRate = 'FAST';
   } else {
     const tier = getLeagueTierNumber(leagueId);
@@ -3809,22 +3870,22 @@ export function createNonLeagueGlobalRegen(
   let growthRate: GrowthRate;
 
   if (tierOverride === 'ELITE_WONDERKID') {
-    overall = 79 + Math.floor(Math.random() * 9); // 79-87
-    potential = Math.min(96, Math.max(overall + 4, 87 + Math.floor(Math.random() * 9)));
-    growthRate = Math.random() < 0.72 ? 'FAST' : 'STANDARD';
+    overall = 72 + Math.floor(Math.random() * 7); // 72-78
+    potential = Math.min(91, Math.max(overall + 5, 85 + Math.floor(Math.random() * 6))); // 85-90
+    growthRate = Math.random() < 0.65 ? 'FAST' : 'STANDARD';
   } else if (tierOverride === 'SLEEPER_WONDERKID') {
-    overall = 58 + Math.floor(Math.random() * 11); // 58-68
-    potential = 84 + Math.floor(Math.random() * 10); // 84-93
+    overall = 58 + Math.floor(Math.random() * 8); // 58-65
+    potential = 80 + Math.floor(Math.random() * 7); // 80-86
     growthRate = 'FAST';
   } else {
     // Scale OVR & POT realistically by nation's youthRating (e.g. BRA 95 -> stronger ceiling than JAM 73)
-    const ratingFactor = Math.max(0.6, Math.min(1.0, nation.youthRating / 100));
-    const baseOvr = Math.round(54 + ratingFactor * 16 + Math.random() * 10);
-    const potSpread = Math.round(8 + ratingFactor * 16 + Math.random() * 8);
-    overall = Math.max(52, Math.min(82, baseOvr));
-    potential = Math.max(overall + 4, Math.min(94, overall + potSpread));
+    const ratingFactor = Math.max(0.55, Math.min(1.0, nation.youthRating / 100));
+    const baseOvr = Math.round(52 + ratingFactor * 14 + Math.random() * 8);
+    const potSpread = Math.round(6 + ratingFactor * 12 + Math.random() * 7);
+    overall = Math.max(50, Math.min(76, baseOvr));
+    potential = Math.max(overall + 4, Math.min(86, overall + potSpread));
     const r = Math.random();
-    growthRate = potential >= 85 ? 'FAST' : r < 0.3 ? 'FAST' : r < 0.8 ? 'STANDARD' : 'SLOW';
+    growthRate = potential >= 83 ? 'FAST' : r < 0.25 ? 'FAST' : r < 0.78 ? 'STANDARD' : 'SLOW';
   }
 
   const secPool = SECONDARY_MAP[pos];
@@ -4084,39 +4145,58 @@ export function maintainAnnualYouthPopulation(
     squadMap.set(p.clubId, list);
   }
 
-  // 2) Guaranteed Annual Wonderkid Class across ALL 13 positions!
+  // 2) Curated Annual Wonderkid Class — Habitat of Big Clubs & Strong Academies!
+  //    Exclude reserve/Jong teams and non-league clubs so tiny clubs don't flood 90+ OVR superstars.
   const aiClubsAll = clubs.filter(
-    (c) => c.id !== userClubId && !c.leagueId.endsWith('-non-league')
+    (c) => c.id !== userClubId && !c.leagueId.endsWith('-non-league') && !c.isReserveTeam
   );
   const eliteClubsPool = aiClubsAll
-    .filter((c) => c.reputation >= 70)
+    .filter((c) => {
+      const ct = getCountryByLeagueId(c.leagueId);
+      const tier = getLeagueTierNumber(c.leagueId);
+      return c.reputation >= 82 && tier === 1 && getCountryEconomyIndex(ct.code) >= 0.45;
+    })
     .sort(() => Math.random() - 0.5);
-  const midClubsPool = aiClubsAll
-    .filter((c) => c.reputation >= 55 && c.reputation < 78)
+  const strongAcademyPool = aiClubsAll
+    .filter((c) => {
+      const ct = getCountryByLeagueId(c.leagueId);
+      const tier = getLeagueTierNumber(c.leagueId);
+      return (
+        c.reputation >= 72 &&
+        tier <= 2 &&
+        getCountryEconomyIndex(ct.code) >= 0.25 &&
+        c.facilities.academy >= 6
+      );
+    })
     .sort(() => Math.random() - 0.5);
-  const eliteSource = eliteClubsPool.length > 0 ? eliteClubsPool : aiClubsAll;
-  const midSource = midClubsPool.length > 0 ? midClubsPool : aiClubsAll;
+  const eliteSource =
+    eliteClubsPool.length > 0
+      ? eliteClubsPool
+      : aiClubsAll.filter((c) => c.reputation >= 76).sort(() => Math.random() - 0.5);
+  const midSource = strongAcademyPool.length > 0 ? strongAcademyPool : eliteSource;
 
-  POSITIONS.forEach((pos, idx) => {
-    const hostClub = eliteSource[idx % eliteSource.length];
-    if (!hostClub) return;
+  // 5 Elite Wonderkids/season at true giant clubs (rotated across positions)
+  const shuffledPositions = [...POSITIONS].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < 5 && eliteSource.length > 0; i++) {
+    const pos = shuffledPositions[i % shuffledPositions.length];
+    const hostClub = eliteSource[i % eliteSource.length];
+    if (!hostClub) continue;
     const sq = squadMap.get(hostClub.id) ?? [];
     const clubUsedNames = new Set(sq.map((p) => p.name));
     const hostCountry = getCountryByLeagueId(hostClub.leagueId);
     const isOpenLeague = getForeignPlayerLimit(hostClub.leagueId) >= 15;
-    // ~20% of elite wonderkids in open/UEFA leagues come from top non-league nations (BRA, ARG, CAF, etc.)
     const natOverride =
-      isOpenLeague && Math.random() < 0.2
+      isOpenLeague && Math.random() < 0.22
         ? pickWeightedItem(NON_LEAGUE_GLOBAL_REGEN_NATIONS).fifaCode
         : rollAcademyOrClubNationality(hostCountry.fifaCode, isOpenLeague);
     const eliteWk = createRegenPlayer(
       hostClub.id,
       hostClub.leagueId,
       hostClub.reputation,
-      Math.max(8, hostClub.facilities.academy),
+      Math.max(10, hostClub.facilities.academy),
       season,
       pos,
-      17 + Math.floor(Math.random() * 5),
+      17 + Math.floor(Math.random() * 4),
       'ELITE_WONDERKID',
       natOverride,
       clubUsedNames
@@ -4125,17 +4205,18 @@ export function maintainAnnualYouthPopulation(
     sq.push(eliteWk);
     squadMap.set(hostClub.id, sq);
     created += 1;
-  });
+  }
 
-  for (let i = 0; i < 18 && midSource.length > 0; i++) {
-    const pos = POSITIONS[i % POSITIONS.length];
+  // 8 Sleeper Wonderkids/season at strong reputable academies (never random tiny clubs)
+  for (let i = 0; i < 8 && midSource.length > 0; i++) {
+    const pos = shuffledPositions[(i + 5) % shuffledPositions.length];
     const hostClub = midSource[i % midSource.length];
     const sq = squadMap.get(hostClub.id) ?? [];
     const clubUsedNames = new Set(sq.map((p) => p.name));
     const hostCountry = getCountryByLeagueId(hostClub.leagueId);
     const isOpenLeague = getForeignPlayerLimit(hostClub.leagueId) >= 15;
     const natOverride =
-      isOpenLeague && Math.random() < 0.2
+      isOpenLeague && Math.random() < 0.18
         ? pickWeightedItem(NON_LEAGUE_GLOBAL_REGEN_NATIONS).fifaCode
         : rollAcademyOrClubNationality(hostCountry.fifaCode, isOpenLeague);
     const sleeperWk = createRegenPlayer(
@@ -4238,7 +4319,7 @@ export function maintainAnnualYouthPopulation(
   // 3b) Spawn weighted U21 Free Agents & Wonderkids from top non-league nations (BRA, ARG, CAF, CONCACAF)
   const globalFaUsedNames = new Set<string>();
   for (let i = 0; i < nonLeagueGlobalQuota && remainingBudget > 0; i++) {
-    const tier = i < 2 ? 'ELITE_WONDERKID' : i < 7 ? 'SLEEPER_WONDERKID' : undefined;
+    const tier = i === 0 ? 'ELITE_WONDERKID' : i <= 3 ? 'SLEEPER_WONDERKID' : undefined;
     const regen = createNonLeagueGlobalRegen(
       season,
       undefined,
@@ -4259,7 +4340,7 @@ export function maintainAnnualYouthPopulation(
         season,
         undefined,
         17 + Math.floor(Math.random() * 5),
-        remainingBudget <= 6 ? 'SLEEPER_WONDERKID' : undefined,
+        undefined,
         globalFaUsedNames
       );
       globalFaUsedNames.add(regen.name);
@@ -4276,7 +4357,7 @@ export function maintainAnnualYouthPopulation(
         season,
         undefined,
         17 + Math.floor(Math.random() * 5),
-        remainingBudget <= 6 ? 'SLEEPER_WONDERKID' : undefined,
+        undefined,
         regenNat,
         globalFaUsedNames
       );
@@ -4380,7 +4461,7 @@ export function runAIClubManagement(
   lockedPlayerIds?: Set<string>
 ): TransferNewsItem[] {
   const news: TransferNewsItem[] = [];
-  const windowOpen = isTransferWindowOpen(matchday);
+  const windowOpen = isTransferWindowOpen(matchday, season);
 
   const ensureSpendEntry = (clubId: string): ClubSeasonSpend | undefined => {
     if (!clubSpendBySeason) return undefined;

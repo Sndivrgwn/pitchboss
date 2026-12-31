@@ -26,6 +26,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
     financeLedger,
     transferNews,
     cupMatches,
+    lastSeasonResolution,
   } = useGameStore(
     useShallow((s) => ({
       season: s.season,
@@ -36,6 +37,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
       financeLedger: s.financeLedger,
       transferNews: s.transferNews,
       cupMatches: s.cupMatches,
+      lastSeasonResolution: s.lastSeasonResolution,
     }))
   );
 
@@ -158,15 +160,29 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
 
   if (!userClub || !squadAwards) return null;
 
+  const userDivRes = lastSeasonResolution?.userCountryResolution?.divisions?.find(
+    (d) => d.leagueId === userClub.leagueId
+  );
   const wonLeague = userRank === 1;
+  const wonPlayoffPromotion =
+    !wonLeague &&
+    Boolean(
+      userDivRes?.playoffWinnerIds?.includes(userClub.id) ||
+        userDivRes?.playoffWinnerId === userClub.id
+    );
   const wonCup = cupSummary.userStage === 'Juara Piala Domestik';
-  const hasTrophy = wonLeague || wonCup;
+  const hasTrophy = wonLeague || wonCup || wonPlayoffPromotion;
   const trophyHeadline =
     wonLeague && wonCup
       ? `DOUBLE WINNER! JUARA LIGA & ${domesticCupName.toUpperCase()}`
       : wonLeague
       ? `JUARA LIGA MUSIM ${season}!`
+      : wonPlayoffPromotion && wonCup
+      ? `PROMOSI LEWAT PLAYOFF & JUARA ${domesticCupName.toUpperCase()}!`
+      : wonPlayoffPromotion
+      ? `JUARA PLAYOFF PROMOSI MUSIM ${season}!`
       : `JUARA ${domesticCupName.toUpperCase()} ${season}!`;
+  const trophyBadgeLabel = wonLeague || wonCup ? 'CHAMPIONS' : 'PLAYOFF WINNER';
 
   return (
     <div className="relative pt-4 border-t border-white/15 space-y-4 text-xs overflow-hidden">
@@ -194,7 +210,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
             </span>
           </div>
           <span className="px-2 py-0.5 bg-amber-400 text-zinc-950 font-mono font-black text-[10px] uppercase tracking-widest">
-            CHAMPIONS
+            {trophyBadgeLabel}
           </span>
         </m.div>
       )}
