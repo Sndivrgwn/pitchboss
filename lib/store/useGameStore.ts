@@ -1541,8 +1541,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     const leagues = structuredClone(baseDb.leagues);
     const clubs = structuredClone(baseDb.clubs);
     const players = structuredClone(baseDb.players);
-    ensureMinimumSquadSizes(clubs, players, baseDb.season, clubId, false);
+    // Build nationality-authentic name pools FIRST before generating any squad-filler regens!
     buildCountryNamePools(players);
+    ensureMinimumSquadSizes(clubs, players, baseDb.season, clubId, false);
     normalizeBalancedWages(clubs, players, clubId, true);
 
     const userClubObj = clubs.find((c) => c.id === clubId);
@@ -3768,6 +3769,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     const targetClub = clubs.find((c) => c.id === offer.clubId)!;
+    buildCountryNamePools(players);
     const nextRegForeign = autoRegisterForeignPlayers(players, targetClub.id, targetClub.leagueId);
     const nextProspects = generateYouthProspects(targetClub, 4, Date.now() % 1000);
     const nextTicketPrices = getDefaultTicketPrices(targetClub.leagueId);

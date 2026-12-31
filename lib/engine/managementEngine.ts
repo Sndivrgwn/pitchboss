@@ -27,6 +27,14 @@ import {
   REGIONAL_SPONSOR_POOLS,
   type SponsorBrandGroup,
 } from '@/lib/constants/sponsors';
+import {
+  DIASPORA_BY_COUNTRY,
+  NON_LEAGUE_GLOBAL_REGEN_NATIONS,
+  REGIONAL_ZONE_NAME_POOLS,
+  STATIC_COUNTRY_NAME_POOLS,
+  SURNAME_PARTICLES,
+  pickWeightedItem,
+} from '@/lib/constants/namePools';
 import { normalizeNationalityCode } from '@/lib/utils/flags';
 import {
   POSITIONS,
@@ -336,6 +344,26 @@ const SCOUT_POOL_BY_REGION: {
     firstNames: ['Julien', 'Thomas', 'Antoine', 'Romain', 'Nicolas', 'Cédric'],
     lastNames: ['Laurent', 'Moreau', 'Lefèvre', 'Mercier', 'Blanc', 'Garnier'],
   },
+  {
+    nationality: 'ENG',
+    firstNames: ['Graham', 'Stuart', 'Paul', 'Gareth', 'Daniel', 'Callum'],
+    lastNames: ['Taylor', 'Clarke', 'Bennett', 'Walker', 'Edwards', 'Harrison'],
+  },
+  {
+    nationality: 'ARG',
+    firstNames: ['Martín', 'Esteban', 'Pablo', 'Rodrigo', 'Federico', 'Matías'],
+    lastNames: ['González', 'Fernández', 'Romero', 'Álvarez', 'Pereyra', 'Medina'],
+  },
+  {
+    nationality: 'BEL',
+    firstNames: ['Wouter', 'Kevin', 'Vincent', 'Joris', 'Pieter', 'Bram'],
+    lastNames: ['Peeters', 'Janssens', 'Maes', 'De Smet', 'Willems', 'Vermeulen'],
+  },
+  {
+    nationality: 'SCO',
+    firstNames: ['Gordon', 'Alistair', 'Craig', 'Stuart', 'Fraser', 'Duncan'],
+    lastNames: ['Ferguson', 'Campbell', 'Robertson', 'Stewart', 'Murray', 'MacLeod'],
+  },
 ];
 
 /**
@@ -395,7 +423,7 @@ export function generateAvailableScouts(season = '2025/2026'): Scout[] {
       feeMax: 12_000_000,
       wageMin: 22_000,
       wageMax: 38_000,
-      regionIndices: [1, 2, 3, 8, 9],
+      regionIndices: [1, 2, 3, 8, 9, 11, 13, 14],
     },
     4: {
       judgingMin: 83,
@@ -404,7 +432,7 @@ export function generateAvailableScouts(season = '2025/2026'): Scout[] {
       feeMax: 38_000_000,
       wageMin: 55_000,
       wageMax: 95_000,
-      regionIndices: [1, 2, 4, 5, 6, 7, 8, 9, 10],
+      regionIndices: [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
     },
     5: {
       judgingMin: 92,
@@ -413,7 +441,7 @@ export function generateAvailableScouts(season = '2025/2026'): Scout[] {
       feeMax: 80_000_000,
       wageMin: 125_000,
       wageMax: 220_000,
-      regionIndices: [4, 5, 6, 7, 8, 9, 10],
+      regionIndices: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
     },
   };
 
@@ -3279,90 +3307,73 @@ export function applyEndOfSeasonDevelopment(
 }
 
 // ---------------------------------------------------------------------------
-// Youth Academy Regen Generator
+// Hybrid Country Name Pools (Dynamic DB + Curated Static Fallback)
 // ---------------------------------------------------------------------------
 
-const YOUTH_NAMES_BY_POOL: Record<string, { first: string[]; last: string[] }> = {
-  IDN: {
-    first: [
-      'Arkhan', 'Bagas', 'Daffa', 'Farel', 'Gibran', 'Hafizh', 'Ihsan', 'Jehan',
-      'Kadek', 'Luthfi', 'Marselino', 'Nabil', 'Oktavian', 'Pratama', 'Rafi',
-      'Rayhan', 'Saddil', 'Sulthan', 'Tegar', 'Witan', 'Yusuf', 'Zaki', 'Zidan',
-    ],
-    last: [
-      'Aditya', 'Alfarizi', 'Ardiansyah', 'Ferdinan', 'Firmansyah', 'Hakim',
-      'Hidayat', 'Mahendra', 'Nugraha', 'Pamungkas', 'Prasetyo', 'Putra',
-      'Ramadhan', 'Ridho', 'Saputra', 'Setiawan', 'Syahputra', 'Wibowo', 'Wijaya',
-    ],
-  },
-  JPN: {
-    first: ['Haruto', 'Sota', 'Yuto', 'Riku', 'Ren', 'Kaito', 'Takumi', 'Daichi', 'Shota', 'Kento', 'Ryota', 'Yuki'],
-    last: ['Sato', 'Suzuki', 'Takahashi', 'Tanaka', 'Watanabe', 'Ito', 'Yamamoto', 'Nakamura', 'Kobayashi', 'Kato', 'Yoshida', 'Sasaki'],
-  },
-  KOR: {
-    first: ['Min-jun', 'Seo-jun', 'Ji-hoon', 'Hyun-woo', 'Do-hyun', 'Jae-sung', 'Hwang', 'Seung-ho', 'Jun-ho', 'Tae-yang', 'Kang-in'],
-    last: ['Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Kang', 'Cho', 'Yoon', 'Jang', 'Lim', 'Han', 'Shin'],
-  },
-  CHN: {
-    first: ['Wei', 'Jie', 'Hao', 'Lei', 'Ming', 'Bo', 'Yang', 'Peng', 'Jian', 'Xin', 'Yu', 'Zhen'],
-    last: ['Wang', 'Li', 'Zhang', 'Liu', 'Chen', 'Yang', 'Huang', 'Zhao', 'Wu', 'Zhou', 'Xu', 'Sun'],
-  },
-  AUS: {
-    first: ['Lachlan', 'Jack', 'Noah', 'Liam', 'Oliver', 'Callum', 'Harry', 'Ben', 'Riley', 'Connor', 'Toby', 'Mason'],
-    last: ['Ryan', 'Smith', 'Williams', 'Brown', 'Taylor', 'Wilson', 'Miller', 'Martin', 'O’Connor', 'Kelly', 'Clarke', 'Maclaren'],
-  },
-  THA: {
-    first: ['Supachai', 'Chanathip', 'Teerasil', 'Sarach', 'Peeradon', 'Kritsada', 'Ekanit', 'Suphanat', 'Thanawat', 'Jakkaphan'],
-    last: ['Jaided', 'Songkrasin', 'Dangda', 'Yooyen', 'Chamratsamee', 'Kaman', 'Panya', 'Mueanta', 'Suengchitthawon', 'Praisuwan'],
-  },
-  MAS: {
-    first: ['Arif', 'Safawi', 'Akhyar', 'Faisal', 'Syafiq', 'Haziq', 'Afiq', 'Nazmi', 'Khuzaimi', 'Azam'],
-    last: ['Aiman', 'Rasid', 'Rashid', 'Halim', 'Ahmad', 'Aziz', 'Ibrahim', 'Ismail', 'Hassan', 'Zainal'],
-  },
-  VIE: {
-    first: ['Quang', 'Tien', 'Hoang', 'Van', 'Tuan', 'Dinh', 'Xuan', 'Cong', 'Hung', 'Minh'],
-    last: ['Nguyen', 'Tran', 'Le', 'Pham', 'Hoang', 'Phan', 'Vu', 'Dang', 'Bui', 'Do'],
-  },
-  WAFF: {
-    first: ['Salem', 'Firas', 'Hassan', 'Ali', 'Omar', 'Khalid', 'Tariq', 'Yasser', 'Faisal', 'Nasser', 'Majed', 'Zaid'],
-    last: ['Al-Dawsari', 'Al-Buraikan', 'Al-Harbi', 'Al-Shahrani', 'Al-Muwallad', 'Al-Qahtani', 'Al-Rashid', 'Mansour', 'Al-Hammadi', 'Haddad', 'Al-Mansoori', 'Saleh'],
-  },
-  CAFA: {
-    first: ['Eldor', 'Jaloliddin', 'Oston', 'Sardor', 'Rustam', 'Aziz', 'Timur', 'Farrukh', 'Sherzod', 'Umid'],
-    last: ['Shomurodov', 'Masharipov', 'Urunov', 'Rashidov', 'Ashurmatov', 'Ganiev', 'Karimov', 'Rahimov', 'Yusupov', 'Tursunov'],
-  },
-  SAFF: {
-    first: ['Sunil', 'Arjun', 'Rohan', 'Vikram', 'Anirudh', 'Rahul', 'Ashique', 'Sahal', 'Suresh', 'Nikhil'],
-    last: ['Chhetri', 'Singh', 'Thapa', 'Sharma', 'Patel', 'Kuruniyan', 'Samad', 'Das', 'Kumar', 'Verma'],
-  },
-};
-
-// Dynamic Country Name Pools built from real existing players in the database
-const dynamicCountryNamePools = new Map<string, { first: string[]; last: string[] }>();
+// Dynamic Country Name Pools built from real (non-regen) players in the database
+const dynamicCountryNamePools = new Map<string, { first: string[]; last: string[]; surnameFirst?: boolean }>();
 
 /**
- * Builds nationality-authentic first & last name pools from existing players in the database
- * so regen players always receive realistic names matching their exact country (e.g. Thai names for THA).
+ * Splits a real player's full name into { first, last } while preserving compound
+ * surname particles such as "van Dijk", "de Jong", "van den Berg", "de la Cruz", "dos Santos".
+ */
+function parseRealPlayerName(rawName: string, isKorean: boolean): { first: string; last: string } | null {
+  const parts = rawName
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !/\d/.test(w));
+  if (parts.length < 2) return null;
+
+  if (isKorean) {
+    // Database Korean players are typically stored as "Choi Ju-ho" (surname first)
+    // or occasionally "Jae-Won Kim" (given name with hyphen first).
+    const firstHasHyphen = parts[0].includes('-');
+    const lastHasHyphen = parts[parts.length - 1].includes('-');
+    if (firstHasHyphen && !lastHasHyphen) {
+      return { first: parts[0], last: parts[parts.length - 1] };
+    }
+    return { first: parts[parts.length - 1], last: parts[0] };
+  }
+
+  let firstEndIdx = 1;
+  // Preserve multi-word given names starting with a particle (e.g. "El Hadji", "Al Hassan")
+  if (parts.length >= 3 && SURNAME_PARTICLES.has(parts[0].toLowerCase())) {
+    firstEndIdx = 2;
+  }
+  const first = parts.slice(0, firstEndIdx).join(' ');
+  let lastStartIdx = parts.length - 1;
+  // Walk backwards to attach surname particles (e.g. "van", "de", "den", "la", "dos")
+  while (lastStartIdx > firstEndIdx && SURNAME_PARTICLES.has(parts[lastStartIdx - 1].toLowerCase())) {
+    lastStartIdx -= 1;
+  }
+  const last = parts.slice(lastStartIdx).join(' ');
+  if (!first || !last || SURNAME_PARTICLES.has(first.toLowerCase()) || first.toLowerCase() === last.toLowerCase()) return null;
+  return { first, last };
+}
+
+/**
+ * Builds nationality-authentic first & last name pools from real (non-regen) players in the database
+ * so newly generated players always receive realistic names matching their exact country.
  */
 export function buildCountryNamePools(players: Player[]): void {
   const byNat = new Map<string, { first: Set<string>; last: Set<string> }>();
   for (const p of players) {
     if (!p.nationality || !p.name) continue;
-    const code = p.nationality.trim().toUpperCase();
+    // Ignore generated players so legacy saves with mismatched regen names never pollute the pool
+    if (p.id.startsWith('regen-') || p.id.startsWith('youth-')) continue;
+    const code = normalizeNationalityCode(p.nationality);
     if (code.length < 2) continue;
-    const parts = p.name
-      .trim()
-      .split(/\s+/)
-      .filter((w) => w.length >= 2 && !/\d/.test(w));
-    if (parts.length < 2) continue;
+
+    const parsed = parseRealPlayerName(p.name, code === 'KOR');
+    if (!parsed) continue;
 
     let entry = byNat.get(code);
     if (!entry) {
       entry = { first: new Set<string>(), last: new Set<string>() };
       byNat.set(code, entry);
     }
-    entry.first.add(parts[0]);
-    entry.last.add(parts[parts.length - 1]);
+    entry.first.add(parsed.first);
+    entry.last.add(parsed.last);
   }
 
   dynamicCountryNamePools.clear();
@@ -3371,34 +3382,63 @@ export function buildCountryNamePools(players: Player[]): void {
       dynamicCountryNamePools.set(code, {
         first: Array.from(sets.first),
         last: Array.from(sets.last),
+        surnameFirst: code === 'KOR',
       });
     }
   }
 }
 
-export function pickAuthenticNameForCountry(countryCode: string, zone: string): string {
-  const code = countryCode.toUpperCase();
+export function pickAuthenticNameForCountry(
+  countryCode: string,
+  zone?: string,
+  excludeNames?: Set<string>
+): string {
+  const code = normalizeNationalityCode(countryCode);
   const dynamicPool = dynamicCountryNamePools.get(code);
-  if (dynamicPool && dynamicPool.first.length >= 4 && dynamicPool.last.length >= 4) {
-    const fn = dynamicPool.first[Math.floor(Math.random() * dynamicPool.first.length)];
-    let ln = dynamicPool.last[Math.floor(Math.random() * dynamicPool.last.length)];
-    if (ln === fn && dynamicPool.last.length > 1) {
-      ln = dynamicPool.last[(dynamicPool.last.indexOf(ln) + 1) % dynamicPool.last.length];
-    }
-    return `${fn} ${ln}`;
-  }
+  const staticCountryPool = STATIC_COUNTRY_NAME_POOLS[code];
+  const zonePool = zone ? REGIONAL_ZONE_NAME_POOLS[zone] : undefined;
+
   const pool =
-    YOUTH_NAMES_BY_POOL[code] ??
-    YOUTH_NAMES_BY_POOL[zone] ??
-    REGIONAL_NAMES[zone] ??
-    YOUTH_NAMES_BY_POOL.IDN;
+    dynamicPool && dynamicPool.first.length >= 4 && dynamicPool.last.length >= 4
+      ? dynamicPool
+      : staticCountryPool ?? zonePool ?? REGIONAL_ZONE_NAME_POOLS.GLOBAL_DEFAULT;
+
+  const surnameFirst = Boolean(pool.surnameFirst ?? staticCountryPool?.surnameFirst);
+
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const fn = pool.first[Math.floor(Math.random() * pool.first.length)];
+    let ln = pool.last[Math.floor(Math.random() * pool.last.length)];
+    if (ln.toLowerCase() === fn.toLowerCase() && pool.last.length > 1) {
+      ln = pool.last[(pool.last.indexOf(ln) + 1) % pool.last.length];
+    }
+    const candidate = surnameFirst ? `${ln} ${fn}` : `${fn} ${ln}`;
+    if (!excludeNames || !excludeNames.has(candidate)) {
+      return candidate;
+    }
+  }
+
   const fn = pool.first[Math.floor(Math.random() * pool.first.length)];
   const ln = pool.last[Math.floor(Math.random() * pool.last.length)];
-  return `${fn} ${ln}`;
+  return surnameFirst ? `${ln} ${fn}` : `${fn} ${ln}`;
 }
 
-function pickYouthName(countryCode: string, zone: string): string {
-  return pickAuthenticNameForCountry(countryCode, zone);
+/**
+ * Rolls an authentic nationality for an academy prospect or club regen:
+ * ~88% domestic (`localFifa`), ~12% historical diaspora / neighboring nation when configured.
+ */
+export function rollAcademyOrClubNationality(localFifa: string, allowDiaspora = true): string {
+  const canonical = normalizeNationalityCode(localFifa);
+  if (!allowDiaspora) return canonical;
+  const diasporaList = DIASPORA_BY_COUNTRY[canonical];
+  if (!diasporaList || diasporaList.length === 0) return canonical;
+  if (Math.random() < 0.12) {
+    return pickWeightedItem(diasporaList).fifaCode;
+  }
+  return canonical;
+}
+
+function pickYouthName(countryCode: string, zone?: string, excludeNames?: Set<string>): string {
+  return pickAuthenticNameForCountry(countryCode, zone, excludeNames);
 }
 
 const SECONDARY_MAP: Record<Position, Position[]> = {
@@ -3420,16 +3460,20 @@ const SECONDARY_MAP: Record<Position, Position[]> = {
 export function generateYouthProspects(
   club: Club,
   count: number,
-  seedOffset = 0
+  seedOffset = 0,
+  existingNames?: Set<string>
 ): YouthProspect[] {
   const acadLvl = club.facilities.academy; // 1..20
   const country = getCountryByLeagueId(club.leagueId);
   const tier = getLeagueTierNumber(club.leagueId);
   const prospects: YouthProspect[] = [];
+  const usedNames = new Set<string>(existingNames ? Array.from(existingNames) : []);
 
   for (let i = 0; i < count; i++) {
     const pos = POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
-    const fullName = pickYouthName(country.fifaCode, country.zone);
+    const prospectNat = rollAcademyOrClubNationality(country.fifaCode, true);
+    const fullName = pickYouthName(prospectNat, country.zone, usedNames);
+    usedNames.add(fullName);
     const age = 16 + Math.floor(Math.random() * 3); // 16-18
 
     const rolled = rollYouthPotentialByNation(country.code, acadLvl, club.reputation, tier);
@@ -3451,12 +3495,11 @@ export function generateYouthProspects(
         ? { atk: clamp(overall - 6), mid: clamp(overall + 2), def: clamp(overall - 8), gk: 16 }
         : { atk: clamp(overall + 3), mid: clamp(overall - 8), def: clamp(overall - 22), gk: 16 };
 
-    const localFifa = country.fifaCode;
     prospects.push({
       id: `youth-${club.id}-${Date.now()}-${seedOffset + i}`,
       name: fullName,
       age,
-      nationality: localFifa,
+      nationality: prospectNat,
       position: pos,
       secondaryPositions,
       adaptability,
@@ -3570,8 +3613,9 @@ export function advanceAcademyProspectsOneSeason(
 
   const freeSlots = Math.max(0, MAX_ACADEMY_SIZE - agedRemaining.length);
   const intakeCount = Math.min(ACADEMY_INTAKE_PER_SEASON, freeSlots);
+  const existingNames = new Set(agedRemaining.map((p) => p.name));
   const newIntake =
-    intakeCount > 0 ? generateYouthProspects(club, intakeCount, Date.now() % 10000) : [];
+    intakeCount > 0 ? generateYouthProspects(club, intakeCount, Date.now() % 10000, existingNames) : [];
 
   return {
     autoPromoted,
@@ -3585,61 +3629,6 @@ export function advanceAcademyProspectsOneSeason(
 // (Retired players are permanently removed and NEVER reused)
 // ---------------------------------------------------------------------------
 
-const REGIONAL_NAMES: Record<string, { first: string[]; last: string[] }> = {
-  AFF: {
-    first: [
-      'Arkhan', 'Bagas', 'Daffa', 'Farel', 'Gibran', 'Hafizh', 'Ihsan', 'Kadek', 'Marselino',
-      'Nabil', 'Pratama', 'Rafi', 'Rayhan', 'Saddil', 'Witan', 'Zaki', 'Supachai', 'Chanathip',
-      'Arif', 'Safawi', 'Quang', 'Hoang', 'Ikhsan', 'Ilhan', 'Lachlan', 'Riley',
-    ],
-    last: [
-      'Aditya', 'Alfarizi', 'Ardiansyah', 'Ferdinan', 'Hakim', 'Hidayat', 'Mahendra', 'Nugraha',
-      'Prasetyo', 'Putra', 'Ramadhan', 'Ridho', 'Saputra', 'Setiawan', 'Wijaya', 'Chaided',
-      'Aiman', 'Hai', 'Fandi', 'McGree', 'Boyle', 'Irvine',
-    ],
-  },
-  EAFF: {
-    first: [
-      'Haruto', 'Ren', 'Yuto', 'Sota', 'Kaito', 'Riku', 'Takumi', 'Kaoru', 'Daichi',
-      'Min-jae', 'Kang-in', 'Jae-sung', 'Hyun-jun', 'Seung-ho', 'Wei', 'Jun', 'Yuning', 'Hao',
-    ],
-    last: [
-      'Tanaka', 'Sato', 'Suzuki', 'Takahashi', 'Watanabe', 'Nakamura', 'Kobayashi', 'Kubo',
-      'Kim', 'Lee', 'Park', 'Choi', 'Jung', 'Son', 'Zhang', 'Wang', 'Li', 'Chen', 'Wu',
-    ],
-  },
-  WAFF: {
-    first: [
-      'Salem', 'Firas', 'Abdullah', 'Mohammed', 'Sultan', 'Nasser', 'Hassan', 'Ali', 'Yasser',
-      'Khalid', 'Tariq', 'Omar', 'Faisal', 'Zaid', 'Akram', 'Almoez', 'Aymen', 'Musa',
-    ],
-    last: [
-      'Al-Dawsari', 'Al-Buraikan', 'Al-Shahrani', 'Al-Harbi', 'Al-Malki', 'Al-Ghamdi',
-      'Al-Mansoori', 'Al-Hashimi', 'Afif', 'Al-Haydos', 'Al-Tamari', 'Al-Naimat', 'Hussein',
-    ],
-  },
-  CAFA: {
-    first: [
-      'Mehdi', 'Sardar', 'Alireza', 'Saeid', 'Omid', 'Eldor', 'Abbosbek', 'Jaloliddin',
-      'Oston', 'Rustam', 'Manuchekhr', 'Alisher', 'Gulzhigit', 'Beknaz',
-    ],
-    last: [
-      'Taremi', 'Azmoun', 'Jahanbakhsh', 'Ezatolahi', 'Hosseini', 'Shomurodov',
-      'Fayzullaev', 'Masharipov', 'Urunov', 'Ashurmatov', 'Dzhalilov', 'Alykulov',
-    ],
-  },
-  SAFF: {
-    first: [
-      'Sunil', 'Lallianzuala', 'Anirudh', 'Sahal', 'Manvir', 'Apuia', 'Vikram', 'Nikhil',
-      'Jamal', 'Rakib', 'Shekh', 'Ali', 'Anjan', 'Bimal', 'Otis',
-    ],
-    last: [
-      'Chhetri', 'Chhangte', 'Thapa', 'Samad', 'Singh', 'Ralte', 'Partap', 'Poojary',
-      'Bhuyan', 'Hossain', 'Morsalin', 'Ashfaq', 'Bista', 'Magar', 'Khan',
-    ],
-  },
-};
-
 let regenSeqCounter = 1;
 
 export function createRegenPlayer(
@@ -3650,10 +3639,13 @@ export function createRegenPlayer(
   season: string,
   preferredPos?: Position,
   ageOverride?: number,
-  tierOverride?: 'ELITE_WONDERKID' | 'SLEEPER_WONDERKID'
+  tierOverride?: 'ELITE_WONDERKID' | 'SLEEPER_WONDERKID',
+  nationalityOverride?: string,
+  excludeNames?: Set<string>
 ): Player {
   const country = getCountryByLeagueId(leagueId);
-  const fullName = pickAuthenticNameForCountry(country.fifaCode, country.zone);
+  const nationality = normalizeNationalityCode(nationalityOverride ?? country.fifaCode);
+  const fullName = pickAuthenticNameForCountry(nationality, country.zone, excludeNames);
   const pos = preferredPos ?? POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
   const age = ageOverride ?? 16 + Math.floor(Math.random() * 4); // 16-19
 
@@ -3708,7 +3700,7 @@ export function createRegenPlayer(
     clubId,
     name: fullName,
     age,
-    nationality: country.fifaCode,
+    nationality,
     position: pos,
     secondaryPositions,
     adaptability,
@@ -3728,6 +3720,99 @@ export function createRegenPlayer(
     redCards: 0,
     suspendedMatches: 0,
     academyOriginClubId: clubId ?? undefined,
+    seasonStats: {
+      appearances: 0,
+      goals: 0,
+      assists: 0,
+      cleanSheets: 0,
+      avgRating: 0,
+    },
+  };
+}
+
+/**
+ * Generates a U21 Free Agent or Wonderkid from a top footballing nation whose domestic
+ * league is not yet in the database (e.g. Brazil, Argentina, Uruguay, Colombia, Morocco,
+ * Nigeria, Senegal, Ivory Coast, Egypt, Ghana, USA, Mexico).
+ */
+export function createNonLeagueGlobalRegen(
+  season: string,
+  preferredPos?: Position,
+  ageOverride?: number,
+  tierOverride?: 'ELITE_WONDERKID' | 'SLEEPER_WONDERKID',
+  excludeNames?: Set<string>
+): Player {
+  const nation = pickWeightedItem(NON_LEAGUE_GLOBAL_REGEN_NATIONS);
+  const fullName = pickAuthenticNameForCountry(nation.fifaCode, nation.zone, excludeNames);
+  const pos = preferredPos ?? POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
+  const age = ageOverride ?? 17 + Math.floor(Math.random() * 5); // 17-21
+
+  let overall: number;
+  let potential: number;
+  let growthRate: GrowthRate;
+
+  if (tierOverride === 'ELITE_WONDERKID') {
+    overall = 79 + Math.floor(Math.random() * 9); // 79-87
+    potential = Math.min(96, Math.max(overall + 4, 87 + Math.floor(Math.random() * 9)));
+    growthRate = Math.random() < 0.72 ? 'FAST' : 'STANDARD';
+  } else if (tierOverride === 'SLEEPER_WONDERKID') {
+    overall = 58 + Math.floor(Math.random() * 11); // 58-68
+    potential = 84 + Math.floor(Math.random() * 10); // 84-93
+    growthRate = 'FAST';
+  } else {
+    // Scale OVR & POT realistically by nation's youthRating (e.g. BRA 95 -> stronger ceiling than JAM 73)
+    const ratingFactor = Math.max(0.6, Math.min(1.0, nation.youthRating / 100));
+    const baseOvr = Math.round(54 + ratingFactor * 16 + Math.random() * 10);
+    const potSpread = Math.round(8 + ratingFactor * 16 + Math.random() * 8);
+    overall = Math.max(52, Math.min(82, baseOvr));
+    potential = Math.max(overall + 4, Math.min(94, overall + potSpread));
+    const r = Math.random();
+    growthRate = potential >= 85 ? 'FAST' : r < 0.3 ? 'FAST' : r < 0.8 ? 'STANDARD' : 'SLOW';
+  }
+
+  const secPool = SECONDARY_MAP[pos];
+  const secCount = secPool.length === 0 ? 0 : Math.floor(Math.random() * Math.min(2, secPool.length + 1));
+  const secondaryPositions = secPool.slice(0, secCount);
+  const adaptability = 58 + Math.floor(Math.random() * 34);
+
+  const clamp = (v: number) => Math.max(20, Math.min(95, v));
+  const stats =
+    pos === 'GK'
+      ? { atk: 24, mid: 34, def: 38, gk: clamp(overall + 2) }
+      : ['CB', 'LB', 'RB'].includes(pos)
+      ? { atk: clamp(overall - 16), mid: clamp(overall - 8), def: clamp(overall + 2), gk: 16 }
+      : ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(pos)
+      ? { atk: clamp(overall - 6), mid: clamp(overall + 2), def: clamp(overall - 8), gk: 16 }
+      : { atk: clamp(overall + 3), mid: clamp(overall - 8), def: clamp(overall - 22), gk: 16 };
+
+  const marketValue = computeGlobalMarketValue(overall, age, pos, potential);
+  const wage = computeRealisticWeeklyWage(marketValue, overall);
+  const id = `regen-${season.replace('/', '-')}-global-${nation.fifaCode.toLowerCase()}-${Date.now()}-${regenSeqCounter++}`;
+
+  return {
+    id,
+    clubId: null,
+    name: fullName,
+    age,
+    nationality: nation.fifaCode,
+    position: pos,
+    secondaryPositions,
+    adaptability,
+    stats,
+    overall,
+    potential,
+    basePotential: potential,
+    growthRate,
+    stamina: 95,
+    morale: 80,
+    form: 70,
+    marketValue,
+    wage,
+    contractYears: 0,
+    injuryWeeks: 0,
+    yellowCards: 0,
+    redCards: 0,
+    suspendedMatches: 0,
     seasonStats: {
       appearances: 0,
       goals: 0,
@@ -3882,13 +3967,21 @@ export function ensureMinimumSquadSizes(
         fa.contractYears = 2;
         squad.push(fa);
       } else {
+        const clubUsedNames = new Set(squad.map((p) => p.name));
+        // Mandatory squad filler stays domestic on strict foreign-quota leagues; open/UEFA leagues allow ~12% diaspora
+        const allowDiaspora = getForeignPlayerLimit(club.leagueId) >= 15;
+        const regenNat = rollAcademyOrClubNationality(clubCountryFifa, allowDiaspora);
         const regen = createRegenPlayer(
           club.id,
           club.leagueId,
           club.reputation,
           club.facilities.academy,
           season,
-          neededPos
+          neededPos,
+          undefined,
+          undefined,
+          regenNat,
+          clubUsedNames
         );
         players.push(regen);
         squad.push(regen);
@@ -3950,6 +4043,15 @@ export function maintainAnnualYouthPopulation(
   POSITIONS.forEach((pos, idx) => {
     const hostClub = eliteSource[idx % eliteSource.length];
     if (!hostClub) return;
+    const sq = squadMap.get(hostClub.id) ?? [];
+    const clubUsedNames = new Set(sq.map((p) => p.name));
+    const hostCountry = getCountryByLeagueId(hostClub.leagueId);
+    const isOpenLeague = getForeignPlayerLimit(hostClub.leagueId) >= 15;
+    // ~20% of elite wonderkids in open/UEFA leagues come from top non-league nations (BRA, ARG, CAF, etc.)
+    const natOverride =
+      isOpenLeague && Math.random() < 0.2
+        ? pickWeightedItem(NON_LEAGUE_GLOBAL_REGEN_NATIONS).fifaCode
+        : rollAcademyOrClubNationality(hostCountry.fifaCode, isOpenLeague);
     const eliteWk = createRegenPlayer(
       hostClub.id,
       hostClub.leagueId,
@@ -3958,10 +4060,11 @@ export function maintainAnnualYouthPopulation(
       season,
       pos,
       17 + Math.floor(Math.random() * 5),
-      'ELITE_WONDERKID'
+      'ELITE_WONDERKID',
+      natOverride,
+      clubUsedNames
     );
     players.push(eliteWk);
-    const sq = squadMap.get(hostClub.id) ?? [];
     sq.push(eliteWk);
     squadMap.set(hostClub.id, sq);
     created += 1;
@@ -3970,6 +4073,14 @@ export function maintainAnnualYouthPopulation(
   for (let i = 0; i < 18 && midSource.length > 0; i++) {
     const pos = POSITIONS[i % POSITIONS.length];
     const hostClub = midSource[i % midSource.length];
+    const sq = squadMap.get(hostClub.id) ?? [];
+    const clubUsedNames = new Set(sq.map((p) => p.name));
+    const hostCountry = getCountryByLeagueId(hostClub.leagueId);
+    const isOpenLeague = getForeignPlayerLimit(hostClub.leagueId) >= 15;
+    const natOverride =
+      isOpenLeague && Math.random() < 0.2
+        ? pickWeightedItem(NON_LEAGUE_GLOBAL_REGEN_NATIONS).fifaCode
+        : rollAcademyOrClubNationality(hostCountry.fifaCode, isOpenLeague);
     const sleeperWk = createRegenPlayer(
       hostClub.id,
       hostClub.leagueId,
@@ -3978,10 +4089,11 @@ export function maintainAnnualYouthPopulation(
       season,
       pos,
       16 + Math.floor(Math.random() * 4),
-      'SLEEPER_WONDERKID'
+      'SLEEPER_WONDERKID',
+      natOverride,
+      clubUsedNames
     );
     players.push(sleeperWk);
-    const sq = squadMap.get(hostClub.id) ?? [];
     sq.push(sleeperWk);
     squadMap.set(hostClub.id, sq);
     created += 1;
@@ -4004,7 +4116,12 @@ export function maintainAnnualYouthPopulation(
       );
   let remainingBudget = Math.max(0, targetTotalNew - created);
 
-  if (remainingBudget > 0 && aiClubsAll.length > 0) {
+  // Reserve ~18% of remaining regen budget for top non-league global nations (CONMEBOL, CAF, CONCACAF)
+  const nonLeagueGlobalQuota =
+    remainingBudget > 0 ? Math.min(remainingBudget, Math.max(8, Math.round(remainingBudget * 0.18))) : 0;
+  let domesticBudget = Math.max(0, remainingBudget - nonLeagueGlobalQuota);
+
+  if (domesticBudget > 0 && aiClubsAll.length > 0) {
     // Group clubs by country code so EVERY nation gets a proportional share of new regens
     const clubsByCountry = new Map<string, Club[]>();
     for (const c of aiClubsAll) {
@@ -4018,21 +4135,25 @@ export function maintainAnnualYouthPopulation(
     const totalAiClubs = aiClubsAll.length;
 
     for (const [, countryClubs] of countryEntries) {
-      if (remainingBudget <= 0) break;
+      if (domesticBudget <= 0) break;
       // Proportional share + floor of at least 4 youth regens per country
       const share = Math.min(
-        remainingBudget,
-        Math.max(4, Math.round((countryClubs.length / totalAiClubs) * targetTotalNew * 0.72))
+        domesticBudget,
+        Math.max(4, Math.round((countryClubs.length / totalAiClubs) * targetTotalNew * 0.65))
       );
       const shuffled = [...countryClubs].sort(() => Math.random() - 0.5);
 
-      for (let i = 0; i < share && remainingBudget > 0; i++) {
+      for (let i = 0; i < share && domesticBudget > 0; i++) {
         const refClub = shuffled[i % shuffled.length];
         const sq = squadMap.get(refClub.id) ?? [];
         const isActive = !activeLeagueIds || activeLeagueIds.has(refClub.leagueId);
         // Place ~65% directly into clubs with room (< AI_MAX_SQUAD_SIZE = 32), ~35% into national Free Agent pool
         const placeInClub = sq.length < AI_MAX_SQUAD_SIZE && (isActive ? Math.random() < 0.7 : Math.random() < 0.6);
         const pos = placeInClub ? pickNeededPositionForSquad(sq) : undefined;
+        const refCountry = getCountryByLeagueId(refClub.leagueId);
+        const allowDiaspora = !placeInClub || getForeignPlayerLimit(refClub.leagueId) >= 15;
+        const regenNat = rollAcademyOrClubNationality(refCountry.fifaCode, allowDiaspora);
+        const clubUsedNames = placeInClub ? new Set(sq.map((p) => p.name)) : undefined;
         const regen = createRegenPlayer(
           placeInClub ? refClub.id : null,
           refClub.leagueId,
@@ -4040,7 +4161,10 @@ export function maintainAnnualYouthPopulation(
           Math.max(3, refClub.facilities.academy),
           season,
           pos,
-          16 + Math.floor(Math.random() * 5) // 16-20
+          16 + Math.floor(Math.random() * 5), // 16-20
+          undefined,
+          regenNat,
+          clubUsedNames
         );
         players.push(regen);
         if (placeInClub) {
@@ -4048,25 +4172,60 @@ export function maintainAnnualYouthPopulation(
           squadMap.set(refClub.id, sq);
         }
         created += 1;
+        domesticBudget -= 1;
         remainingBudget -= 1;
       }
     }
   }
 
-  // 4) Top up any remaining budget into U21 Free Agents across all countries
-  while (remainingBudget > 0 && aiClubsAll.length > 0) {
-    const refClub = aiClubsAll[Math.floor(Math.random() * aiClubsAll.length)];
-    const regen = createRegenPlayer(
-      null,
-      refClub.leagueId,
-      refClub.reputation,
-      Math.max(4, refClub.facilities.academy),
+  // 3b) Spawn weighted U21 Free Agents & Wonderkids from top non-league nations (BRA, ARG, CAF, CONCACAF)
+  const globalFaUsedNames = new Set<string>();
+  for (let i = 0; i < nonLeagueGlobalQuota && remainingBudget > 0; i++) {
+    const tier = i < 2 ? 'ELITE_WONDERKID' : i < 7 ? 'SLEEPER_WONDERKID' : undefined;
+    const regen = createNonLeagueGlobalRegen(
       season,
       undefined,
       17 + Math.floor(Math.random() * 5),
-      remainingBudget <= 6 ? 'SLEEPER_WONDERKID' : undefined
+      tier,
+      globalFaUsedNames
     );
+    globalFaUsedNames.add(regen.name);
     players.push(regen);
+    created += 1;
+    remainingBudget -= 1;
+  }
+
+  // 4) Top up any remaining budget into U21 Free Agents across all countries + non-league nations
+  while (remainingBudget > 0 && aiClubsAll.length > 0) {
+    if (Math.random() < 0.25) {
+      const regen = createNonLeagueGlobalRegen(
+        season,
+        undefined,
+        17 + Math.floor(Math.random() * 5),
+        remainingBudget <= 6 ? 'SLEEPER_WONDERKID' : undefined,
+        globalFaUsedNames
+      );
+      globalFaUsedNames.add(regen.name);
+      players.push(regen);
+    } else {
+      const refClub = aiClubsAll[Math.floor(Math.random() * aiClubsAll.length)];
+      const refCountry = getCountryByLeagueId(refClub.leagueId);
+      const regenNat = rollAcademyOrClubNationality(refCountry.fifaCode, true);
+      const regen = createRegenPlayer(
+        null,
+        refClub.leagueId,
+        refClub.reputation,
+        Math.max(4, refClub.facilities.academy),
+        season,
+        undefined,
+        17 + Math.floor(Math.random() * 5),
+        remainingBudget <= 6 ? 'SLEEPER_WONDERKID' : undefined,
+        regenNat,
+        globalFaUsedNames
+      );
+      globalFaUsedNames.add(regen.name);
+      players.push(regen);
+    }
     created += 1;
     remainingBudget -= 1;
   }
@@ -4342,13 +4501,20 @@ export function runAIClubManagement(
         markMoved(fa.id);
         recordTransferIn(club.id);
       } else {
+        const clubUsedNames = new Set(squad.map((p) => p.name));
+        const allowDiaspora = getForeignPlayerLimit(club.leagueId) >= 15;
+        const regenNat = rollAcademyOrClubNationality(clubCountryFifa, allowDiaspora);
         const regen = createRegenPlayer(
           club.id,
           club.leagueId,
           club.reputation,
           club.facilities.academy,
           season,
-          neededPos
+          neededPos,
+          undefined,
+          undefined,
+          regenNat,
+          clubUsedNames
         );
         players.push(regen);
         squad.push(regen);
