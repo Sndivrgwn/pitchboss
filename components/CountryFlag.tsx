@@ -22,10 +22,11 @@ const SIZE_CLS = {
  * where Unicode flag emojis do not render), with an inline SVG fallback for offline/unknown codes.
  */
 export function CountryFlag({ code, size = 'sm', className = '' }: CountryFlagProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedIso2, setFailedIso2] = useState<string | null>(null);
   const iso2 = getCountryIso2(code);
   const name = getCountryName(code);
   const sizeCls = SIZE_CLS[size];
+  const imgFailed = Boolean(iso2 && failedIso2 === iso2);
 
   // Built-in instant SVG for Indonesia so it renders 100% offline with zero latency
   if (code.toUpperCase() === 'IDN') {
@@ -48,10 +49,11 @@ export function CountryFlag({ code, size = 'sm', className = '' }: CountryFlagPr
     return (
       /* eslint-disable-next-line @next/next/no-img-element */
       <img
+        key={iso2}
         src={`https://flagcdn.com/${res}/${iso2}.png`}
         alt={name}
         title={name}
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedIso2(iso2)}
         className={`inline-block shrink-0 object-cover border border-black/15 dark:border-white/15 rounded-[2px] ${sizeCls} ${className}`}
       />
     );

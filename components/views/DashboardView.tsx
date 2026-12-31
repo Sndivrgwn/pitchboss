@@ -29,6 +29,7 @@ import {
 } from '@/lib/competition/afcCoefficientEngine';
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
 import { computeStandings, type CountrySeasonResolution } from '@/lib/competition/competitionEngine';
+import { resolveCountryMultiTierSeason } from '@/lib/competition/europeanPlayoffEngine';
 import { getLeagueZoneSpec, getZoneForRank } from '@/lib/competition/leagueZones';
 import { computeUefaCoefficientRankings } from '@/lib/competition/uefaCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
@@ -184,6 +185,7 @@ export function DashboardView() {
   const [quickSimBanner, setQuickSimBanner] = useState<string | null>(null);
   const [renewPlayerId, setRenewPlayerId] = useState<string | null>(null);
   const [autoRenewMsg, setAutoRenewMsg] = useState<string | null>(null);
+  const [selectedRecapLeagueId, setSelectedRecapLeagueId] = useState<string | null>(null);
   const setInspectClubId = (clubId: string | null) => {
     if (clubId) openClubProfile(clubId);
   };
@@ -356,7 +358,7 @@ export function DashboardView() {
         homeClubId: lf.homeClubId,
         awayClubId: lf.awayClubId,
         matchDate: getMatchdayDate(season, currentMatchday, userLeagueTotalMatchdays),
-        badge: lf.stage,
+        badge: lf.roundLabel ?? lf.stage,
         buttonLabel: t.common.playMatch,
       };
     }
@@ -772,10 +774,11 @@ export function DashboardView() {
             const t1League = leagues.find((l) => l.id === activeCountry.tier1LeagueId);
             const t2League = leagues.find((l) => l.id === activeCountry.tier2LeagueId);
 
-            // Prefer saved userCountryResolution; fallback dynamically for older saves
+            // Prefer saved userCountryResolution with divisions; fallback dynamically for older saves
             let cr: CountrySeasonResolution | null =
               lastSeasonResolution.userCountryResolution &&
-              lastSeasonResolution.userCountryResolution.countryCode === activeCountry.code
+              lastSeasonResolution.userCountryResolution.countryCode === activeCountry.code &&
+              (lastSeasonResolution.userCountryResolution.divisions?.length ?? 0) > 0
                 ? lastSeasonResolution.userCountryResolution
                 : null;
 
@@ -792,104 +795,146 @@ export function DashboardView() {
                   promotedToTier1: lastSeasonResolution.promotedToLiga1,
                   relegatedFromTier1: lastSeasonResolution.relegatedFromLiga1,
                   relegatedFromTier2: lastSeasonResolution.relegatedFromLiga2,
+                  divisions: [
+                    {
+                      leagueId: activeCountry.tier1LeagueId,
+                      leagueName: t1League?.name ?? 'Liga 1',
+                      tier: 1,
+                      championId: lastSeasonResolution.liga1Champion,
+                      promotedIds: [],
+                      relegatedIds: lastSeasonResolution.relegatedFromLiga1,
+                    },
+                    ...(t2League
+                      ? [
+                          {
+                            leagueId: activeCountry.tier2LeagueId,
+                            leagueName: t2League.name,
+                            tier: 2,
+                            championId: lastSeasonResolution.liga2Champion,
+                            promotedIds: lastSeasonResolution.promotedToLiga1,
+                            relegatedIds: lastSeasonResolution.relegatedFromLiga2,
+                          },
+                        ]
+                      : []),
+                  ],
                 };
               } else {
-                const t1ClubIds = clubs
-                  .filter((c) => c.leagueId === activeCountry.tier1LeagueId)
-                  .map((c) => c.id);
-                const t1Fixtures = fixtures.filter(
-                  (f) => f.leagueId === activeCountry.tier1LeagueId
-                );
-                const t1Table =
-                  t1ClubIds.length > 0 && t1Fixtures.length > 0
-                    ? computeStandings(t1ClubIds, t1Fixtures)
-                    : [];
-
-                const t2ClubIds = activeCountry.hasTier2
-                  ? clubs
-                      .filter((c) => c.leagueId === activeCountry.tier2LeagueId)
-                      .map((c) => c.id)
-                  : [];
-                const t2Fixtures = activeCountry.hasTier2
-                  ? fixtures.filter((f) => f.leagueId === activeCountry.tier2LeagueId)
-                  : [];
-                const t2Table =
-                  t2ClubIds.length > 0 && t2Fixtures.length > 0
-                    ? computeStandings(t2ClubIds, t2Fixtures)
-                    : [];
-
-                const spots =
-                  t1League && t2League && t1League.relegationSpots > 0 && t2Table.length > 0
-                    ? Math.min(t1League.relegationSpots, t2League.promotionSpots)
-                    : 0;
-
-                cr = {
-                  countryCode: activeCountry.code,
-                  tier1LeagueId: activeCountry.tier1LeagueId,
-                  tier1LeagueName: t1League?.name ?? userLeague.name,
-                  tier2LeagueId: t2Table.length > 0 ? activeCountry.tier2LeagueId : undefined,
-                  tier2LeagueName: t2Table.length > 0 ? t2League?.name : undefined,
-                  tier1Champion: t1Table[0]?.clubId ?? '',
-                  tier2Champion: t2Table[0]?.clubId,
-                  promotedToTier1:
-                    spots > 0 ? t2Table.slice(0, spots).map((r) => r.clubId) : [],
-                  relegatedFromTier1:
-                    spots > 0 ? t1Table.slice(-spots).map((r) => r.clubId) : [],
-                  relegatedFromTier2: [],
-                };
+                cr = resolveCountryMultiTierSeason({
+                  country: activeCountry,
+                  leagues,
+                  clubs,
+                  fixtures,
+                }).resolution;
               }
             }
 
-            const hasTier2Summary = Boolean(cr.tier2Champion || cr.promotedToTier1.length > 0);
+            const divisions = cr.divisions ?? [];
+            const activeDivId =
+              selectedRecapLeagueId && divisions.some((d) => d.leagueId === selectedRecapLeagueId)
+                ? selectedRecapLeagueId
+                : divisions.some((d) => d.leagueId === userClub.leagueId)
+                ? userClub.leagueId
+                : divisions[0]?.leagueId ?? cr.tier1LeagueId;
+            const activeDiv = divisions.find((d) => d.leagueId === activeDivId) ?? divisions[0];
+
+            const renderClubList = (ids: string[], poWinnerIds?: string[]) => {
+              const poSet = new Set(poWinnerIds ?? []);
+              return ids.map((id, idx) => {
+                const name = clubMap.get(id)?.name ?? id;
+                const isUser = id === userClub.id;
+                const isPo = poSet.has(id);
+                return (
+                  <span key={id}>
+                    {idx > 0 ? ', ' : ''}
+                    <span className={isUser ? 'underline decoration-emerald-400 font-black text-emerald-300' : ''}>
+                      {name}
+                    </span>
+                    {isPo && (
+                      <span className="ml-1 px-1 py-0.5 text-[9px] font-mono uppercase bg-sky-500/25 text-sky-200 border border-sky-400/40">
+                        Playoff
+                      </span>
+                    )}
+                  </span>
+                );
+              });
+            };
 
             return (
-              <div
-                className={`grid grid-cols-1 sm:grid-cols-2 ${
-                  hasTier2Summary ? 'lg:grid-cols-4' : 'lg:grid-cols-2'
-                } gap-3 pt-2 border-t border-white/10 text-xs`}
-              >
-                <div>
-                  <div className="text-[10px] font-mono uppercase text-zinc-400">
-                    Juara {cr.tier1LeagueName}
-                  </div>
-                  <div className="font-bold text-sm mt-0.5 text-amber-300">
-                    {clubMap.get(cr.tier1Champion)?.name ?? '—'}
-                  </div>
-                </div>
-                {cr.tier2Champion && (
-                  <div>
-                    <div className="text-[10px] font-mono uppercase text-zinc-400">
-                      Juara {cr.tier2LeagueName ?? 'Divisi 2'}
-                    </div>
-                    <div className="font-bold text-sm mt-0.5 text-emerald-300">
-                      {clubMap.get(cr.tier2Champion)?.name ?? '—'}
-                    </div>
-                  </div>
-                )}
-                {cr.promotedToTier1.length > 0 && (
-                  <div>
-                    <div className="text-[10px] font-mono uppercase text-zinc-400">
-                      Promosi ke {cr.tier1LeagueName}
-                    </div>
-                    <div className="font-semibold mt-0.5">
-                      {cr.promotedToTier1
-                        .map((id) => clubMap.get(id)?.name)
-                        .filter(Boolean)
-                        .join(', ')}
-                    </div>
+              <div className="space-y-3 pt-2 border-t border-white/10 text-xs">
+                {/* Division Switcher (Defaults to user's division, lets user inspect every tier in the country!) */}
+                {divisions.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {divisions.map((div) => {
+                      const isSelected = div.leagueId === activeDiv?.leagueId;
+                      const isUserDiv = div.leagueId === userClub.leagueId;
+                      return (
+                        <button
+                          key={div.leagueId}
+                          onClick={() => setSelectedRecapLeagueId(div.leagueId)}
+                          className={`px-2.5 py-1 text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
+                              : 'bg-white/5 text-zinc-300 border-white/15 hover:bg-white/10'
+                          }`}
+                        >
+                          <span>{div.leagueName}</span>
+                          {isUserDiv && (
+                            <span
+                              className={`ml-1.5 text-[9px] uppercase px-1 py-0.5 ${
+                                isSelected
+                                  ? 'bg-zinc-950/20 text-zinc-950'
+                                  : 'bg-emerald-500/25 text-emerald-300'
+                              }`}
+                            >
+                              Divisimu
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
-                {cr.relegatedFromTier1.length > 0 && (
-                  <div>
-                    <div className="text-[10px] font-mono uppercase text-zinc-400">
-                      Degradasi dari {cr.tier1LeagueName}
+
+                {activeDiv && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      <div className="bg-white/5 border border-white/10 p-3">
+                        <div className="text-[10px] font-mono uppercase text-zinc-400">
+                          Juara {activeDiv.leagueName}
+                        </div>
+                        <div className="font-bold text-sm mt-0.5 text-amber-300">
+                          {clubMap.get(activeDiv.championId)?.name ?? '—'}
+                        </div>
+                      </div>
+
+                      {activeDiv.promotedIds.length > 0 && (
+                        <div className="bg-white/5 border border-white/10 p-3">
+                          <div className="text-[10px] font-mono uppercase text-zinc-400">
+                            Promosi dari {activeDiv.leagueName} ({activeDiv.promotedIds.length})
+                          </div>
+                          <div className="font-semibold mt-0.5 text-emerald-200 leading-relaxed">
+                            {renderClubList(activeDiv.promotedIds, activeDiv.playoffWinnerIds)}
+                          </div>
+                        </div>
+                      )}
+
+                      {activeDiv.relegatedIds.length > 0 && (
+                        <div className="bg-white/5 border border-white/10 p-3">
+                          <div className="text-[10px] font-mono uppercase text-zinc-400">
+                            Degradasi dari {activeDiv.leagueName} ({activeDiv.relegatedIds.length})
+                          </div>
+                          <div className="font-semibold mt-0.5 text-red-300 leading-relaxed">
+                            {renderClubList(activeDiv.relegatedIds)}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                    <div className="font-semibold mt-0.5 text-red-300">
-                      {cr.relegatedFromTier1
-                        .map((id) => clubMap.get(id)?.name)
-                        .filter(Boolean)
-                        .join(', ')}
-                    </div>
+
+                    {activeDiv.playoffNote && (
+                      <div className="px-3 py-2 bg-sky-500/15 border border-sky-400/30 text-[11px] font-mono text-sky-200">
+                        Playoff: {activeDiv.playoffNote}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

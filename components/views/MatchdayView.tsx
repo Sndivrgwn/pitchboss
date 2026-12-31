@@ -196,7 +196,7 @@ export function MatchdayView() {
         id: lf.id,
         homeClubId: lf.homeClubId,
         awayClubId: lf.awayClubId,
-        stageLabel: lf.stage,
+        stageLabel: lf.roundLabel ?? lf.stage,
         neutralVenue: isPlayoffStage,
         allowPenalties: isPlayoffStage,
       };

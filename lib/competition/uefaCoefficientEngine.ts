@@ -1,10 +1,16 @@
-import { UEFA_COUNTRIES } from '@/lib/constants/countries';
+import { getCountryByLeagueId, UEFA_COUNTRIES } from '@/lib/constants/countries';
+import type { Club } from '@/lib/types/game';
+import type { UefaTournament } from '@/lib/competition/uefaContinentalEngine';
 
 export interface UefaCoefficientHistory {
   /** Rolling 5-season coefficient history per UEFA country code (oldest -> most recent) */
   byCountry: Record<string, number[]>;
   /** Single-season points from the most recently completed season (used for 2 European Performance Spots) */
   lastSeasonPoints: Record<string, number>;
+  /** Snapshot of each country's 5-year total at the end of the previous season (for season-over-season delta) */
+  previousFiveYearTotal?: Record<string, number>;
+  /** Snapshot of each country's rank at the end of the previous season (for rank change arrows) */
+  previousRank?: Record<string, number>;
 }
 
 export interface UefaSlotAllocation {
@@ -23,6 +29,18 @@ export interface UefaCoefficientRow {
   rank: number;
   fiveYearTotal: number;
   lastSeasonPoints: number;
+  /** Live points accumulated in the current active UEFA season */
+  currentSeasonLivePoints: number;
+  /** 5-year total from the previous season */
+  previousFiveYearTotal: number;
+  /** Change in 5-year total compared to previous season (positive = gained) */
+  pointsDelta: number;
+  /** Rank from the previous season */
+  previousRank: number;
+  /** Change in rank compared to previous season (positive = moved up, negative = dropped) */
+  rankDelta: number;
+  /** Rolling 5-season breakdown (oldest -> newest) */
+  seasonHistory: number[];
   epsBonus: boolean;
   slots: UefaSlotAllocation;
 }
@@ -95,12 +113,139 @@ export function getUefaSlotsForRank(
 }
 
 /**
+ * Computes live UEFA Association Coefficient points for the current active season
+ * directly from UCL, UEL, and UECL match results & stage bonuses:
+ * - Qualifying rounds (Q1–Play-off): Win = 1.0, Draw = 0.5
+ * - League Phase & Knockouts: Win = 2.0, Draw = 1.0
+ * - UCL League Phase participation bonus: +6.0
+ * - Knockout round bonuses (R16 / QF / SF / Final): UCL +1.5, UEL +1.0, UECL +0.5
+ * - Country points = Total Club Points / Number of Participating Clubs from that country.
+ */
+export function computeCurrentSeasonUefaPoints(
+  tournaments: UefaTournament[],
+  clubs: Club[]
+): Record<string, { totalPoints: number; clubsCount: number; averagePoints: number }> {
+  const clubMap = new Map(clubs.map((c) => [c.id, c]));
+  const clubPoints = new Map<string, number>();
+  const clubCountry = new Map<string, string>();
+
+  const registerClub = (cid: string) => {
+    if (clubCountry.has(cid)) return;
+    const club = clubMap.get(cid);
+    if (!club) return;
+    const ct = getCountryByLeagueId(club.leagueId);
+    if (ct.confederation !== 'UEFA') return;
+    clubCountry.set(cid, ct.code);
+    clubPoints.set(cid, clubPoints.get(cid) ?? 0);
+  };
+
+  const addPts = (cid: string, pts: number) => {
+    registerClub(cid);
+    if (clubCountry.has(cid)) {
+      clubPoints.set(cid, (clubPoints.get(cid) ?? 0) + pts);
+    }
+  };
+
+  for (const tourn of tournaments) {
+    if (tourn.id === 'UEFA_SUPER_CUP') continue;
+    const koBonus = tourn.id === 'UCL' ? 1.5 : tourn.id === 'UEL' ? 1.0 : 0.5;
+    const r16Clubs = new Set<string>();
+    const qfClubs = new Set<string>();
+    const sfClubs = new Set<string>();
+    const finalClubs = new Set<string>();
+
+    // Participation bonus for League Phase
+    for (const cid of tourn.leaguePhaseClubIds) {
+      registerClub(cid);
+      if (tourn.id === 'UCL') {
+        addPts(cid, 6.0);
+      } else if (tourn.id === 'UEL') {
+        addPts(cid, 2.0);
+      } else {
+        addPts(cid, 1.0);
+      }
+    }
+
+    for (const m of tourn.matches) {
+      registerClub(m.homeClubId);
+      registerClub(m.awayClubId);
+
+      if (m.stage === 'R16') {
+        r16Clubs.add(m.homeClubId);
+        r16Clubs.add(m.awayClubId);
+      } else if (m.stage === 'QF') {
+        qfClubs.add(m.homeClubId);
+        qfClubs.add(m.awayClubId);
+      } else if (m.stage === 'SF') {
+        sfClubs.add(m.homeClubId);
+        sfClubs.add(m.awayClubId);
+      } else if (m.stage === 'FINAL') {
+        finalClubs.add(m.homeClubId);
+        finalClubs.add(m.awayClubId);
+      }
+
+      if (!m.played) continue;
+      const isQual =
+        m.stage === 'Q1' || m.stage === 'Q2' || m.stage === 'Q3' || m.stage === 'PLAYOFF';
+      const winPts = isQual ? 1.0 : 2.0;
+      const drawPts = isQual ? 0.5 : 1.0;
+      const hg = m.homeGoals ?? 0;
+      const ag = m.awayGoals ?? 0;
+
+      if (hg > ag) {
+        addPts(m.homeClubId, winPts);
+      } else if (ag > hg) {
+        addPts(m.awayClubId, winPts);
+      } else {
+        addPts(m.homeClubId, drawPts);
+        addPts(m.awayClubId, drawPts);
+      }
+    }
+
+    for (const cid of r16Clubs) addPts(cid, koBonus);
+    for (const cid of qfClubs) addPts(cid, koBonus);
+    for (const cid of sfClubs) addPts(cid, koBonus);
+    for (const cid of finalClubs) addPts(cid, koBonus);
+  }
+
+  const byCountry: Record<
+    string,
+    { totalPoints: number; clubsCount: number; averagePoints: number }
+  > = {};
+  for (const [cid, pts] of clubPoints.entries()) {
+    const code = clubCountry.get(cid);
+    if (!code) continue;
+    if (!byCountry[code]) {
+      byCountry[code] = { totalPoints: 0, clubsCount: 0, averagePoints: 0 };
+    }
+    byCountry[code].totalPoints += pts;
+    byCountry[code].clubsCount += 1;
+  }
+
+  for (const code of Object.keys(byCountry)) {
+    const entry = byCountry[code];
+    entry.averagePoints =
+      entry.clubsCount > 0 ? Math.round((entry.totalPoints / entry.clubsCount) * 100) / 100 : 0;
+  }
+
+  return byCountry;
+}
+
+/**
  * Computes full 55-nation UEFA Coefficient table, identifies the 2 European Performance Spots (EPS)
- * awarded to the Top 2 single-season nations, and attaches exact UCL/UEL/UECL slot allocations.
+ * awarded to the Top 2 single-season nations, attaches exact UCL/UEL/UECL slot allocations,
+ * and computes season-over-season point & rank deltas.
  */
 export function computeUefaCoefficientRankings(
-  history: UefaCoefficientHistory
+  history: UefaCoefficientHistory,
+  liveTournaments?: UefaTournament[],
+  clubs?: Club[]
 ): UefaCoefficientRow[] {
+  const livePointsMap =
+    liveTournaments && liveTournaments.length > 0 && clubs && clubs.length > 0
+      ? computeCurrentSeasonUefaPoints(liveTournaments, clubs)
+      : {};
+
   // Determine Top 2 nations by last single-season points (European Performance Spots)
   const epsEligible = UEFA_COUNTRIES
     .filter((c) => c.code !== 'lie')
@@ -108,10 +253,17 @@ export function computeUefaCoefficientRankings(
     .sort((a, b) => b.pts - a.pts);
   const epsSet = new Set(epsEligible.slice(0, 2).map((x) => x.code));
 
-  const rows = UEFA_COUNTRIES.map((ct) => {
+  const rows: UefaCoefficientRow[] = UEFA_COUNTRIES.map((ct) => {
     const seasons = (history.byCountry[ct.code] ?? [0, 0, 0, 0, 0]).slice(-5);
     const total = Math.round(seasons.reduce((a, b) => a + b, 0) * 100) / 100;
     const lastPts = Math.round((history.lastSeasonPoints[ct.code] ?? 0) * 100) / 100;
+    const prevTotal =
+      history.previousFiveYearTotal?.[ct.code] !== undefined
+        ? Math.round(history.previousFiveYearTotal[ct.code] * 100) / 100
+        : total;
+    const pointsDelta = Math.round((total - prevTotal) * 100) / 100;
+    const currentSeasonLivePoints = livePointsMap[ct.code]?.averagePoints ?? 0;
+
     return {
       countryCode: ct.code,
       fifaCode: ct.fifaCode,
@@ -119,26 +271,51 @@ export function computeUefaCoefficientRankings(
       rank: 0,
       fiveYearTotal: total,
       lastSeasonPoints: lastPts,
+      currentSeasonLivePoints,
+      previousFiveYearTotal: prevTotal,
+      pointsDelta,
+      previousRank: 0,
+      rankDelta: 0,
+      seasonHistory: seasons,
       epsBonus: epsSet.has(ct.code),
-      slots: { uclDirect: 0, uclQualifying: 0, uelDirect: 0, uelQualifying: 0, ueclQualifying: 0, hasEpsBonus: false },
+      slots: {
+        uclDirect: 0,
+        uclQualifying: 0,
+        uelDirect: 0,
+        uelQualifying: 0,
+        ueclQualifying: 0,
+        hasEpsBonus: false,
+      },
     };
   });
 
   rows.sort((a, b) => b.fiveYearTotal - a.fiveYearTotal || b.lastSeasonPoints - a.lastSeasonPoints);
   rows.forEach((r, idx) => {
     r.rank = idx + 1;
+    const prevRank = history.previousRank?.[r.countryCode] ?? r.rank;
+    r.previousRank = prevRank;
+    r.rankDelta = prevRank - r.rank; // positive = moved up, negative = dropped
     r.slots = getUefaSlotsForRank(r.countryCode, r.rank, r.epsBonus);
   });
   return rows;
 }
 
 /**
- * Rolls the 5-year UEFA coefficient history forward by one season using completed season points.
+ * Rolls the 5-year UEFA coefficient history forward by one season using completed season points,
+ * while preserving the previous season's 5-year total & rank for season-over-season delta comparison.
  */
 export function rollUefaCoefficientHistory(
   prev: UefaCoefficientHistory,
   newSeasonPointsByCountry: Record<string, number>
 ): UefaCoefficientHistory {
+  const prevRankings = computeUefaCoefficientRankings(prev);
+  const previousFiveYearTotal: Record<string, number> = {};
+  const previousRank: Record<string, number> = {};
+  for (const r of prevRankings) {
+    previousFiveYearTotal[r.countryCode] = r.fiveYearTotal;
+    previousRank[r.countryCode] = r.rank;
+  }
+
   const byCountry: Record<string, number[]> = {};
   const lastSeasonPoints: Record<string, number> = {};
   for (const ct of UEFA_COUNTRIES) {
@@ -147,5 +324,5 @@ export function rollUefaCoefficientHistory(
     byCountry[ct.code] = [...prevArr, pts];
     lastSeasonPoints[ct.code] = pts;
   }
-  return { byCountry, lastSeasonPoints };
+  return { byCountry, lastSeasonPoints, previousFiveYearTotal, previousRank };
 }

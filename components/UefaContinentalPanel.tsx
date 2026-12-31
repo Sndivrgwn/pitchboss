@@ -18,6 +18,13 @@ import { formatMoney } from '@/lib/utils/currency';
 
 type UefaPanelTab = UefaCompetitionId | 'COEFFICIENTS';
 
+const QUALIFYING_STAGE_ORDER: { stage: UefaStage; label: string; short: string }[] = [
+  { stage: 'Q1', label: 'Ronde Kualifikasi 1 (Q1 • 2 Leg)', short: 'Q1' },
+  { stage: 'Q2', label: 'Ronde Kualifikasi 2 (Q2 • 2 Leg)', short: 'Q2' },
+  { stage: 'Q3', label: 'Ronde Kualifikasi 3 (Q3 • 2 Leg)', short: 'Q3' },
+  { stage: 'PLAYOFF', label: 'Babak Play-off Kualifikasi (PO • 2 Leg)', short: 'Play-off' },
+];
+
 const KNOCKOUT_STAGE_ORDER: { stage: UefaStage; label: string }[] = [
   { stage: 'FINAL', label: 'Final' },
   { stage: 'SF', label: 'Semifinal (2 Leg)' },
@@ -52,13 +59,16 @@ export function UefaContinentalPanel({
   );
 
   const [activeTab, setActiveTab] = useState<UefaPanelTab>('UCL');
-  const [subView, setSubView] = useState<'table' | 'fixtures' | 'knockout' | 'history'>('table');
+  const [subView, setSubView] = useState<
+    'table' | 'qualifying' | 'fixtures' | 'knockout' | 'history'
+  >('table');
   const [selectedLpMd, setSelectedLpMd] = useState<number>(1);
+  const [selectedQualStage, setSelectedQualStage] = useState<UefaStage | 'ALL'>('ALL');
 
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const coeffRankings = useMemo(
-    () => computeUefaCoefficientRankings(uefaCoefficients),
-    [uefaCoefficients]
+    () => computeUefaCoefficientRankings(uefaCoefficients, uefaTournaments, clubs),
+    [uefaCoefficients, uefaTournaments, clubs]
   );
 
   const activeTournament = useMemo(
@@ -266,6 +276,19 @@ export function UefaContinentalPanel({
               Klasemen (36 Tim)
             </button>
             <button
+              onClick={() => {
+                setSubView('qualifying');
+                setSelectedQualStage('ALL');
+              }}
+              className={`px-2.5 py-1 text-xs font-semibold border cursor-pointer ${
+                subView === 'qualifying'
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'border-zinc-200 dark:border-zinc-700'
+              }`}
+            >
+              Kualifikasi (Q1–PO)
+            </button>
+            <button
               onClick={() => setSubView('fixtures')}
               className={`px-2.5 py-1 text-xs font-semibold border cursor-pointer ${
                 subView === 'fixtures'
@@ -315,9 +338,12 @@ export function UefaContinentalPanel({
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
-                  <th className="py-2 pl-3 pr-1 text-left w-8">#</th>
+                  <th className="py-2 pl-3 pr-1 text-left w-16">#</th>
                   <th className="py-2 px-1.5 text-left">Negara</th>
+                  <th className="py-2 px-1.5 text-right hidden sm:table-cell">Musim Lalu</th>
+                  <th className="py-2 px-1.5 text-right">Musim Ini</th>
                   <th className="py-2 px-1.5 text-right">5-Thn</th>
+                  <th className="py-2 px-1.5 text-right">Δ 5-Thn</th>
                   <th className="py-2 px-1.5 text-right">UCL</th>
                   <th className="py-2 px-1.5 text-right">UEL</th>
                   <th className="py-2 px-1.5 text-right">UECL</th>
@@ -336,8 +362,19 @@ export function UefaContinentalPanel({
                         isUserCountry ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
                       }`}
                     >
-                      <td className="py-2 pl-3 pr-1 font-mono text-zinc-500 tabular-nums">
-                        {r.rank}
+                      <td className="py-2 pl-3 pr-1 font-mono tabular-nums whitespace-nowrap">
+                        <span className="text-zinc-500">{r.rank}</span>
+                        {r.rankDelta > 0 ? (
+                          <span className="ml-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                            ▲{r.rankDelta}
+                          </span>
+                        ) : r.rankDelta < 0 ? (
+                          <span className="ml-1.5 text-[10px] font-bold text-red-500">
+                            ▼{Math.abs(r.rankDelta)}
+                          </span>
+                        ) : (
+                          <span className="ml-1.5 text-[10px] text-zinc-400">–</span>
+                        )}
                       </td>
                       <td className="py-2 px-1.5">
                         <div className="flex items-center gap-2">
@@ -345,8 +382,31 @@ export function UefaContinentalPanel({
                           <span>{r.countryName}</span>
                         </div>
                       </td>
+                      <td className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-500 hidden sm:table-cell">
+                        {r.lastSeasonPoints.toFixed(2)}
+                      </td>
+                      <td className="py-2 px-1.5 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                        {r.currentSeasonLivePoints > 0
+                          ? `+${r.currentSeasonLivePoints.toFixed(2)}`
+                          : '0.00'}
+                      </td>
                       <td className="py-2 px-1.5 text-right font-mono font-bold tabular-nums">
                         {r.fiveYearTotal.toFixed(2)}
+                      </td>
+                      <td
+                        className={`py-2 px-1.5 text-right font-mono font-bold tabular-nums ${
+                          r.pointsDelta > 0.005
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : r.pointsDelta < -0.005
+                            ? 'text-red-500'
+                            : 'text-zinc-400'
+                        }`}
+                      >
+                        {r.pointsDelta > 0.005
+                          ? `+${r.pointsDelta.toFixed(2)}`
+                          : r.pointsDelta < -0.005
+                          ? r.pointsDelta.toFixed(2)
+                          : '0.00'}
                       </td>
                       <td className="py-2 px-1.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                         {uclTotal}
@@ -535,6 +595,22 @@ export function UefaContinentalPanel({
                                 <span className="text-[10px] font-mono text-zinc-400">
                                   {country.fifaCode}
                                 </span>
+                                {activeTournament.qualifiedViaQualifyingIds?.includes(club.id) && (
+                                  <span
+                                    title="Lolos melalui Ronde Kualifikasi (Q1–Play-off)"
+                                    className="px-1 py-0.5 text-[9px] font-mono font-bold bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                                  >
+                                    Q
+                                  </span>
+                                )}
+                                {activeTournament.droppedFromHigherIds?.includes(club.id) && (
+                                  <span
+                                    title={`Turun dari ${activeTournament.id === 'UEL' ? 'Kualifikasi UCL' : 'Kualifikasi UEL'}`}
+                                    className="px-1 py-0.5 text-[9px] font-mono font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  >
+                                    ↓{activeTournament.id === 'UEL' ? 'UCL' : 'UEL'}
+                                  </span>
+                                )}
                               </div>
                             </td>
                             <td className="py-2 px-1.5 text-right font-mono tabular-nums">{row.played}</td>
@@ -575,6 +651,296 @@ export function UefaContinentalPanel({
                 </span>
               </div>
             </div>
+          ) : subView === 'qualifying' ? (
+            (() => {
+              const qualMatches = activeTournament.matches.filter(
+                (m) =>
+                  m.stage === 'Q1' ||
+                  m.stage === 'Q2' ||
+                  m.stage === 'Q3' ||
+                  m.stage === 'PLAYOFF'
+              );
+              const qualClubIds = activeTournament.qualifiedViaQualifyingIds ?? [];
+              const droppedClubIds = activeTournament.droppedFromHigherIds ?? [];
+              const directCount =
+                activeTournament.directClubIds?.length ??
+                Math.max(0, activeTournament.leaguePhaseClubIds.length - qualClubIds.length - droppedClubIds.length);
+
+              const getDropBadge = (
+                compId: UefaCompetitionId,
+                stage: UefaStage,
+                dropTo?: string
+              ) => {
+                const resolved =
+                  dropTo ??
+                  (compId === 'UCL'
+                    ? stage === 'PLAYOFF'
+                      ? 'UEL_LP'
+                      : 'UEL_QUAL'
+                    : compId === 'UEL'
+                    ? 'UECL_QUAL'
+                    : 'ELIMINATED');
+                if (resolved === 'UEL_LP') {
+                  return {
+                    label: '↓ UEL League Phase',
+                    cls: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300',
+                  };
+                }
+                if (resolved === 'UEL_QUAL') {
+                  return {
+                    label: '↓ Kualifikasi UEL',
+                    cls: 'bg-sky-50 text-sky-700 dark:bg-sky-950/40 dark:text-sky-300',
+                  };
+                }
+                if (resolved === 'UECL_QUAL') {
+                  return {
+                    label: '↓ Kualifikasi UECL',
+                    cls: 'bg-violet-100 text-violet-800 dark:bg-violet-950/60 dark:text-violet-300',
+                  };
+                }
+                return {
+                  label: 'Tersingkir',
+                  cls: 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
+                };
+              };
+
+              const sections = QUALIFYING_STAGE_ORDER.map((st) => {
+                const stageMatches = qualMatches.filter((m) => m.stage === st.stage);
+                // Group 2-leg matches by tieId
+                const tiesMap = new Map<
+                  string,
+                  { leg1?: (typeof stageMatches)[number]; leg2?: (typeof stageMatches)[number] }
+                >();
+                for (const m of stageMatches) {
+                  const key = m.tieId ?? m.id;
+                  const entry = tiesMap.get(key) ?? {};
+                  if (m.leg === 2) entry.leg2 = m;
+                  else entry.leg1 = m;
+                  tiesMap.set(key, entry);
+                }
+                return {
+                  ...st,
+                  ties: Array.from(tiesMap.entries()).map(([tieId, pair]) => ({
+                    tieId,
+                    ...pair,
+                  })),
+                };
+              }).filter((sec) => sec.ties.length > 0);
+
+              const visibleSections =
+                selectedQualStage === 'ALL'
+                  ? sections
+                  : sections.filter((s) => s.stage === selectedQualStage);
+
+              return (
+                <div className="space-y-4">
+                  {/* Qualification Pathway Summary */}
+                  <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+                        Jalur Lolos ke League Phase {activeTournament.shortName} (36 Tim)
+                      </h3>
+                      <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold">
+                          Otomatis: {directCount}
+                        </span>
+                        <span className="px-2 py-0.5 bg-sky-50 text-sky-800 dark:bg-sky-950/50 dark:text-sky-300 border border-sky-200 dark:border-sky-800 font-bold">
+                          Via Kualifikasi: {qualClubIds.length}
+                        </span>
+                        {droppedClubIds.length > 0 && (
+                          <span className="px-2 py-0.5 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300 border border-amber-200 dark:border-amber-800 font-bold">
+                            Turun dari {activeTournament.id === 'UEL' ? 'UCL' : 'UEL'}:{' '}
+                            {droppedClubIds.length}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {qualClubIds.length > 0 && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-mono uppercase font-bold text-sky-600 dark:text-sky-400">
+                          Klub Lolos Melalui Jalur Kualifikasi ({qualClubIds.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {qualClubIds.map((cid) => {
+                            const c = clubMap.get(cid);
+                            if (!c) return null;
+                            const ct = getCountryByLeagueId(c.leagueId);
+                            return (
+                              <button
+                                key={cid}
+                                onClick={() => onInspectClub(c.id)}
+                                className="px-2 py-1 border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <ClubBadge club={c} size="xs" />
+                                <span>{c.name}</span>
+                                <span className="text-[10px] font-mono text-zinc-400">
+                                  {ct.fifaCode}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {droppedClubIds.length > 0 && (
+                      <div className="space-y-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        <div className="text-[10px] font-mono uppercase font-bold text-amber-600 dark:text-amber-400">
+                          Klub Turun dari Kualifikasi {activeTournament.id === 'UEL' ? 'UCL' : 'UEL'} ({droppedClubIds.length})
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {droppedClubIds.map((cid) => {
+                            const c = clubMap.get(cid);
+                            if (!c) return null;
+                            const ct = getCountryByLeagueId(c.leagueId);
+                            return (
+                              <button
+                                key={cid}
+                                onClick={() => onInspectClub(c.id)}
+                                className="px-2 py-1 border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-100/70 inline-flex items-center gap-1.5 text-[11px] font-semibold cursor-pointer"
+                              >
+                                <ClubBadge club={c} size="xs" />
+                                <span>{c.name}</span>
+                                <span className="text-[10px] font-mono text-zinc-400">
+                                  {ct.fifaCode}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Stage Filter Pills */}
+                    {sections.length > 1 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800">
+                        <button
+                          onClick={() => setSelectedQualStage('ALL')}
+                          className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                            selectedQualStage === 'ALL'
+                              ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
+                              : 'border-zinc-200 dark:border-zinc-700'
+                          }`}
+                        >
+                          Semua Ronde ({qualMatches.length / 2} Tie)
+                        </button>
+                        {sections.map((s) => (
+                          <button
+                            key={s.stage}
+                            onClick={() => setSelectedQualStage(s.stage)}
+                            className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                              selectedQualStage === s.stage
+                                ? 'bg-sky-700 text-white border-sky-700'
+                                : 'border-zinc-200 dark:border-zinc-700'
+                            }`}
+                          >
+                            {s.short} ({s.ties.length})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+
+                  {visibleSections.length === 0 ? (
+                    <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-6 text-center text-xs text-zinc-500">
+                      Tidak ada pertandingan kualifikasi tercatat untuk kompetisi ini pada musim {season}.
+                    </div>
+                  ) : (
+                    visibleSections.map((sec) => (
+                      <section
+                        key={sec.stage}
+                        className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
+                      >
+                        <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
+                          <span>{sec.label}</span>
+                          <span>{sec.ties.length} Pertemuan</span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
+                          {sec.ties.map(({ tieId, leg1, leg2 }) => {
+                            const ref = leg1 ?? leg2;
+                            if (!ref) return null;
+                            const homeId = leg1 ? leg1.homeClubId : ref.homeClubId;
+                            const awayId = leg1 ? leg1.awayClubId : ref.awayClubId;
+                            const h = clubMap.get(homeId);
+                            const a = clubMap.get(awayId);
+                            if (!h || !a) return null;
+                            const aggHome = (leg1?.homeGoals ?? 0) + (leg2?.awayGoals ?? 0);
+                            const aggAway = (leg1?.awayGoals ?? 0) + (leg2?.homeGoals ?? 0);
+                            const winnerId = leg2?.winnerId ?? leg1?.winnerId;
+                            const loserId =
+                              winnerId === homeId
+                                ? awayId
+                                : winnerId === awayId
+                                ? homeId
+                                : undefined;
+                            const dropInfo = getDropBadge(
+                              activeTournament.id,
+                              sec.stage,
+                              leg2?.loserDropTo ?? leg1?.loserDropTo
+                            );
+                            const isUser = h.id === userClubId || a.id === userClubId;
+
+                            return (
+                              <div
+                                key={tieId}
+                                className={`px-3 py-2.5 bg-white dark:bg-[#13161B] space-y-1.5 text-xs ${
+                                  isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <button
+                                    onClick={() => onInspectClub(h.id)}
+                                    className={`flex items-center gap-1.5 min-w-0 flex-1 justify-end cursor-pointer hover:underline ${
+                                      winnerId === h.id
+                                        ? 'font-black text-emerald-700 dark:text-emerald-400'
+                                        : 'text-zinc-500'
+                                    }`}
+                                  >
+                                    <span className="truncate">{h.name}</span>
+                                    <ClubBadge club={h} size="xs" />
+                                  </button>
+                                  <div className="font-mono font-black px-2 text-center shrink-0 tabular-nums">
+                                    {aggHome}–{aggAway}
+                                    {leg2?.penalties && (
+                                      <span className="text-[10px] font-normal text-zinc-500 ml-1">
+                                        ({leg2.penalties.away}-{leg2.penalties.home}p)
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    onClick={() => onInspectClub(a.id)}
+                                    className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
+                                      winnerId === a.id
+                                        ? 'font-black text-emerald-700 dark:text-emerald-400'
+                                        : 'text-zinc-500'
+                                    }`}
+                                  >
+                                    <ClubBadge club={a} size="xs" />
+                                    <span className="truncate">{a.name}</span>
+                                  </button>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500">
+                                  <span>
+                                    L1: {leg1?.homeGoals ?? 0}–{leg1?.awayGoals ?? 0} • L2:{' '}
+                                    {leg2?.homeGoals ?? 0}–{leg2?.awayGoals ?? 0}
+                                  </span>
+                                  {loserId && (
+                                    <span className={`px-1.5 py-0.5 font-bold ${dropInfo.cls}`}>
+                                      {clubMap.get(loserId)?.name}: {dropInfo.label}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))
+                  )}
+                </div>
+              );
+            })()
           ) : subView === 'fixtures' ? (
             <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
               <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">

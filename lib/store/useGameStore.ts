@@ -15,7 +15,9 @@ import {
   type AfcTournament,
 } from '@/lib/competition/afcContinentalEngine';
 import {
+  computeCurrentSeasonUefaPoints,
   createInitialUefaCoefficients,
+  rollUefaCoefficientHistory,
   type UefaCoefficientHistory,
 } from '@/lib/competition/uefaCoefficientEngine';
 import {
@@ -46,7 +48,12 @@ import {
   type SeasonResolution,
 } from '@/lib/competition/competitionEngine';
 import {
+  generateNextInteractivePlayoffFixtures,
+  resolveCountryMultiTierSeason,
+} from '@/lib/competition/europeanPlayoffEngine';
+import {
   AFC_COUNTRIES,
+  ALL_COUNTRIES,
   getCountryByLeagueId,
   getCountryConfederation,
   getCountryLeagueIds,
@@ -4698,6 +4705,25 @@ export const useGameStore = create<GameState>((set, get) => ({
       }
     }
 
+    // Generate next round of interactive playoffs for ALL multi-tier leagues in user's active country
+    // (EFL 4-team, National League 6-team, Serie B/C, Bundesliga/Ligue 1 Relegation Playoff, Eredivisie Playoff)
+    const activeUserClubForPo = state.userClubId ? clubsById.get(state.userClubId) : undefined;
+    if (activeUserClubForPo) {
+      const poCountry = getCountryByLeagueId(activeUserClubForPo.leagueId);
+      if (poCountry.code !== 'idn') {
+        const nextPoFixtures = generateNextInteractivePlayoffFixtures({
+          country: poCountry,
+          leagues: state.leagues,
+          clubs: Array.from(clubsById.values()),
+          fixtures,
+          nextMatchday: md + 1,
+        });
+        if (nextPoFixtures.length > 0) {
+          fixtures.push(...nextPoFixtures);
+        }
+      }
+    }
+
     // Check if ALL fixtures across active leagues are played -> resolve Season!
     let lastSeasonResolution = state.lastSeasonResolution;
     const allPlayed = fixtures.length > 0 && fixtures.every((f) => f.played);
@@ -4781,48 +4807,37 @@ export const useGameStore = create<GameState>((set, get) => ({
             promotedToTier1: idnRes.promotedToLiga1,
             relegatedFromTier1: idnRes.relegatedFromLiga1,
             relegatedFromTier2: idnRes.relegatedFromLiga2,
+            divisions: [
+              {
+                leagueId: ct.tier1LeagueId,
+                leagueName: t1League?.name ?? 'Liga 1',
+                tier: 1,
+                championId: idnRes.liga1Champion,
+                promotedIds: [],
+                relegatedIds: idnRes.relegatedFromLiga1,
+              },
+              ...(hasIdnLiga2Played
+                ? [
+                    {
+                      leagueId: ct.tier2LeagueId,
+                      leagueName: t2League?.name ?? 'Liga 2',
+                      tier: 2,
+                      championId: idnRes.liga2Champion,
+                      promotedIds: idnRes.promotedToLiga1,
+                      relegatedIds: idnRes.relegatedFromLiga2,
+                    },
+                  ]
+                : []),
+            ],
           };
         } else {
-          const t1ClubIds = Array.from(clubsById.values())
-            .filter((c) => c.leagueId === ct.tier1LeagueId)
-            .map((c) => c.id);
-          const t1Table =
-            t1ClubIds.length > 0
-              ? computeStandings(
-                  t1ClubIds,
-                  fixtures.filter((f) => f.leagueId === ct.tier1LeagueId)
-                )
-              : [];
-
-          const t2Fixtures = ct.hasTier2
-            ? fixtures.filter((f) => f.leagueId === ct.tier2LeagueId)
-            : [];
-          const t2ClubIds =
-            ct.hasTier2 && t2Fixtures.length > 0
-              ? Array.from(clubsById.values())
-                  .filter((c) => c.leagueId === ct.tier2LeagueId)
-                  .map((c) => c.id)
-              : [];
-          const t2Table =
-            t2ClubIds.length > 0 ? computeStandings(t2ClubIds, t2Fixtures) : [];
-
-          const spots =
-            t1League && t2League && t1League.relegationSpots > 0 && t2Table.length > 0
-              ? Math.min(t1League.relegationSpots, t2League.promotionSpots)
-              : 0;
-
-          userCountryResolution = {
-            countryCode: ct.code,
-            tier1LeagueId: ct.tier1LeagueId,
-            tier1LeagueName: t1League?.name ?? ct.tier1LeagueId,
-            tier2LeagueId: t2Table.length > 0 ? ct.tier2LeagueId : undefined,
-            tier2LeagueName: t2Table.length > 0 ? t2League?.name : undefined,
-            tier1Champion: t1Table[0]?.clubId ?? '',
-            tier2Champion: t2Table[0]?.clubId,
-            promotedToTier1: spots > 0 ? t2Table.slice(0, spots).map((r) => r.clubId) : [],
-            relegatedFromTier1: spots > 0 ? t1Table.slice(-spots).map((r) => r.clubId) : [],
-            relegatedFromTier2: [],
-          };
+          const multiRes = resolveCountryMultiTierSeason({
+            country: ct,
+            leagues: state.leagues,
+            clubs: Array.from(clubsById.values()),
+            fixtures,
+          });
+          userCountryResolution = multiRes.resolution;
         }
       }
 
@@ -6374,18 +6389,30 @@ export const useGameStore = create<GameState>((set, get) => ({
         const ct = getCountryByLeagueId(userClubBefore.leagueId);
         trophies.push(`Juara ${ct.domesticCupName}`);
       }
-      // 3) International / AFC Continental Champions (ACLE, ACL2, ACGL)!
+      // 3) International / AFC & UEFA Continental Champions!
       for (const t of state.afcTournaments) {
         if (t.championId === userClubBefore.id) {
           trophies.push(`Juara ${t.name} (${t.shortName})`);
         }
       }
+      for (const t of state.uefaTournaments) {
+        if (t.championId === userClubBefore.id) {
+          trophies.push(`Juara ${t.name} (${t.shortName})`);
+        }
+      }
 
-      const promotedList = res.userCountryResolution?.promotedToTier1 ?? res.promotedToLiga1;
-      const relegatedList = [
-        ...(res.userCountryResolution?.relegatedFromTier1 ?? res.relegatedFromLiga1),
-        ...(res.userCountryResolution?.relegatedFromTier2 ?? res.relegatedFromLiga2),
-      ];
+      const userDivSummary = res.userCountryResolution?.divisions?.find(
+        (d) => d.leagueId === userLeagueBefore.id
+      );
+      const promotedList = userDivSummary
+        ? userDivSummary.promotedIds
+        : (res.userCountryResolution?.promotedToTier1 ?? res.promotedToLiga1);
+      const relegatedList = userDivSummary
+        ? userDivSummary.relegatedIds
+        : [
+            ...(res.userCountryResolution?.relegatedFromTier1 ?? res.relegatedFromLiga1),
+            ...(res.userCountryResolution?.relegatedFromTier2 ?? res.relegatedFromLiga2),
+          ];
       let outcome: SeasonHistoryEntry['outcome'] = 'BERTAHAN';
       if (trophies.length > 0) outcome = 'JUARA';
       else if (promotedList.includes(userClubBefore.id)) outcome = 'PROMOSI';
@@ -6524,27 +6551,30 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcLeagueRankings[t1Id] = t1Table.map((r) => r.clubId);
     }
 
-    // Swap promoted & relegated across active countries AND pay AI end-of-season sponsor bonuses + champion prizes!
+    // Swap promoted & relegated across ALL active countries (AFC + UEFA, ALL Tiers 1..6+)
+    // AND pay AI end-of-season sponsor bonuses + champion prizes!
     const seasonNumForAi = state.seasonHistory.length + 1;
     const rankMultById = new Map(state.clubRankings.map((r) => [r.clubId, r.sponsorMultiplier]));
     const champHistoryToAdd: LeagueChampionRecord[] = [];
     const clubMapAll = new Map(clubs.map((c) => [c.id, c]));
+    const leagueMapAll = new Map(leagues.map((l) => [l.id, l]));
 
-    for (const country of AFC_COUNTRIES) {
-      const t1League = leagues.find((l) => l.id === country.tier1LeagueId);
-      const t2League = leagues.find((l) => l.id === country.tier2LeagueId);
-      const t1Sim = Boolean(t1League && simulatedThisSeason.has(t1League.id));
-      const t2Sim = Boolean(t2League && simulatedThisSeason.has(t2League.id));
+    for (const country of ALL_COUNTRIES) {
+      const countryLeagueIds = getCountryLeagueIds(country).filter((lid) =>
+        simulatedThisSeason.has(lid)
+      );
+      if (countryLeagueIds.length === 0) continue;
 
-      if (t1Sim && t1League) {
-        const t1Clubs = clubs.filter((c) => c.leagueId === t1League.id);
-        if (t1Clubs.length > 0) {
-          const t1Table = computeStandings(
-            t1Clubs.map((c) => c.id),
-            state.fixtures.filter((f) => f.leagueId === t1League.id)
+      if (country.code === 'idn') {
+        // Pay AI Liga 1 sponsor bonuses (Indonesia promotion/relegation handled by regional playoff below)
+        const idnL1 = leagueMapAll.get('idn-liga-1');
+        if (idnL1 && simulatedThisSeason.has('idn-liga-1')) {
+          const l1Clubs = clubs.filter((c) => c.leagueId === 'idn-liga-1');
+          const l1Table = computeStandings(
+            l1Clubs.map((c) => c.id),
+            state.fixtures.filter((f) => f.leagueId === 'idn-liga-1')
           );
-          // Pay AI Tier 1 end-of-season sponsor target bonuses
-          t1Table.forEach((row, idx) => {
+          l1Table.forEach((row, idx) => {
             const c = clubMapAll.get(row.clubId);
             if (!c || c.id === state.userClubId) return;
             const bonus = getAiSeasonSponsorBonus(
@@ -6556,79 +6586,72 @@ export const useGameStore = create<GameState>((set, get) => ({
             );
             if (bonus > 0) c.budget += bonus;
           });
-          // Non-Indonesia Tier 1 champion prize & history (Indonesia handled below)
-          if (country.code !== 'idn' && t1Table[0]) {
-            const champ = clubMapAll.get(t1Table[0].clubId);
-            if (champ) {
-              champ.budget += t1League.championPrizeEur ?? 400_000;
-              champHistoryToAdd.push({
-                season: state.season,
-                leagueId: t1League.id,
-                clubId: champ.id,
-                clubName: champ.name,
-                points: t1Table[0].points,
-              });
+        }
+        continue;
+      }
+
+      // Resolve full multi-tier pyramid (with interactive playoff results & symmetric swaps!)
+      const multiRes = resolveCountryMultiTierSeason({
+        country,
+        leagues,
+        clubs,
+        fixtures: state.fixtures,
+      });
+
+      const promotedSet = new Set(
+        multiRes.moves.filter((m) => m.isPromotion).map((m) => m.clubId)
+      );
+
+      // Pay AI sponsor bonuses & record champion prizes/history for EVERY simulated tier of this country
+      for (const div of multiRes.resolution.divisions ?? []) {
+        const lg = leagueMapAll.get(div.leagueId);
+        if (!lg) continue;
+        const divClubs = clubs.filter((c) => c.leagueId === div.leagueId);
+        const divTable = computeStandings(
+          divClubs.map((c) => c.id),
+          state.fixtures.filter(
+            (f) => f.leagueId === div.leagueId && (f.stage === 'REGULAR' || f.stage === 'GROUP')
+          )
+        );
+        divTable.forEach((row, idx) => {
+          const c = clubMapAll.get(row.clubId);
+          if (!c || c.id === state.userClubId) return;
+          const bonus = getAiSeasonSponsorBonus(
+            c,
+            idx + 1,
+            promotedSet.has(c.id),
+            seasonNumForAi,
+            rankMultById.get(c.id) ?? 1.0
+          );
+          if (bonus > 0) c.budget += bonus;
+        });
+
+        if (divTable[0]) {
+          const champ = clubMapAll.get(divTable[0].clubId);
+          if (champ) {
+            if (div.tier === 1) {
+              champ.budget += lg.championPrizeEur ?? 400_000;
             }
+            champHistoryToAdd.push({
+              season: state.season,
+              leagueId: lg.id,
+              clubId: champ.id,
+              clubName: champ.name,
+              points: divTable[0].points,
+            });
           }
         }
       }
 
-      if (country.code === 'idn') continue; // Handled by Indonesia regional playoff below
-      if (!t1League || !t2League || !t1Sim || !t2Sim) continue;
-
-      const t1Clubs = clubs.filter((c) => c.leagueId === t1League.id);
-      const t2Clubs = clubs.filter((c) => c.leagueId === t2League.id);
-      if (t1Clubs.length === 0 || t2Clubs.length === 0) continue;
-
-      const t1Table = computeStandings(
-        t1Clubs.map((c) => c.id),
-        state.fixtures.filter((f) => f.leagueId === t1League.id)
-      );
-      const t2Table = computeStandings(
-        t2Clubs.map((c) => c.id),
-        state.fixtures.filter((f) => f.leagueId === t2League.id)
-      );
-
-      // Record Tier 2 champion history
-      if (t2Table[0]) {
-        const t2Champ = clubMapAll.get(t2Table[0].clubId);
-        if (t2Champ) {
-          champHistoryToAdd.push({
-            season: state.season,
-            leagueId: t2League.id,
-            clubId: t2Champ.id,
-            clubName: t2Champ.name,
-            points: t2Table[0].points,
-          });
-        }
-      }
-
-      const spots =
-        t1League.relegationSpots > 0
-          ? Math.min(t1League.relegationSpots, t2League.promotionSpots)
-          : 0;
-      const relegIds = new Set(spots > 0 ? t1Table.slice(-spots).map((r) => r.clubId) : []);
-      const promoIds = new Set(spots > 0 ? t2Table.slice(0, spots).map((r) => r.clubId) : []);
-
-      // Pay AI Tier 2 end-of-season sponsor bonuses
-      t2Table.forEach((row, idx) => {
-        const c = clubMapAll.get(row.clubId);
-        if (!c || c.id === state.userClubId) return;
-        const bonus = getAiSeasonSponsorBonus(
-          c,
-          idx + 1,
-          promoIds.has(c.id),
-          seasonNumForAi,
-          rankMultById.get(c.id) ?? 1.0
-        );
-        if (bonus > 0) c.budget += bonus;
-      });
-
-      for (const c of clubs) {
-        if (relegIds.has(c.id)) c.leagueId = t2League.id;
-        else if (promoIds.has(c.id)) {
-          c.leagueId = t1League.id;
-          c.budget += t2League.promotionBonusEur ?? 250_000;
+      // Apply all multi-tier promotion & relegation moves atomically
+      for (const mv of multiRes.moves) {
+        const c = clubMapAll.get(mv.clubId);
+        if (!c || c.leagueId !== mv.fromLeagueId) continue;
+        c.leagueId = mv.toLeagueId;
+        delete c.groupId;
+        if (mv.isPromotion) {
+          const fromLg = leagueMapAll.get(mv.fromLeagueId);
+          c.budget += fromLg?.promotionBonusEur ?? 250_000;
         }
       }
     }
@@ -6663,9 +6686,9 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
 
     // Non-League Pool Promotion/Relegation Swap:
-    // For EVERY country that has clubs waiting in {country}-non-league, swap the bottom relegated clubs
+    // For EVERY country (AFC + UEFA) that has clubs waiting in {country}-non-league, swap the bottom relegated clubs
     // from that country's lowest active tier into Non-League and promote the Non-League clubs up!
-    for (const country of AFC_COUNTRIES) {
+    for (const country of ALL_COUNTRIES) {
       const nlId = getNonLeagueId(country.code);
       const nonLeagueClubs = clubs
         .filter((c) => c.leagueId === nlId)
@@ -7165,6 +7188,25 @@ export const useGameStore = create<GameState>((set, get) => ({
             state.continentalConfigs
           )
         : [];
+    // Roll UEFA 5-year coefficient history forward (with real match results when UEFA is active)
+    const nextUefaCoeff = (() => {
+      if (state.uefaTournaments.length > 0) {
+        const computed = computeCurrentSeasonUefaPoints(state.uefaTournaments, clubs);
+        const ptsMap: Record<string, number> = {};
+        for (const [code, entry] of Object.entries(computed)) {
+          ptsMap[code] = entry.averagePoints;
+        }
+        return rollUefaCoefficientHistory(state.uefaCoefficients, ptsMap);
+      }
+      // Lightweight fallback when playing in AFC: slight organic variation around last season's points
+      const simPts: Record<string, number> = {};
+      for (const [code, lastPts] of Object.entries(state.uefaCoefficients.lastSeasonPoints)) {
+        const factor = 0.85 + Math.random() * 0.3;
+        simPts[code] = Math.round(lastPts * factor * 100) / 100;
+      }
+      return rollUefaCoefficientHistory(state.uefaCoefficients, simPts);
+    })();
+
     const nextUefa =
       nextConf === 'UEFA'
         ? (() => {
@@ -7173,7 +7215,7 @@ export const useGameStore = create<GameState>((set, get) => ({
             const bundle = generateUefaTournaments(
               nextSeasonLabel,
               clubs,
-              state.uefaCoefficients,
+              nextUefaCoeff,
               { uclWinnerId: prevUclWinner, uelWinnerId: prevUelWinner }
             );
             return [bundle.ucl, bundle.uel, bundle.uecl, bundle.superCup];
@@ -7332,6 +7374,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       afcCoefficients: nextAfcCoeff,
       uefaTournaments: nextUefa,
       uefaChampionsHistory: nextUefaChampionsHistorySeason,
+      uefaCoefficients: nextUefaCoeff,
       activeConfederation: nextConf,
       clubRankings: nextClubRankings,
       friendlyMatches: (() => {

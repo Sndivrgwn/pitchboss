@@ -387,6 +387,12 @@ export interface Fixture {
   awayGoals?: number;
   /** For knockout/playoff ties decided by penalties */
   penalties?: { home: number; away: number };
+  /** Human-readable playoff round name (e.g. 'Playoff Semifinal 1', 'Playoff Final (Wembley)') */
+  roundLabel?: string;
+  /** Internal stage key for multi-round interactive playoff progression */
+  playoffKey?: string;
+  /** Target upper league ID for cross-tier promotion/relegation playoffs */
+  targetLeagueId?: string;
 }
 
 export interface StandingRow {

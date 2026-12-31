@@ -127,13 +127,14 @@ export function CompetitionsView() {
 
   const playoffFixtures = useMemo(
     () =>
-      leagueFixtures.filter(
+      fixtures.filter(
         (f) =>
-          f.stage === 'FINAL' ||
-          f.stage === 'PROMOTION_PLAYOFF' ||
-          f.stage === 'RELEGATION_PLAYOFF'
+          (f.leagueId === selectedLeague?.id || f.targetLeagueId === selectedLeague?.id) &&
+          (f.stage === 'FINAL' ||
+            f.stage === 'PROMOTION_PLAYOFF' ||
+            f.stage === 'RELEGATION_PLAYOFF')
       ),
-    [leagueFixtures]
+    [fixtures, selectedLeague?.id]
   );
 
   const standingsTables = useMemo(() => {
@@ -1063,31 +1064,48 @@ export function CompetitionsView() {
             </div>
           )}
 
-          {/* Liga 2 Playoff Box */}
-          {selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' && (
+          {/* Promotion / Relegation Playoff Box (Indonesia Liga 2 & All European/Multi-Tier Playoffs) */}
+          {(selectedLeague?.format === 'REGIONAL_GROUPS_PLAYOFF' || playoffFixtures.length > 0) && (
             <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-                {t.competitions.playoffs}
-              </h3>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
+                  {t.competitions.playoffs}
+                </h3>
+                {playoffFixtures.length > 0 && (
+                  <span className="text-[10px] font-mono text-zinc-400">
+                    {playoffFixtures.length} Laga
+                  </span>
+                )}
+              </div>
               {playoffFixtures.length === 0 ? (
                 <p className="text-xs text-zinc-500">{t.competitions.noPlayoffsYet}</p>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {playoffFixtures.map((pf) => {
                     const h = clubMap.get(pf.homeClubId);
                     const a = clubMap.get(pf.awayClubId);
                     if (!h || !a) return null;
+                    const isUserTie = h.id === userClubId || a.id === userClubId;
                     return (
                       <div
                         key={pf.id}
-                        className="border border-zinc-200 dark:border-zinc-800 p-3 space-y-2"
+                        className={`border p-3 space-y-2 ${
+                          isUserTie
+                            ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : 'border-zinc-200 dark:border-zinc-800'
+                        }`}
                       >
-                        <div className="text-[10px] font-mono uppercase font-bold text-emerald-600 dark:text-emerald-400">
-                          {pf.stage.replace('_', ' ')}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-mono uppercase font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                            {pf.roundLabel ?? pf.stage.replace('_', ' ')}
+                          </span>
+                          <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                            P{pf.matchday}
+                          </span>
                         </div>
                         <div className="flex items-center justify-between text-xs font-semibold">
                           <span className="truncate">{h.name}</span>
-                          <span className="font-mono font-black px-2">
+                          <span className="font-mono font-black px-2 tabular-nums">
                             {pf.played ? `${pf.homeGoals} - ${pf.awayGoals}` : 'vs'}
                           </span>
                           <span className="truncate text-right">{a.name}</span>

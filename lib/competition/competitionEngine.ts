@@ -297,7 +297,7 @@ export function generateLiga2PlayoffFixtures(
   ];
 }
 
-function getFixtureWinnerAndLoser(f: Fixture): { winner: string; loser: string } {
+export function getFixtureWinnerAndLoser(f: Fixture): { winner: string; loser: string } {
   const hg = f.homeGoals ?? 0;
   const ag = f.awayGoals ?? 0;
   if (hg > ag) return { winner: f.homeClubId, loser: f.awayClubId };
@@ -308,6 +308,18 @@ function getFixtureWinnerAndLoser(f: Fixture): { winner: string; loser: string }
       : { winner: f.awayClubId, loser: f.homeClubId };
   }
   return { winner: f.homeClubId, loser: f.awayClubId };
+}
+
+export interface DivisionSeasonSummary {
+  leagueId: string;
+  leagueName: string;
+  tier: number;
+  championId: string;
+  promotedIds: string[];
+  relegatedIds: string[];
+  playoffWinnerId?: string;
+  playoffWinnerIds?: string[];
+  playoffNote?: string;
 }
 
 export interface CountrySeasonResolution {
@@ -321,6 +333,8 @@ export interface CountrySeasonResolution {
   promotedToTier1: string[];
   relegatedFromTier1: string[];
   relegatedFromTier2: string[];
+  /** Complete per-division breakdown across ALL tiers of the country (Tier 1..6+) */
+  divisions?: DivisionSeasonSummary[];
 }
 
 export interface SeasonResolution {

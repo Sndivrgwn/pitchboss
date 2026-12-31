@@ -20,6 +20,8 @@ export type UefaStage =
   | 'SF'
   | 'FINAL';
 
+export type UefaDropDestination = 'UEL_LP' | 'UEL_QUAL' | 'UECL_QUAL' | 'ELIMINATED';
+
 export interface UefaMatch {
   id: string;
   competitionId: UefaCompetitionId;
@@ -36,6 +38,8 @@ export interface UefaMatch {
   awayGoals?: number;
   penalties?: { home: number; away: number };
   winnerId?: string;
+  /** For qualifying ties: where the losing club drops to (e.g. UCL PO loser -> UEL League Phase) */
+  loserDropTo?: UefaDropDestination;
 }
 
 export interface UefaTournament {
@@ -46,6 +50,12 @@ export interface UefaTournament {
   season: string;
   /** 36 clubs participating in the Swiss League Phase */
   leaguePhaseClubIds: string[];
+  /** Clubs that entered League Phase directly via league rank/coefficient */
+  directClubIds?: string[];
+  /** Clubs that reached League Phase by winning Qualifying Rounds (Q1-PO) */
+  qualifiedViaQualifyingIds?: string[];
+  /** Clubs that dropped down from a higher UEFA competition (UCL->UEL or UEL->UECL) */
+  droppedFromHigherIds?: string[];
   matches: UefaMatch[];
   championId?: string;
   runnerUpId?: string;
@@ -332,8 +342,34 @@ export function generateUefaTournaments(
   const uclQualMatches: UefaMatch[] = [];
   const uelQualMatches: UefaMatch[] = [];
   const ueclQualMatches: UefaMatch[] = [];
+  const uclDirectInitial = [...uclDirect];
+  const uelDirectInitial = [...uelDirect];
+  const uelDroppedFromUcl = new Set<string>();
+  const ueclDroppedFromUel = new Set<string>();
   let dropDownsUclToUel = 0;
   let dropDownsUelToUecl = 0;
+
+  // Helper to pace eliminations across all 4 authentic UEFA qualifying rounds (Q1 -> Q2 -> Q3 -> PLAYOFF)
+  // so the final Play-off round always features the decisive ties for League Phase entry!
+  const computeRoundPairs = (currLen: number, targetFinal: number, stageIdx: number, totalStages: number) => {
+    const neededElim = Math.max(0, currLen - targetFinal);
+    if (neededElim <= 0) return 0;
+    const isLastStage = stageIdx === totalStages - 1;
+    if (isLastStage) {
+      return Math.min(Math.floor(currLen / 2), neededElim);
+    }
+    const idealForFinalRound = Math.min(currLen, targetFinal * 2);
+    const excessBeforePlayoff = currLen - idealForFinalRound;
+    if (excessBeforePlayoff <= 0) {
+      // Even if pool is already small, play a light round or let clubs advance to Play-off
+      return 0;
+    }
+    const remainingPrePlayoff = totalStages - 1 - stageIdx;
+    return Math.min(
+      Math.floor(currLen / 2),
+      Math.ceil(excessBeforePlayoff / remainingPrePlayoff)
+    );
+  };
 
   // --- UCL QUALIFYING (Q1 -> Q2 -> Q3 -> Play-off -> top winners fill UCL to exact 36; losers drop to UEL!) ---
   const uclSlotsNeeded = Math.max(0, 36 - uclDirect.length);
@@ -343,8 +379,9 @@ export function generateUefaTournaments(
   const uclStages: UefaStage[] = ['Q1', 'Q2', 'Q3', 'PLAYOFF'];
   for (let sIdx = 0; sIdx < uclStages.length && uclCurr.length > uclSlotsNeeded; sIdx++) {
     const st = uclStages[sIdx];
+    const pairsCount = computeRoundPairs(uclCurr.length, uclSlotsNeeded, sIdx, uclStages.length);
+    if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
-    const pairsCount = Math.min(Math.floor(uclCurr.length / 2), uclCurr.length - uclSlotsNeeded);
     const byeCount = uclCurr.length - pairsCount * 2;
     // Higher-seeded clubs receive byes to later qualifying rounds
     nextWave.push(...uclCurr.slice(0, byeCount));
@@ -361,10 +398,16 @@ export function generateUefaTournaments(
         clubMap,
         rand
       );
+      const dropDest: UefaDropDestination =
+        st === 'PLAYOFF' && uelDirect.length < 36 ? 'UEL_LP' : 'UEL_QUAL';
+      res.matches.forEach((m) => {
+        m.loserDropTo = dropDest;
+      });
       uclQualMatches.push(...res.matches);
       nextWave.push(res.winnerId);
       // Drop-down: UCL Qualifying losers enter UEL Qualifying (or UEL League Phase from Play-off!)
-      if (st === 'PLAYOFF' && uelDirect.length < 36) {
+      uelDroppedFromUcl.add(res.loserId);
+      if (dropDest === 'UEL_LP') {
         uelDirect.push(res.loserId);
       } else {
         uelQualPool.push(res.loserId);
@@ -374,6 +417,8 @@ export function generateUefaTournaments(
     uclCurr = nextWave;
   }
   const uclLeague36 = [...uclDirect, ...uclCurr].slice(0, 36);
+  const uclDirectSet = new Set(uclDirectInitial);
+  const uclQualifiedViaQual = uclLeague36.filter((id) => !uclDirectSet.has(id));
 
   // --- UEL QUALIFYING (Q1 -> Q2 -> Q3 -> Play-off -> fill UEL to exact 36; losers drop to UECL!) ---
   const uelSlotsNeeded = Math.max(0, 36 - uelDirect.length);
@@ -382,8 +427,9 @@ export function generateUefaTournaments(
   );
   for (let sIdx = 0; sIdx < uclStages.length && uelCurr.length > uelSlotsNeeded; sIdx++) {
     const st = uclStages[sIdx];
+    const pairsCount = computeRoundPairs(uelCurr.length, uelSlotsNeeded, sIdx, uclStages.length);
+    if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
-    const pairsCount = Math.min(Math.floor(uelCurr.length / 2), uelCurr.length - uelSlotsNeeded);
     const byeCount = uelCurr.length - pairsCount * 2;
     nextWave.push(...uelCurr.slice(0, byeCount));
     const playing = uelCurr.slice(byeCount);
@@ -399,15 +445,23 @@ export function generateUefaTournaments(
         clubMap,
         rand
       );
+      res.matches.forEach((m) => {
+        m.loserDropTo = 'UECL_QUAL';
+      });
       uelQualMatches.push(...res.matches);
       nextWave.push(res.winnerId);
       // Drop-down: UEL Qualifying losers drop into UECL Qualifying!
+      ueclDroppedFromUel.add(res.loserId);
       ueclQualPool.push(res.loserId);
       dropDownsUelToUecl++;
     }
     uelCurr = nextWave;
   }
   const uelLeague36 = [...uelDirect, ...uelCurr].slice(0, 36);
+  const uelDirectSet = new Set(uelDirectInitial);
+  const uelQualifiedViaQual = uelLeague36.filter(
+    (id) => !uelDirectSet.has(id) && !uelDroppedFromUcl.has(id)
+  );
 
   // --- UECL QUALIFYING (Q1 -> Q2 -> Q3 -> Play-off -> fill UECL to exact 36) ---
   let ueclCurr = [...ueclQualPool].sort(
@@ -415,8 +469,9 @@ export function generateUefaTournaments(
   );
   for (let sIdx = 0; sIdx < uclStages.length && ueclCurr.length > 36; sIdx++) {
     const st = uclStages[sIdx];
+    const pairsCount = computeRoundPairs(ueclCurr.length, 36, sIdx, uclStages.length);
+    if (pairsCount <= 0) continue;
     const nextWave: string[] = [];
-    const pairsCount = Math.min(Math.floor(ueclCurr.length / 2), ueclCurr.length - 36);
     const byeCount = ueclCurr.length - pairsCount * 2;
     nextWave.push(...ueclCurr.slice(0, byeCount));
     const playing = ueclCurr.slice(byeCount);
@@ -432,6 +487,9 @@ export function generateUefaTournaments(
         clubMap,
         rand
       );
+      res.matches.forEach((m) => {
+        m.loserDropTo = 'ELIMINATED';
+      });
       ueclQualMatches.push(...res.matches);
       nextWave.push(res.winnerId);
     }
@@ -451,6 +509,9 @@ export function generateUefaTournaments(
     tier: 1,
     season,
     leaguePhaseClubIds: uclLeague36,
+    directClubIds: uclDirectInitial,
+    qualifiedViaQualifyingIds: uclQualifiedViaQual,
+    droppedFromHigherIds: [],
     matches: [...uclQualMatches, ...uclLp],
     prizeParticipationEur: 18_620_000,
     prizeWinEur: 2_100_000,
@@ -469,6 +530,9 @@ export function generateUefaTournaments(
     tier: 2,
     season,
     leaguePhaseClubIds: uelLeague36,
+    directClubIds: uelDirectInitial,
+    qualifiedViaQualifyingIds: uelQualifiedViaQual,
+    droppedFromHigherIds: uelLeague36.filter((id) => uelDroppedFromUcl.has(id)),
     matches: [...uelQualMatches, ...uelLp],
     prizeParticipationEur: 4_310_000,
     prizeWinEur: 450_000,
@@ -487,6 +551,9 @@ export function generateUefaTournaments(
     tier: 3,
     season,
     leaguePhaseClubIds: ueclLeague36,
+    directClubIds: [],
+    qualifiedViaQualifyingIds: ueclLeague36.filter((id) => !ueclDroppedFromUel.has(id)),
+    droppedFromHigherIds: ueclLeague36.filter((id) => ueclDroppedFromUel.has(id)),
     matches: [...ueclQualMatches, ...ueclLp],
     prizeParticipationEur: 3_170_000,
     prizeWinEur: 400_000,
