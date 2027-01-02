@@ -54,10 +54,27 @@ export function MiniPitchHighlight({
       ? 'bg-red-600 text-white'
       : 'bg-amber-500 text-zinc-950';
 
+  const isEn = language === 'en';
   const badgeLabel =
     event.type === 'GOAL'
-      ? event.isPenalty
+      ? event.setPieceType === 'FREE_KICK'
+        ? isEn
+          ? 'FREE KICK GOAL'
+          : 'GOL FREE KICK'
+        : event.setPieceType === 'CORNER'
+        ? isEn
+          ? 'CORNER GOAL'
+          : 'GOL CORNER'
+        : event.isPenalty
         ? md.penaltyGoalAlert
+        : event.tacticalTag === 'COUNTER_ATTACK'
+        ? isEn
+          ? 'COUNTER GOAL'
+          : 'GOL COUNTER'
+        : event.tacticalTag === 'WING_CROSS'
+        ? isEn
+          ? 'WING CROSS GOAL'
+          : 'GOL SAYAP'
         : md.goalAlert
       : event.type === 'RED_CARD'
       ? md.redCardAlert

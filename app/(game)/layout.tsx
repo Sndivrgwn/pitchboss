@@ -1,5 +1,7 @@
 import { Suspense, type ReactNode } from 'react';
 import { GameGuard } from '@/components/GameGuard';
+import { BiddingWarModal } from '@/components/modals/BiddingWarModal';
+import { CareerLifecycleModals } from '@/components/modals/CareerLifecycleModals';
 
 function GameShellFallback() {
   return (
@@ -19,7 +21,11 @@ function GameShellFallback() {
 export default function GameLayout({ children }: { children: ReactNode }) {
   return (
     <Suspense fallback={<GameShellFallback />}>
-      <GameGuard>{children}</GameGuard>
+      <GameGuard>
+        {children}
+        <CareerLifecycleModals />
+        <BiddingWarModal />
+      </GameGuard>
     </Suspense>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, FastForward } from 'lucide-react';
+import { AlertTriangle, CloudRain, Eye, FastForward, Flame, Sun, Wind } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useShallow } from 'zustand/react/shallow';
 import { MiniPitchHighlight } from '@/components/MiniPitchHighlight';
@@ -18,11 +18,17 @@ import {
   type ActiveUserMatch,
 } from '@/lib/competition/activeMatchResolver';
 import {
+  computeManagerModifiers,
   computeMatchBonusMotivationWeight,
+  computeMatchWeather,
+  detectMatchDerby,
   estimateMatchAttendance,
+  generatePreMatchTacticalBrief,
   getClubStaffEffects,
+  getDerbyMatchModifiers,
   getForeignQuotaRules,
   MIN_SQUAD_SIZE,
+  TACTICAL_INSTRUCTION_META,
   type TicketCompetitionType,
 } from '@/lib/engine/managementEngine';
 import {
@@ -168,6 +174,59 @@ function MatchdaySession({
   const matchBonusConfig = useGameStore((s) => s.matchBonusConfig);
   const constructionProjects = useGameStore((s) => s.constructionProjects);
   const clubStaff = useGameStore((s) => s.clubStaff);
+  const managerProfile = useGameStore((s) => s.managerProfile);
+  const dynamicRivalries = useGameStore((s) => s.dynamicRivalries);
+  const currentSeason = useGameStore((s) => s.season);
+  const currentMd = useGameStore((s) => s.currentMatchday);
+  const weather = useMemo(
+    () => computeMatchWeather(currentSeason, currentMd, homeClub),
+    [currentSeason, currentMd, homeClub]
+  );
+  const tacticalBrief = useMemo(() => {
+    const uClub = userSide === 'HOME' ? homeClub : awayClub;
+    const oClub = userSide === 'HOME' ? awayClub : homeClub;
+    const oTeam = userSide === 'HOME' ? matchState.away : matchState.home;
+    const oSquad = Object.values(oTeam.playersById);
+    return generatePreMatchTacticalBrief({
+      userClub: uClub,
+      oppClub: oClub,
+      oppSquad: oSquad,
+      oppFormation: oTeam.formation,
+      oppMentality: oTeam.mentality,
+      weather,
+      clubStaff,
+    });
+  }, [userSide, homeClub, awayClub, matchState.away, matchState.home, weather, clubStaff]);
+  const derbyInfo = useMemo(
+    () => detectMatchDerby(homeClub, awayClub, dynamicRivalries),
+    [homeClub, awayClub, dynamicRivalries]
+  );
+  const derbyModsRaw = getDerbyMatchModifiers(derbyInfo);
+  const derbyModifiers = derbyModsRaw
+    ? {
+        foulCardMult: derbyModsRaw.foulCardMult,
+        staminaDrainMult: derbyModsRaw.staminaDrainMult,
+        gritEqualizerFactor: derbyModsRaw.gritEqualizerFactor,
+      }
+    : undefined;
+  const mgrMods = computeManagerModifiers(managerProfile);
+  const homeManagerBonus =
+    userSide === 'HOME'
+      ? {
+          bigMatchBonus: mgrMods.bigMatchStrengthBonus,
+          derbyBonus: mgrMods.derbyStrengthBonus,
+          comebackSecondHalfBonus: mgrMods.comebackSecondHalfBonus,
+        }
+      : undefined;
+  const awayManagerBonus =
+    userSide === 'AWAY'
+      ? {
+          awayBonus: mgrMods.awayStrengthBonus,
+          bigMatchBonus: mgrMods.bigMatchStrengthBonus,
+          derbyBonus: mgrMods.derbyStrengthBonus,
+          comebackSecondHalfBonus: mgrMods.comebackSecondHalfBonus,
+        }
+      : undefined;
   const staffFx = getClubStaffEffects(clubStaff);
   const userStaffBonus = {
     assistantWeight: staffFx.assistantMatchWeight,
@@ -204,6 +263,10 @@ function MatchdaySession({
         homeStadiumProjects,
         homeStaffBonus,
         awayStaffBonus,
+        derbyModifiers,
+        homeManagerBonus,
+        awayManagerBonus,
+        weather,
         language,
       });
       matchStateRef.current = clone;
@@ -350,17 +413,25 @@ function MatchdaySession({
         homeStadiumProjects,
         homeStaffBonus,
         awayStaffBonus,
+        derbyModifiers,
+        homeManagerBonus,
+        awayManagerBonus,
+        weather,
         language,
       });
     }
     setMatchState(clone);
   };
 
-  const handleLiveTacticChange = (formation: FormationId, mentality: Mentality) => {
+  const handleLiveTacticChange = (
+    formation: FormationId,
+    mentality: Mentality,
+    instruction?: import('@/lib/types/game').TacticalInstruction
+  ) => {
     if (matchState.finished) return;
     const clone = cloneLiveMatchShallow(matchState);
     clone.language = language;
-    applyTacticChange(clone, userSide, formation, mentality);
+    applyTacticChange(clone, userSide, formation, mentality, instruction);
     setMatchState(clone);
   };
 
@@ -459,6 +530,100 @@ function MatchdaySession({
           </m.div>
         )}
       </AnimatePresence>
+
+      {/* Derby Day Broadcast Banner */}
+      {derbyInfo.isDerby && (
+        <div className="bg-orange-600 text-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-bold uppercase tracking-wide">
+          <div className="flex items-center gap-2">
+            <Flame className="w-4 h-4 shrink-0" />
+            <span>
+              DERBY DAY · {language === 'en' ? derbyInfo.nameEn : derbyInfo.nameId}
+            </span>
+          </div>
+          <span className="text-[10px] bg-black/25 px-2 py-0.5">
+            {language === 'en'
+              ? 'High Card Tension · Grit Equalizer · 2x Fan & Board Impact'
+              : 'Tensi Kartu Tinggi · Rawan Kejutan · 2x Efek Fans & Direksi'}
+          </span>
+        </div>
+      )}
+
+      {/* Point 2: Weather × Pitch Quality Strip */}
+      <div className="bg-white dark:bg-[#13161B] border border-[#CBD5E1] dark:border-zinc-800 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 font-mono font-bold text-[#0F172A] dark:text-white">
+          {weather.type === 'RAIN' || weather.type === 'HEAVY_RAIN' ? (
+            <CloudRain className="w-4 h-4 text-sky-600 shrink-0" />
+          ) : weather.type === 'WINDY' ? (
+            <Wind className="w-4 h-4 text-teal-600 shrink-0" />
+          ) : (
+            <Sun className="w-4 h-4 text-amber-500 shrink-0" />
+          )}
+          <span>
+            {language === 'en' ? weather.labelEn : weather.labelId} ·{' '}
+            {language === 'en' ? `Pitch Tier ${weather.pitchTier}` : `Lapangan Tier ${weather.pitchTier}`}
+          </span>
+        </div>
+        <span className="text-[11px] text-[#475569] dark:text-zinc-400">
+          {language === 'en' ? weather.summaryEn : weather.summaryId}
+        </span>
+      </div>
+
+      {/* Point 2: Pre-Match Tactical Brief (Visible before kick-off at minute 0) */}
+      {matchState.minute === 0 && !matchState.finished && (
+        <section className="bg-white dark:bg-[#13161B] border border-[#CBD5E1] dark:border-zinc-800 border-l-4 border-l-emerald-600 p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-mono font-black uppercase text-[#0F172A] dark:text-white">
+              <Eye className="w-4 h-4 text-emerald-600" />
+              <span>
+                {language === 'en'
+                  ? `Pre-Match Tactical Brief (Analyst Lv.${tacticalBrief.analystTier})`
+                  : `Laporan Scouting Pra-Laga (Analis Lv.${tacticalBrief.analystTier})`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                handleLiveTacticChange(
+                  userTeam.formation,
+                  userTeam.mentality,
+                  tacticalBrief.recommendedInstruction
+                )
+              }
+              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-mono font-black uppercase cursor-pointer"
+            >
+              {language === 'en'
+                ? `Apply Counter: ${TACTICAL_INSTRUCTION_META[tacticalBrief.recommendedInstruction].labelEn}`
+                : `Terapkan Saran: ${TACTICAL_INSTRUCTION_META[tacticalBrief.recommendedInstruction].labelId}`}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+            {tacticalBrief.insights.map((ins) => (
+              <div
+                key={ins.id}
+                className="bg-slate-50 dark:bg-zinc-900/60 border border-[#E2E8F0] dark:border-zinc-800 p-2.5 space-y-0.5"
+              >
+                <div
+                  className={`text-[10px] font-mono font-bold uppercase ${
+                    ins.tone === 'WARN'
+                      ? 'text-red-600 dark:text-red-400'
+                      : ins.tone === 'OPPORTUNITY'
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-sky-700 dark:text-sky-400'
+                  }`}
+                >
+                  {language === 'en' ? ins.tagEn : ins.tagId}
+                </div>
+                <p className="text-[11px] text-[#334155] dark:text-zinc-300 leading-snug">
+                  {language === 'en' ? ins.textEn : ins.textId}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">
+            💡 {language === 'en' ? tacticalBrief.recommendedReasonEn : tacticalBrief.recommendedReasonId}
+          </div>
+        </section>
+      )}
 
       {/* Active Penalties Transparency Strip */}
       {(homePenalties.totalPenaltyPct > 0 || awayPenalties.totalPenaltyPct > 0) && (

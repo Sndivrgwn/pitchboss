@@ -87,6 +87,10 @@ export interface IncomingTransferOffer {
   maxWillingFeeEur: number;
   status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
   message: string;
+  /** Optional negotiated sell-on percentage (0..25) owed to user club on future resale */
+  sellOnPct?: number;
+  /** Prevents spamming Spark Bidding War repeatedly on the same offer */
+  biddingWarSparked?: boolean;
 }
 
 export interface PendingTransfer {

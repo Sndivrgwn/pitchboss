@@ -35,19 +35,27 @@ import {
   type CustomDbPatch,
 } from '@/lib/db/customDbPatch';
 import {
+  type ActiveBiddingWar,
   type AutoPickMode,
   type AutoRenewConfig,
   type AutoTransferListConfig,
   type BankLoan,
+  type BoardNegotiationChoice,
+  type BoardState,
   type ClubNewsItem,
   type ClubSeasonSpend,
   type CupMatch,
+  type DeadlineDaySession,
+  type DynamicRivalryRecord,
   type FacilityKey,
   type FinanceLedgerEntry,
   type FriendlyMatch,
   type IncomingTransferOffer,
+  type JobMarketVacancy,
   type JobOffer,
   type LeagueChampionRecord,
+  type ManagerArchetype,
+  type ManagerPerkId,
   type ManagerProfile,
   type PendingTransfer,
   type PlayerClubHistoryEntry,
@@ -88,9 +96,11 @@ import {
   type Player,
   type Position,
   type PositionTrainingProgram,
+  type SetPieceTakers,
   type StadiumSectorId,
   type StaffAutomationConfig,
   type StaffRole,
+  type TacticalInstruction,
   type YouthLeagueState,
 } from '@/lib/types/game';
 
@@ -192,6 +202,13 @@ export interface GameState extends GameSettings {
   weeklySnapshots: WeeklySnapshot[];
   managerProfile: ManagerProfile;
   jobOffers: JobOffer[];
+  jobVacancies: JobMarketVacancy[];
+  appliedJobClubIds: string[];
+  boardState: BoardState | null;
+  dynamicRivalries: Record<string, DynamicRivalryRecord>;
+  deadlineDayCompletedKeys: string[];
+  activeDeadlineDay: DeadlineDaySession | null;
+  activeBiddingWar: ActiveBiddingWar | null;
   cupMatches: CupMatch[];
   afcTournaments: AfcTournament[];
   afcChampionsHistory: AfcChampionRecord[];
@@ -241,6 +258,9 @@ export interface GameState extends GameSettings {
   // Tactics & Squad
   setUserFormation: (formation: FormationId) => void;
   setUserMentality: (mentality: Mentality) => void;
+  setUserTacticalInstruction: (instruction: TacticalInstruction) => void;
+  setUserSetPieceTakers: (takers: SetPieceTakers) => void;
+  autoPickUserSetPieceTakers: () => void;
   assignPlayerToSlot: (slotKey: string, playerId: string) => void;
   setAutoPickMode: (mode: AutoPickMode) => void;
   autoPickUserLineup: (modeOverride?: AutoPickMode) => void;
@@ -265,7 +285,10 @@ export interface GameState extends GameSettings {
     offerFeeEur: number,
     offerWageEur: number,
     years?: number,
-    squadRole?: SquadRole
+    squadRole?: SquadRole,
+    releaseClauseEur?: number,
+    bypassBiddingWar?: boolean,
+    agreedClubFee?: boolean
   ) => TransferNegotiationResult;
   sellUserPlayer: (playerId: string) => { ok: boolean; message: string; feeEur?: number };
   loanInPlayer: (
@@ -282,7 +305,8 @@ export interface GameState extends GameSettings {
     playerId: string,
     years: number,
     offeredWageEur: number,
-    squadRole?: SquadRole
+    squadRole?: SquadRole,
+    releaseClauseEur?: number
   ) => TransferNegotiationResult;
   markNewsRead: (newsId: string) => void;
   markAllNewsRead: () => void;
@@ -294,8 +318,22 @@ export interface GameState extends GameSettings {
   ) => void;
   counterIncomingOffer: (
     offerId: string,
-    counterFeeEur: number
+    counterFeeEur: number,
+    sellOnPct?: number
   ) => { outcome: 'ACCEPTED' | 'COUNTERED' | 'REJECTED'; message: string; revisedFeeEur?: number };
+  sparkOfferBiddingWar: (
+    offerId: string
+  ) => { outcome: 'RAISED' | 'COLLAPSED'; message: string; newFeeEur?: number };
+  resolveActiveBiddingWar: (
+    newFeeEur: number,
+    newWageEur: number,
+    newSquadRole: SquadRole
+  ) => { outcome: 'WON' | 'RIVAL_RAISED' | 'LOST'; message: string };
+  cancelActiveBiddingWar: () => void;
+  injectDeadlineDayOffers: (offers: IncomingTransferOffer[]) => void;
+  advanceDeadlineDayHour: (windowKey: string) => void;
+  claimDeadlineDayBargain: (bargainId: string) => void;
+  markDeadlineDayCompleted: (windowKey: string) => void;
   hireScout: (scout: Scout) => { ok: boolean; message: string };
   fireScout: (scoutId: string) => void;
   assignScoutToPlayer: (scoutId: string, playerId: string) => { ok: boolean; message: string };
@@ -330,6 +368,11 @@ export interface GameState extends GameSettings {
     message: string;
   };
   acceptMidSeasonJobOffer: (offerId: string) => Promise<{ ok: boolean; message: string }>;
+  chooseManagerArchetype: (archetype: ManagerArchetype) => void;
+  upgradeManagerPerk: (perkId: ManagerPerkId) => { ok: boolean; message: string };
+  setSeasonBoardExpectation: (choice: BoardNegotiationChoice) => { ok: boolean; message: string };
+  applyForClubJob: (vacancyId: string) => { ok: boolean; accepted: boolean; message: string };
+  acceptRescueOffer: (offerId: string) => Promise<{ ok: boolean; message: string }>;
   completeFriendlyMatch: (friendlyId: string, userResult?: MatchResultSummary) => Promise<void>;
   skipAllFriendlies: () => void;
   toggleForeignRegistration: (playerId: string) => { ok: boolean; message: string };

@@ -6,9 +6,12 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  Flame,
   Globe2,
+  ShieldCheck,
   Trophy,
   X,
+  Zap,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { CountryFlag } from '@/components/CountryFlag';
@@ -19,6 +22,7 @@ import {
   DashboardNextMatchCard,
   type ClubOvrSummary,
 } from '@/components/dashboard/DashboardNextMatchCard';
+import { DeadlineDayModal } from '@/components/modals/DeadlineDayModal';
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
 import { resolveActiveUserMatch } from '@/lib/competition/activeMatchResolver';
 import {
@@ -35,6 +39,12 @@ import {
   getLeagueZoneSpec,
   getZoneForRank,
 } from '@/lib/competition/leagueZones';
+import {
+  detectMatchDerby,
+  getBoardStatusMeta,
+  getBoardTargetLabel,
+  getDeadlineDayWindowInfo,
+} from '@/lib/engine/managementEngine';
 import { computeUefaCoefficientRankings } from '@/lib/competition/uefaCoefficientEngine';
 import {
   getCountryByLeagueId,
@@ -161,6 +171,10 @@ export function DashboardView() {
     clubRankings,
     lastSeasonResolution,
     jobOffers,
+    boardState,
+    dynamicRivalries,
+    deadlineDayCompletedKeys,
+    markDeadlineDayCompleted,
     autoPickMode,
     autoRenewConfig,
     incomingOffers,
@@ -199,6 +213,10 @@ export function DashboardView() {
       clubRankings: s.clubRankings,
       lastSeasonResolution: s.lastSeasonResolution,
       jobOffers: s.jobOffers,
+      boardState: s.boardState,
+      dynamicRivalries: s.dynamicRivalries,
+      deadlineDayCompletedKeys: s.deadlineDayCompletedKeys ?? [],
+      markDeadlineDayCompleted: s.markDeadlineDayCompleted,
       autoPickMode: s.autoPickMode,
       autoRenewConfig: s.autoRenewConfig,
       incomingOffers: s.incomingOffers,
@@ -233,6 +251,7 @@ export function DashboardView() {
   const [selectedRecapLeagueId, setSelectedRecapLeagueId] = useState<string | null>(null);
   const [confirmSwitchClubId, setConfirmSwitchClubId] = useState<string | null>(null);
   const [dismissedAlertKey, setDismissedAlertKey] = useState<string | null>(null);
+  const [deadlineDayOpen, setDeadlineDayOpen] = useState(false);
 
   const userClub = clubs.find((c) => c.id === userClubId);
   const userLeague = leagues.find((l) => l.id === userClub?.leagueId);
@@ -1280,10 +1299,138 @@ export function DashboardView() {
         onNavigate={setActiveTab}
       />
 
+      {/* Point 3: Transfer Deadline Day Broadcast Banner & Modal */}
+      {(() => {
+        const ddInfo = getDeadlineDayWindowInfo(
+          season,
+          currentMatchday,
+          userLeagueTotalMatchdays,
+          userClub.leagueId
+        );
+        const alreadyDone =
+          ddInfo.windowKey && (deadlineDayCompletedKeys ?? []).includes(ddInfo.windowKey);
+        if (!ddInfo.isDeadlineDay || !ddInfo.windowKey || alreadyDone) return null;
+        return (
+          <>
+            <div className="bg-zinc-950 text-white border-2 border-amber-400 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="px-2 py-0.5 bg-amber-400 text-zinc-950 font-mono font-black text-[10px] uppercase flex items-center gap-1">
+                  <Zap className="w-3 h-3" />
+                  DEADLINE DAY
+                </span>
+                <div>
+                  <div className="text-xs sm:text-sm font-black text-amber-400 uppercase tracking-wide">
+                    {language === 'en' ? ddInfo.labelEn : ddInfo.labelId}
+                  </div>
+                  <div className="text-[11px] text-zinc-300">
+                    {language === 'en'
+                      ? 'Final matchday before the transfer window slams shut! Panic bids, last-minute bargains & live ticker await.'
+                      : 'Pekan terakhir sebelum bursa ditutup! Tawaran panik AI, pemain diskon menit akhir & ticker transfer siap bergulir.'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeadlineDayOpen(true)}
+                  className="px-3.5 py-1.5 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-mono font-black text-xs uppercase cursor-pointer"
+                >
+                  {language === 'en' ? 'Enter Deadline Day' : 'Masuk Deadline Day'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => markDeadlineDayCompleted(ddInfo.windowKey!)}
+                  className="px-2.5 py-1.5 border border-zinc-700 hover:border-zinc-500 text-zinc-300 font-mono text-[11px] uppercase cursor-pointer"
+                >
+                  {language === 'en' ? 'Skip' : 'Lewati'}
+                </button>
+              </div>
+            </div>
+            <DeadlineDayModal
+              open={deadlineDayOpen}
+              windowKey={ddInfo.windowKey}
+              windowLabel={language === 'en' ? ddInfo.labelEn : ddInfo.labelId}
+              onClose={() => setDeadlineDayOpen(false)}
+            />
+          </>
+        );
+      })()}
+
+      {/* Point 4: Compact Board Confidence & Ultimatum Strip */}
+      {boardState && (
+        <div
+          onClick={() => setActiveTab('club')}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && setActiveTab('club')}
+          className={`border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
+            boardState.ultimatum?.active
+              ? 'bg-red-50 dark:bg-red-950/50 border-red-400 dark:border-red-700 border-l-4 border-l-red-600'
+              : 'bg-white dark:bg-[#13161B] border-[#CBD5E1] dark:border-zinc-800 hover:bg-slate-50 dark:hover:bg-zinc-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs">
+            <ShieldCheck
+              className={`w-4 h-4 shrink-0 ${
+                boardState.ultimatum?.active ? 'text-red-600' : 'text-emerald-600'
+              }`}
+            />
+            <span className="font-mono font-bold uppercase text-[#64748B] dark:text-zinc-400">
+              {language === 'en' ? 'Board Confidence' : 'Kepercayaan Direksi'}:
+            </span>
+            <span className="font-mono font-black tabular-nums text-[#0F172A] dark:text-white">
+              {boardState.confidence}/100
+            </span>
+            <span className="text-[11px] font-bold px-2 py-0.5 bg-slate-100 dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-200">
+              {language === 'en'
+                ? getBoardStatusMeta(boardState.confidence).labelEn
+                : getBoardStatusMeta(boardState.confidence).labelId}
+            </span>
+            <span className="hidden sm:inline text-[#64748B] dark:text-zinc-400">
+              · {language === 'en' ? 'Target:' : 'Target:'}{' '}
+              <strong className="text-[#0F172A] dark:text-white">
+                {getBoardTargetLabel(boardState.activeTarget, language)}
+              </strong>
+            </span>
+          </div>
+
+          {boardState.ultimatum?.active ? (
+            <span className="text-xs font-mono font-black text-red-700 dark:text-red-300 uppercase">
+              ⚠️ {language === 'en' ? 'ULTIMATUM' : 'ULTIMATUM'}: {boardState.ultimatum.pointsEarned}/
+              {boardState.ultimatum.pointsRequired} pts ({boardState.ultimatum.matchesRemaining}{' '}
+              {language === 'en' ? 'left' : 'laga tersisa'})
+            </span>
+          ) : (
+            <span className="text-[11px] font-mono font-bold text-[#64748B] dark:text-zinc-400 flex items-center gap-1">
+              {language === 'en' ? 'Board & Career' : 'Direksi & Karier'}
+              <ArrowRight className="w-3.5 h-3.5" />
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Main 2-Column Editorial Grid (>= 1280px: 7/12 Left + 5/12 Right) */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* Left Column: Next Match Card + Continental Strip + 3 Bottom Cards */}
         <div className="xl:col-span-7 space-y-5 flex flex-col">
+          {(() => {
+            const nextDerby = detectMatchDerby(homeClub, awayClub, dynamicRivalries);
+            if (!nextDerby.isDerby) return null;
+            return (
+              <div className="bg-orange-600 text-white px-4 py-2 flex items-center justify-between gap-2 text-xs font-mono font-bold uppercase tracking-wide">
+                <div className="flex items-center gap-2">
+                  <Flame className="w-4 h-4 shrink-0" />
+                  <span>
+                    DERBY DAY · {language === 'en' ? nextDerby.nameEn : nextDerby.nameId}
+                  </span>
+                </div>
+                <span className="text-[10px] bg-black/25 px-2 py-0.5">
+                  {language === 'en' ? '2x Fan Mood · High Tension' : '2x Fan Mood · Tensi Tinggi'}
+                </span>
+              </div>
+            );
+          })()}
+
           <DashboardNextMatchCard
             language={language}
             season={season}

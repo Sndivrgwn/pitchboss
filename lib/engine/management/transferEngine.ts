@@ -224,6 +224,73 @@ export function computeSellerAskingPriceEur(
 /**
  * Stage 1 of 2-stage Transfer Negotiation: Club-to-Club Transfer Fee
  */
+export interface ActiveBiddingWar {
+  playerId: string;
+  playerName: string;
+  sellerClubId: string | null;
+  sellerClubName: string;
+  rivalClubId: string;
+  rivalClubName: string;
+  rivalReputation: number;
+  rivalFeeEur: number;
+  rivalWageEur: number;
+  userFeeEur: number;
+  userWageEur: number;
+  userYears: number;
+  userSquadRole: SquadRole;
+  userReleaseClauseEur?: number;
+  round: 1 | 2;
+}
+
+/**
+ * Computes a deterministic Release Clause (EUR) for AI players (mandatory in Spain/Portugal
+ * and common for young stars/wonderkids globally), or returns explicit player.releaseClauseEur.
+ */
+export function getEffectiveReleaseClauseEur(
+  player: Player,
+  sellerClub?: Club | null
+): number | null {
+  if (typeof player.releaseClauseEur === 'number' && player.releaseClauseEur > 0) {
+    return player.releaseClauseEur;
+  }
+  if (!sellerClub || !player.clubId) return null;
+
+  const isMandatoryLeague =
+    sellerClub.leagueId.startsWith('esp-') || sellerClub.leagueId.startsWith('por-');
+
+  let hash = 0;
+  for (let i = 0; i < player.id.length; i++) {
+    hash = (hash * 31 + player.id.charCodeAt(i)) | 0;
+  }
+  const roll = Math.abs(hash) % 100;
+
+  if (!isMandatoryLeague && !(roll < 35 && (player.age <= 26 || player.overall >= 74))) {
+    return null;
+  }
+
+  const mult =
+    player.age <= 22 && player.potential >= player.overall + 5
+      ? 2.15 + (roll % 40) / 100
+      : 1.7 + (roll % 35) / 100;
+  const raw = Math.max(250_000, player.marketValue * mult);
+  return Math.round(raw / 50_000) * 50_000;
+}
+
+/**
+ * Granting a reasonable Release Clause cuts player wage demands by 8%–15% (Risk vs Reward).
+ */
+export function computeReleaseClauseWageDiscountPct(
+  player: Player,
+  releaseClauseEur?: number
+): number {
+  if (!releaseClauseEur || releaseClauseEur <= 0) return 0;
+  const ratio = releaseClauseEur / Math.max(100_000, player.marketValue);
+  if (ratio <= 1.65) return 0.15;
+  if (ratio <= 2.05) return 0.11;
+  if (ratio <= 2.45) return 0.08;
+  return 0.04;
+}
+
 export function evaluateClubTransferBid(
   player: Player,
   sellerClub: Club | undefined,
@@ -249,9 +316,9 @@ export function evaluateClubTransferBid(
     };
   }
 
-  // Pyramid tier & reputation gate: cash alone cannot pull high-OVR players into lower tiers
+  // Pyramid tier & reputation gate: hard block only on extreme leaps (>15), leaving 8..15 for Persuasion!
   const buyerTier = getLeagueTierNumber(buyerClub.leagueId);
-  const tierCeiling: Record<number, number> = { 6: 63, 5: 67, 4: 71, 3: 75, 2: 81 };
+  const tierCeiling: Record<number, number> = { 6: 65, 5: 69, 4: 73, 3: 77, 2: 83 };
   const maxForTier = tierCeiling[buyerTier];
   if (maxForTier && player.age < 33 && player.overall > maxForTier) {
     return {
@@ -259,10 +326,19 @@ export function evaluateClubTransferBid(
       reason: `${player.name} (OVR ${player.overall}) menolak pindah ke kompetisi Kasta ${buyerTier} karena terlalu jauh di bawah levelnya.`,
     };
   }
-  if (player.age < 33 && player.overall - buyerClub.reputation > 11) {
+  if (player.age < 33 && player.overall - buyerClub.reputation > 15) {
     return {
       accepted: false,
-      reason: `${player.name} (OVR ${player.overall}) menolak pindah karena reputasi ${buyerClub.name} (${buyerClub.reputation}) masih jauh di bawah ambisi kariernya.`,
+      reason: `${player.name} (OVR ${player.overall}) menolak pindah karena reputasi ${buyerClub.name} (${buyerClub.reputation}) masih terlalu jauh di bawah ambisi kariernya.`,
+    };
+  }
+
+  // Release Clause bypass: if buyer matches or exceeds RC, seller club MUST accept!
+  const effectiveRc = getEffectiveReleaseClauseEur(player, sellerClub);
+  if (effectiveRc && offerFeeEur >= effectiveRc) {
+    return {
+      accepted: true,
+      reason: `Release Clause ditebus! ${sellerClub.name} wajib melepas ${player.name} — lanjut ke negosiasi kontrak pemain.`,
     };
   }
 
@@ -287,7 +363,7 @@ export function evaluateClubTransferBid(
 
 /**
  * Stage 2 of 2-stage Transfer Negotiation (and Contract Renewal):
- * Wage + Contract Duration + Squad Role with the Player.
+ * Wage + Contract Duration + Squad Role + Optional Release Clause with the Player.
  */
 export function evaluatePlayerContractOffer(
   player: Player,
@@ -295,12 +371,19 @@ export function evaluatePlayerContractOffer(
   offerWageEur: number,
   years: number,
   squadRole: SquadRole,
-  isRenewal = false
+  isRenewal = false,
+  releaseClauseEur?: number
 ): TransferNegotiationResult {
-  // Pyramid tier & reputation gate for incoming transfers & free agents
+  const repGap = player.overall - buyerClub.reputation;
+  const isGreyZonePersuasion = !isRenewal && player.age < 33 && repGap > 8 && repGap <= 15;
+  const hasSteppingStoneRc =
+    typeof releaseClauseEur === 'number' &&
+    releaseClauseEur > 0 &&
+    releaseClauseEur <= Math.round(player.marketValue * 2.0);
+
   if (!isRenewal) {
     const buyerTier = getLeagueTierNumber(buyerClub.leagueId);
-    const tierCeiling: Record<number, number> = { 6: 63, 5: 67, 4: 71, 3: 75, 2: 81 };
+    const tierCeiling: Record<number, number> = { 6: 65, 5: 69, 4: 73, 3: 77, 2: 83 };
     const maxForTier = tierCeiling[buyerTier];
     if (maxForTier && player.age < 33 && player.overall > maxForTier) {
       return {
@@ -308,10 +391,16 @@ export function evaluatePlayerContractOffer(
         reason: `${player.name} (OVR ${player.overall}) menolak bermain di Kasta ${buyerTier} meskipun ditawari gaji tinggi.`,
       };
     }
-    if (player.age < 33 && player.overall - buyerClub.reputation > 11) {
+    if (player.age < 33 && repGap > 15) {
       return {
         accepted: false,
         reason: `${player.name} (OVR ${player.overall}) menolak bergabung karena reputasi ${buyerClub.name} (${buyerClub.reputation}) belum sesuai dengan level kariernya.`,
+      };
+    }
+    if (isGreyZonePersuasion && squadRole !== 'KEY') {
+      return {
+        accepted: false,
+        reason: `${player.name} ragu pindah ke klub bereputasi lebih rendah (${buyerClub.reputation}). Ia hanya mau mempertimbangkan jika dijanjikan peran "Pemain Kunci (Key Player)" plus gaji premium atau Release Clause batu loncatan.`,
       };
     }
   }
@@ -366,12 +455,14 @@ export function evaluatePlayerContractOffer(
   if (roleGap < 0) baseExpected = Math.round((baseExpected * 0.94) / 50) * 50;
   else if (roleGap === 1) baseExpected = Math.round((baseExpected * 1.12) / 50) * 50;
 
-  // Club reputation gap for incoming players
-  if (!isRenewal) {
-    const repGap = player.overall - buyerClub.reputation;
-    if (repGap > 12) {
-      baseExpected = Math.round((baseExpected * 1.25) / 50) * 50;
-    }
+  // Club reputation gap & Release Clause wage discount
+  if (!isRenewal && isGreyZonePersuasion) {
+    const persuasionMult = hasSteppingStoneRc ? 1.12 : 1.32;
+    baseExpected = Math.round((baseExpected * persuasionMult) / 50) * 50;
+  }
+  const rcDiscount = computeReleaseClauseWageDiscountPct(player, releaseClauseEur);
+  if (rcDiscount > 0) {
+    baseExpected = Math.max(350, Math.round((baseExpected * (1 - rcDiscount)) / 50) * 50);
   }
 
   // Long-term lock-in premium for young/prime players (4-5 yrs demands +8%/+14% more); veterans accept slight discount
@@ -699,25 +790,194 @@ export function generateIncomingOffersForUserClub(
 
 export function evaluateIncomingOfferCounter(
   offer: IncomingTransferOffer,
-  counterFeeEur: number
-): { outcome: 'ACCEPTED' | 'COUNTERED' | 'REJECTED'; message: string; revisedFeeEur?: number } {
-  if (counterFeeEur <= offer.maxWillingFeeEur) {
+  counterFeeEur: number,
+  sellOnPct = 0
+): {
+  outcome: 'ACCEPTED' | 'COUNTERED' | 'REJECTED';
+  message: string;
+  revisedFeeEur?: number;
+  sellOnPct?: number;
+} {
+  const clampedSellOn = Math.max(0, Math.min(25, Math.round(sellOnPct)));
+  const sellOnUpfrontFactor = 1 - clampedSellOn * 0.0055;
+  const effectiveMax = Math.round((offer.maxWillingFeeEur * sellOnUpfrontFactor) / 10_000) * 10_000;
+
+  if (counterFeeEur <= effectiveMax) {
     return {
       outcome: 'ACCEPTED',
-      message: `${offer.fromClubName} menyetujui permintaan harga Anda untuk ${offer.playerName}!`,
+      message:
+        clampedSellOn > 0
+          ? `${offer.fromClubName} menyetujui harga Anda plus klausul Sell-on ${clampedSellOn}% untuk ${offer.playerName}!`
+          : `${offer.fromClubName} menyetujui permintaan harga Anda untuk ${offer.playerName}!`,
       revisedFeeEur: counterFeeEur,
+      sellOnPct: clampedSellOn,
     };
   }
-  if (counterFeeEur <= Math.round(offer.maxWillingFeeEur * 1.15)) {
+  if (counterFeeEur <= Math.round(effectiveMax * 1.15)) {
     return {
       outcome: 'COUNTERED',
-      message: `${offer.fromClubName} merasa harga terlalu tinggi, namun mereka bersedia menaikkan tawaran maksimal mereka.`,
-      revisedFeeEur: offer.maxWillingFeeEur,
+      message:
+        clampedSellOn > 0
+          ? `${offer.fromClubName} menerima klausul Sell-on ${clampedSellOn}%, namun menawar uang muka maksimal mereka.`
+          : `${offer.fromClubName} merasa harga terlalu tinggi, namun mereka bersedia menaikkan tawaran maksimal mereka.`,
+      revisedFeeEur: effectiveMax,
+      sellOnPct: clampedSellOn,
     };
   }
   return {
     outcome: 'REJECTED',
-    message: `${offer.fromClubName} menganggap permintaan harga terlalu mahal dan menarik diri dari negosiasi.`,
+    message: `${offer.fromClubName} menganggap paket harga + klausul terlalu berat dan menarik diri dari negosiasi.`,
+  };
+}
+
+export function evaluateSparkBiddingWar(
+  offer: IncomingTransferOffer
+): { outcome: 'RAISED' | 'COLLAPSED'; newFeeEur?: number; messageId: string; messageEn: string } {
+  const alreadyNearCeiling = offer.offerFeeEur >= Math.round(offer.maxWillingFeeEur * 0.96);
+  const collapseChance = alreadyNearCeiling ? 0.36 : 0.22;
+  if (Math.random() < collapseChance) {
+    return {
+      outcome: 'COLLAPSED',
+      messageId: `${offer.fromClubName} menolak masuk perang harga dan resmi mundur dari perburuan ${offer.playerName}!`,
+      messageEn: `${offer.fromClubName} refused to enter a bidding war and withdrew their offer for ${offer.playerName}!`,
+    };
+  }
+  const bump = 1.12 + Math.random() * 0.13;
+  const newFeeEur = Math.max(
+    offer.offerFeeEur + 25_000,
+    Math.round((offer.offerFeeEur * bump) / 25_000) * 25_000
+  );
+  return {
+    outcome: 'RAISED',
+    newFeeEur,
+    messageId: `PERANG HARGA! ${offer.fromClubName} panik takut kalah saing dan menaikkan tawaran untuk ${offer.playerName}!`,
+    messageEn: `BIDDING WAR! ${offer.fromClubName} feared losing out and raised their offer for ${offer.playerName}!`,
+  };
+}
+
+export function maybeTriggerBuyBiddingWar(params: {
+  player: Player;
+  buyerClub: Club;
+  sellerClub: Club | undefined;
+  allClubs: Club[];
+  offerFeeEur: number;
+  offerWageEur: number;
+  years: number;
+  squadRole: SquadRole;
+  releaseClauseEur?: number;
+}): ActiveBiddingWar | null {
+  const {
+    player,
+    buyerClub,
+    sellerClub,
+    allClubs,
+    offerFeeEur,
+    offerWageEur,
+    years,
+    squadRole,
+    releaseClauseEur,
+  } = params;
+
+  const isHotTarget =
+    (player.age <= 22 && player.potential >= 78) ||
+    player.overall >= 76 ||
+    player.clubId === null;
+  if (!isHotTarget) return null;
+
+  const triggerChance = player.age <= 22 && player.potential >= 82 ? 0.34 : 0.22;
+  if (Math.random() > triggerChance) return null;
+
+  const rivals = allClubs.filter(
+    (c) =>
+      c.id !== buyerClub.id &&
+      c.id !== sellerClub?.id &&
+      !c.isReserveTeam &&
+      c.reputation >= Math.max(55, buyerClub.reputation - 4) &&
+      c.reputation <= buyerClub.reputation + 10 &&
+      c.budget >= Math.round(offerFeeEur * 1.1)
+  );
+  if (rivals.length === 0) return null;
+
+  const rival = rivals[Math.floor(Math.random() * rivals.length)];
+  const rivalFeeEur =
+    offerFeeEur > 0
+      ? Math.round((offerFeeEur * (1.06 + Math.random() * 0.08)) / 25_000) * 25_000
+      : 0;
+  const rivalWageEur = Math.round((offerWageEur * (1.08 + Math.random() * 0.1)) / 50) * 50;
+
+  return {
+    playerId: player.id,
+    playerName: player.name,
+    sellerClubId: sellerClub?.id ?? null,
+    sellerClubName: sellerClub?.name ?? 'Free Agent',
+    rivalClubId: rival.id,
+    rivalClubName: rival.name,
+    rivalReputation: rival.reputation,
+    rivalFeeEur,
+    rivalWageEur,
+    userFeeEur: offerFeeEur,
+    userWageEur: offerWageEur,
+    userYears: years,
+    userSquadRole: squadRole,
+    userReleaseClauseEur: releaseClauseEur,
+    round: 1,
+  };
+}
+
+export function evaluateBiddingWarResolution(
+  war: ActiveBiddingWar,
+  userClubRep: number,
+  newFeeEur: number,
+  newWageEur: number,
+  newSquadRole: SquadRole
+): {
+  outcome: 'WON' | 'RIVAL_RAISED' | 'LOST';
+  nextWar?: ActiveBiddingWar;
+  messageId: string;
+  messageEn: string;
+} {
+  const roleBonus =
+    newSquadRole === 'KEY' ? 12 : newSquadRole === 'FIRST_TEAM' ? 5 : 0;
+  const feeRatio = war.rivalFeeEur > 0 ? newFeeEur / war.rivalFeeEur : 1.05;
+  const wageRatio = war.rivalWageEur > 0 ? newWageEur / war.rivalWageEur : 1.05;
+  const userScore = feeRatio * 45 + wageRatio * 45 + (userClubRep - war.rivalReputation) * 0.8 + roleBonus;
+  const rivalScore = 90 + (war.round === 2 ? 4 : 0);
+
+  if (userScore >= rivalScore) {
+    return {
+      outcome: 'WON',
+      messageId: `MENANG PERANG TAWARAN! ${war.playerName} memilih bergabung dengan Anda mengalahkan ${war.rivalClubName}!`,
+      messageEn: `BIDDING WAR WON! ${war.playerName} chose your club ahead of ${war.rivalClubName}!`,
+    };
+  }
+
+  if (war.round === 1 && userScore >= rivalScore - 10) {
+    const nextRivalFee =
+      war.rivalFeeEur > 0
+        ? Math.round((Math.max(war.rivalFeeEur, newFeeEur) * 1.06) / 25_000) * 25_000
+        : 0;
+    const nextRivalWage =
+      Math.round((Math.max(war.rivalWageEur, newWageEur) * 1.08) / 50) * 50;
+    return {
+      outcome: 'RIVAL_RAISED',
+      nextWar: {
+        ...war,
+        userFeeEur: newFeeEur,
+        userWageEur: newWageEur,
+        userSquadRole: newSquadRole,
+        rivalFeeEur: nextRivalFee,
+        rivalWageEur: nextRivalWage,
+        round: 2,
+      },
+      messageId: `${war.rivalClubName} belum menyerah dan menaikkan tawarannya! Ini ronde terakhir.`,
+      messageEn: `${war.rivalClubName} raised their bid! Final round to seal the deal.`,
+    };
+  }
+
+  return {
+    outcome: 'LOST',
+    messageId: `${war.playerName} lebih memilih tawaran ${war.rivalClubName}. Negosiasi berakhir.`,
+    messageEn: `${war.playerName} opted for ${war.rivalClubName}'s offer. Negotiations collapsed.`,
   };
 }
 

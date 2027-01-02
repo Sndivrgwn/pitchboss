@@ -664,6 +664,13 @@ export type SponsorTargetType =
   | 'PROMOTE'
   | 'CHAMPION';
 
+import type {
+  ManagerArchetype,
+  ManagerCareerStint,
+  ManagerPerkId,
+  TrophyRecord,
+} from './managerCareerEngine';
+
 export interface ManagerProfile {
   name: string;
   level: number;
@@ -675,6 +682,12 @@ export interface ManagerProfile {
   losses: number;
   trophies: string[];
   clubsManaged: string[];
+  /** Point 4: Coaching Archetype & Skill Perks (save-safe optional) */
+  archetype?: ManagerArchetype;
+  skillPoints?: number;
+  perks?: Partial<Record<ManagerPerkId, number>>;
+  trophyCabinet?: TrophyRecord[];
+  careerHistory?: ManagerCareerStint[];
 }
 
 export interface JobOffer {
@@ -686,6 +699,10 @@ export interface JobOffer {
   budgetEur: number;
   reputation: number;
   reason: string;
+  /** Point 4: Club DNA & Rescue offer metadata */
+  preferredArchetype?: ManagerArchetype;
+  styleMatchScore?: number;
+  isRescueOffer?: boolean;
 }
 
 export interface CupMatch {

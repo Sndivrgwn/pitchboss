@@ -5,7 +5,18 @@ import { m } from 'motion/react';
 import type { LiveTeamState } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
 import { BROADCAST_EASE, BROADCAST_EXIT_EASE } from '@/lib/motion';
-import { FORMATION_IDS, type FormationId, type LanguageCode, type Mentality, type Position } from '@/lib/types/game';
+import {
+  TACTICAL_INSTRUCTION_META,
+} from '@/lib/engine/managementEngine';
+import {
+  FORMATION_IDS,
+  TACTICAL_INSTRUCTIONS,
+  type FormationId,
+  type LanguageCode,
+  type Mentality,
+  type Position,
+  type TacticalInstruction,
+} from '@/lib/types/game';
 import { POSITION_ZONE } from '@/lib/utils/positions';
 
 const ZONE_BADGE_CLASS: Record<'GK' | 'DEF' | 'MID' | 'ATK', string> = {
@@ -27,7 +38,11 @@ interface MatchdayTacticsDrawerProps {
   subError: string | null;
   onSelectOut: (id: string) => void;
   onSelectIn: (id: string) => void;
-  onChangeTactic: (formation: FormationId, mentality: Mentality) => void;
+  onChangeTactic: (
+    formation: FormationId,
+    mentality: Mentality,
+    instruction?: TacticalInstruction
+  ) => void;
   onMakeSub: () => void;
   onClose: () => void;
 }
@@ -133,7 +148,7 @@ export function MatchdayTacticsDrawer({
               <button
                 key={fid}
                 type="button"
-                onClick={() => onChangeTactic(fid, userTeam.mentality)}
+                onClick={() => onChangeTactic(fid, userTeam.mentality, userTeam.instruction)}
                 className={`px-2.5 py-1.5 text-xs font-mono font-bold border transition-colors cursor-pointer ${FOCUS_RING} ${
                   userTeam.formation === fid
                     ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A]'
@@ -155,7 +170,7 @@ export function MatchdayTacticsDrawer({
               <button
                 key={ment}
                 type="button"
-                onClick={() => onChangeTactic(userTeam.formation, ment)}
+                onClick={() => onChangeTactic(userTeam.formation, ment, userTeam.instruction)}
                 className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${FOCUS_RING} ${
                   userTeam.mentality === ment
                     ? 'bg-[#059669] text-white border-[#059669]'
@@ -170,6 +185,40 @@ export function MatchdayTacticsDrawer({
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* Row 1.5: Tactical Instruction (Live Counter-Play) */}
+      <div className="pt-2 border-t border-[#E2E8F0] dark:border-zinc-800">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+          <span className="text-[10px] font-mono font-semibold uppercase text-[#475569] dark:text-zinc-400">
+            {language === 'en' ? 'Tactical Instruction' : 'Instruksi Taktik Cepat'}
+          </span>
+          <span className="text-[10px] text-[#64748B] dark:text-zinc-400">
+            {language === 'en'
+              ? TACTICAL_INSTRUCTION_META[userTeam.instruction ?? 'BALANCED'].proEn
+              : TACTICAL_INSTRUCTION_META[userTeam.instruction ?? 'BALANCED'].proId}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {TACTICAL_INSTRUCTIONS.map((inst) => {
+            const meta = TACTICAL_INSTRUCTION_META[inst];
+            const active = (userTeam.instruction ?? 'BALANCED') === inst;
+            return (
+              <button
+                key={inst}
+                type="button"
+                onClick={() => onChangeTactic(userTeam.formation, userTeam.mentality, inst)}
+                className={`px-2.5 py-1.5 text-[11px] font-bold border transition-colors cursor-pointer ${FOCUS_RING} ${
+                  active
+                    ? 'bg-amber-500 text-zinc-950 border-amber-500'
+                    : 'border-[#E2E8F0] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800'
+                }`}
+              >
+                {language === 'en' ? meta.labelEn : meta.labelId}
+              </button>
+            );
+          })}
         </div>
       </div>
 

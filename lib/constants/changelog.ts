@@ -12,9 +12,32 @@ export interface ChangelogEntry {
   };
 }
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: '2.1.0',
+    date: '2 Jan 2027',
+    tag: 'DEPTH & IMMERSION',
+    title: {
+      id: 'Tekanan Direksi, Karier Manajer, Deadline Day & Kedalaman Taktik',
+      en: 'Board Pressure, Manager Career, Deadline Day & Matchday Tactical Depth',
+    },
+    highlights: {
+      id: [
+        'Dewan Direksi & Karier Manajer: grafik kepercayaan 4 pilar, negosiasi target awal musim (Standar vs Ambisius), ultimatum 3 laga & pemecatan dengan 3 tawaran klub penyelamat (Journeyman), 4 Archetype + 12 Skill Perks (+ Lintas Disiplin), Trophy Cabinet, dan Job Market (Apply for Job).',
+        'Rivalry & Derby Hybrid: deteksi 3 lapis (derby ikonik AFC/UEFA, derbi sekota otomatis termasuk Custom Club, dan rival gelar dinamis) dengan tensi kartu tinggi, grit equalizer, efek Fan Mood 2x, dan banner DERBY DAY.',
+        'Bursa Transfer Lebih Hidup: Deadline Day 4 sesi jam (12:00–23:00, persisten anti-reset) dengan AI Panic Bids, Bargains realistis & World Ticker; Release Clause dua arah, Sell-on Clause aktif 0–20%, Bidding War dua arah, dan persuasi pemain zona abu-abu.',
+        'Kedalaman Matchday & Taktik: 5 Instruksi Taktik Cepat (bisa diubah live), 3 Eksekutor Bola Mati (Penalti, Free Kick, Corner) dengan highlight khusus di MiniPitchHighlight, Pre-Match Tactical Brief berbasis Video Analysis Hub, serta interaksi Cuaca × Tier Lapangan 1–5.',
+      ],
+      en: [
+        'Boardroom & Manager Career: 4-pillar confidence chart, start-of-season target negotiation (Standard vs Ambitious), 3-match ultimatum & sacking rescue offers (Journeyman), 4 Archetypes + 12 Skill Perks (+ Cross-Discipline Mastery), Trophy Cabinet, and Job Market (Apply for Job).',
+        'Hybrid Rivalry & Derby System: 3-layer detection (iconic AFC/UEFA derbies, automatic local city derbies including Custom Clubs, and dynamic competitive rivalries) with higher card tension, grit equalizer, 2x Fan Mood, and DERBY DAY banners.',
+        'Transfer Market Juice: persistent 4-hour Deadline Day event (12:00–23:00) with AI Panic Bids, realistic surplus/expiring bargains & World Ticker; two-way Release Clauses, active 0–20% Sell-on Clauses, two-way Bidding Wars, and grey-zone player persuasion.',
+        'Matchday & Tactical Depth: 5 live Tactical Instructions with counter-play, 3 Set-Piece Takers (Penalty, Free Kick, Corner) with custom MiniPitchHighlight badges, Video Analysis Hub-scaled Pre-Match Tactical Brief, and Weather × Pitch Tier (1–5) physics.',
+      ],
+    },
+  },
   {
     version: '2.0.0',
     date: '31 Des 2026',

@@ -51,18 +51,25 @@ import {
   getNonLeagueId,
 } from '@/lib/db/customDbPatch';
 import {
+  addTrophyToManagerProfile,
   advanceAcademyProspectsOneSeason,
   advanceClubStaffOneSeason,
   applyEndOfSeasonDevelopment,
+  awardManagerXp,
   buildCountryNamePools,
   computeDomesticMeritPaymentEur,
   computeEndOfSeasonTaxAndDividend,
   computeGlobalMarketValue,
   computeRealisticWeeklyWage,
+  createInitialBoardState,
+  ensureManagerProfileDefaults,
+  evaluateSeasonEndBoardOutcome,
   evaluateSponsorTarget,
   EXTERNAL_CLUB_ID,
   generateAvailableStaffPool,
   generateDomesticCupsMatches,
+  recordCompetitiveRivalryClash,
+  recordManagerStintChange,
   generatePreSeasonFriendlies,
   generateYouthLeagueForUserLeague,
   generateYouthProspects,
@@ -896,7 +903,13 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
       ? autoRegisterForeignPlayers(remainingPlayers, userClubNext.id, userClubNext.leagueId)
       : state.registeredForeignIds;
 
-    const nextMgr = structuredClone(state.managerProfile);
+    let nextMgr = ensureManagerProfileDefaults(
+      structuredClone(state.managerProfile),
+      userClubBefore,
+      userLeagueBefore,
+      state.season
+    );
+    let nextDynamicRivalries = { ...state.dynamicRivalries };
     if (userLeagueBefore && userClubBefore) {
       const wonUserLeague =
         (userLeagueBefore.id === 'idn-liga-1' && res.liga1Champion === userClubBefore.id) ||
@@ -905,36 +918,122 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
           userLeagueBefore.id !== 'idn-liga-2' &&
           nextHistory[0]?.position === 1);
       if (wonUserLeague) {
-        const label = `${userLeagueBefore.name} ${state.season}`;
-        if (!nextMgr.trophies.includes(label)) {
-          nextMgr.trophies.push(label);
-          nextMgr.xp += userLeagueBefore.tier === 1 ? 600 : 400;
+        nextMgr = addTrophyToManagerProfile(nextMgr, {
+          season: state.season,
+          clubId: userClubBefore.id,
+          clubName: userClubBefore.name,
+          competitionName: userLeagueBefore.name,
+          type: 'LEAGUE',
+        });
+        nextMgr = awardManagerXp(nextMgr, userLeagueBefore.tier === 1 ? 600 : 400, 3);
+      }
+
+      // Dynamic Competitive Rivalry: tight title/top-3 race (<= 4 pts apart)
+      const userLgClubs = state.clubs.filter((c) => c.leagueId === userLeagueBefore.id);
+      const finalTbl = computeStandings(
+        userLgClubs.map((c) => c.id),
+        state.fixtures.filter((f) => f.leagueId === userLeagueBefore.id)
+      );
+      const userRowIdx = finalTbl.findIndex((r) => r.clubId === userClubBefore.id);
+      if (userRowIdx >= 0 && userRowIdx <= 2) {
+        const userPts = finalTbl[userRowIdx].points;
+        for (let i = 0; i < Math.min(3, finalTbl.length); i++) {
+          if (i === userRowIdx) continue;
+          if (Math.abs(finalTbl[i].points - userPts) <= 4) {
+            nextDynamicRivalries = recordCompetitiveRivalryClash(
+              nextDynamicRivalries,
+              userClubBefore.id,
+              finalTbl[i].clubId,
+              state.season,
+              1
+            );
+          }
         }
       }
+
+      // Evaluate End-of-Season Board Target
+      if (state.boardState && !switchToClubId) {
+        const finalRank = userRowIdx >= 0 ? userRowIdx + 1 : nextHistory[0]?.position ?? Math.ceil(userLgClubs.length / 2);
+        const endEval = evaluateSeasonEndBoardOutcome(
+          state.boardState,
+          finalRank,
+          userLgClubs.length,
+          userLeagueBefore
+        );
+        nextMgr = awardManagerXp(nextMgr, endEval.xpBonus, endEval.repDelta);
+      }
     }
-    // Also ensure Domestic Cup & AFC trophies are in managerProfile if not already added on final matchday
+    // Also ensure Domestic Cup & AFC/UEFA trophies are in trophyCabinet + record Cup Final rivalries
     const cupFinalCheck = state.cupMatches.find((m) => m.roundIndex === 5 && m.played);
-    if (cupFinalCheck && cupFinalCheck.winnerId === state.userClubId && userClubBefore) {
-      const ct = getCountryByLeagueId(userClubBefore.leagueId);
-      const cupLabel = `${ct.domesticCupName} ${state.season}`;
-      if (!nextMgr.trophies.includes(cupLabel)) {
-        nextMgr.trophies.push(cupLabel);
-        nextMgr.xp += 500;
+    if (cupFinalCheck && userClubBefore) {
+      if (cupFinalCheck.homeClubId === userClubBefore.id || cupFinalCheck.awayClubId === userClubBefore.id) {
+        const finalOpp =
+          cupFinalCheck.homeClubId === userClubBefore.id
+            ? cupFinalCheck.awayClubId
+            : cupFinalCheck.homeClubId;
+        nextDynamicRivalries = recordCompetitiveRivalryClash(
+          nextDynamicRivalries,
+          userClubBefore.id,
+          finalOpp,
+          state.season,
+          1
+        );
+      }
+      if (cupFinalCheck.winnerId === state.userClubId) {
+        const ct = getCountryByLeagueId(userClubBefore.leagueId);
+        nextMgr = addTrophyToManagerProfile(nextMgr, {
+          season: state.season,
+          clubId: userClubBefore.id,
+          clubName: userClubBefore.name,
+          competitionName: cupFinalCheck.cupName ?? ct.domesticCupName,
+          type: 'CUP',
+        });
+        nextMgr = awardManagerXp(nextMgr, 500, 2);
       }
     }
     for (const t of state.afcTournaments) {
-      if (t.championId === state.userClubId) {
-        const afcLabel = `${t.shortName} ${state.season}`;
-        if (!nextMgr.trophies.includes(afcLabel)) {
-          nextMgr.trophies.push(afcLabel);
-          nextMgr.xp += 800;
-        }
+      if (t.championId === state.userClubId && userClubBefore) {
+        nextMgr = addTrophyToManagerProfile(nextMgr, {
+          season: state.season,
+          clubId: userClubBefore.id,
+          clubName: userClubBefore.name,
+          competitionName: t.shortName,
+          type: 'CONTINENTAL',
+        });
+        nextMgr = awardManagerXp(nextMgr, 800, 4);
       }
     }
-    if (switchToClubId && userClubNext && !nextMgr.clubsManaged.includes(userClubNext.name)) {
-      nextMgr.clubsManaged.push(userClubNext.name);
+    for (const t of state.uefaTournaments) {
+      if (t.championId === state.userClubId && userClubBefore) {
+        nextMgr = addTrophyToManagerProfile(nextMgr, {
+          season: state.season,
+          clubId: userClubBefore.id,
+          clubName: userClubBefore.name,
+          competitionName: t.shortName,
+          type: 'CONTINENTAL',
+        });
+        nextMgr = awardManagerXp(nextMgr, 850, 4);
+      }
     }
-    nextMgr.level = 1 + Math.floor(nextMgr.xp / 600);
+    if (switchToClubId && userClubNext) {
+      const nextLg = leagues.find((l) => l.id === userClubNext.leagueId);
+      nextMgr = recordManagerStintChange(
+        nextMgr,
+        userClubNext,
+        nextLg?.name ?? '',
+        nextSeasonLabel,
+        'HIRED_AWAY'
+      );
+    }
+    const nextSeasonBoardState = userClubNext
+      ? createInitialBoardState(
+          userClubNext,
+          leagues.find((l) => l.id === userClubNext.leagueId),
+          clubs.filter((c) => c.leagueId === userClubNext.leagueId),
+          nextSeasonLabel,
+          { graceMatches: 6, decided: false }
+        )
+      : null;
 
     // Execute any Pending Pre-Agreement Transfers scheduled for start of nextSeasonLabel!
     const remainingPendingNextSeason: PendingTransfer[] = [];
@@ -1319,6 +1418,10 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
         .slice(0, 50),
       managerProfile: nextMgr,
       jobOffers: [],
+      jobVacancies: [],
+      appliedJobClubIds: [],
+      boardState: nextSeasonBoardState,
+      dynamicRivalries: nextDynamicRivalries,
       cupMatches: nextCup,
       afcTournaments: nextAfc,
       afcChampionsHistory: nextAfcChampionsHistorySeason,

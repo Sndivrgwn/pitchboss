@@ -60,10 +60,13 @@ import {
 } from '@/lib/db/customDbPatch';
 import {
   buildCountryNamePools,
+  createInitialBoardState,
   DEFAULT_AUTO_RENEW_CONFIG,
   DEFAULT_AUTO_TRANSFER_LIST_CONFIG,
   DEFAULT_MATCH_BONUS_CONFIG,
   DEFAULT_STAFF_AUTOMATION,
+  ensureBoardState,
+  ensureManagerProfileDefaults,
   ensureMinimumSquadSizes,
   generateAvailableStaffPool,
   generateBalancedYouthSquad,
@@ -435,13 +438,32 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
       weeklySnapshots: userClubObj
         ? [{ season: baseDb.season, matchday: 0, rank: 1, budgetEur: userClubObj.budget }]
         : [],
-      managerProfile: {
-        ...DEFAULT_MANAGER,
-        name: managerName?.trim() || 'Pelatih Kepala',
-        reputation: userClubObj ? Math.max(55, userClubObj.reputation - 8) : 60,
-        clubsManaged: userClubObj ? [userClubObj.name] : [],
-      },
+      managerProfile: ensureManagerProfileDefaults(
+        {
+          ...DEFAULT_MANAGER,
+          name: managerName?.trim() || 'Pelatih Kepala',
+          reputation: userClubObj ? Math.max(55, userClubObj.reputation - 8) : 60,
+          clubsManaged: userClubObj ? [userClubObj.name] : [],
+        },
+        userClubObj,
+        leagues.find((l) => l.id === userClubObj?.leagueId),
+        baseDb.season
+      ),
       jobOffers: [],
+      jobVacancies: [],
+      appliedJobClubIds: [],
+      boardState: userClubObj
+        ? createInitialBoardState(
+            userClubObj,
+            leagues.find((l) => l.id === userClubObj.leagueId),
+            clubs.filter((c) => c.leagueId === userClubObj.leagueId),
+            baseDb.season
+          )
+        : null,
+      dynamicRivalries: {},
+      deadlineDayCompletedKeys: [],
+      activeDeadlineDay: null,
+      activeBiddingWar: null,
       cupMatches: initialCup,
       afcTournaments: initialAfc,
       afcChampionsHistory: buildInitialAfcChampionsHistory(clubs),
@@ -614,13 +636,30 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
       playerHistory: {},
       registeredForeignIds: initialRegForeign,
       weeklySnapshots: [{ season: baseDb.season, matchday: 0, rank: 1, budgetEur: customClub.budget }],
-      managerProfile: {
-        ...DEFAULT_MANAGER,
-        name: input.managerName?.trim() || 'Pelatih Kepala',
-        reputation: 58,
-        clubsManaged: [customClub.name],
-      },
+      managerProfile: ensureManagerProfileDefaults(
+        {
+          ...DEFAULT_MANAGER,
+          name: input.managerName?.trim() || 'Pelatih Kepala',
+          reputation: 58,
+          clubsManaged: [customClub.name],
+        },
+        customClub,
+        leagues.find((l) => l.id === customClub.leagueId),
+        baseDb.season
+      ),
       jobOffers: [],
+      jobVacancies: [],
+      appliedJobClubIds: [],
+      boardState: createInitialBoardState(
+        customClub,
+        leagues.find((l) => l.id === customClub.leagueId),
+        nextClubs.filter((c) => c.leagueId === customClub.leagueId),
+        baseDb.season
+      ),
+      dynamicRivalries: {},
+      deadlineDayCompletedKeys: [],
+      activeDeadlineDay: null,
+      activeBiddingWar: null,
       cupMatches: initialCup,
       afcTournaments: initialAfc,
       afcChampionsHistory: buildInitialAfcChampionsHistory(nextClubs),
@@ -819,11 +858,30 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
           })
         : [],
       weeklySnapshots: (rec.weeklySnapshots ?? []).slice(-160),
-      managerProfile: rec.managerProfile ?? {
-        ...DEFAULT_MANAGER,
-        clubsManaged: userClubObj ? [userClubObj.name] : [],
-      },
+      managerProfile: ensureManagerProfileDefaults(
+        rec.managerProfile ?? {
+          ...DEFAULT_MANAGER,
+          clubsManaged: userClubObj ? [userClubObj.name] : [],
+        },
+        userClubObj,
+        rec.leagues.find((l) => l.id === userClubObj?.leagueId),
+        rec.season
+      ),
       jobOffers: rec.jobOffers ?? [],
+      jobVacancies: rec.jobVacancies ?? [],
+      appliedJobClubIds: rec.appliedJobClubIds ?? [],
+      boardState: ensureBoardState(
+        rec.boardState,
+        userClubObj,
+        rec.leagues.find((l) => l.id === userClubObj?.leagueId),
+        userClubObj ? rec.clubs.filter((c) => c.leagueId === userClubObj.leagueId) : [],
+        rec.season,
+        rec.matchday
+      ),
+      dynamicRivalries: rec.dynamicRivalries ?? {},
+      deadlineDayCompletedKeys: rec.deadlineDayCompletedKeys ?? [],
+      activeDeadlineDay: rec.activeDeadlineDay ?? null,
+      activeBiddingWar: null,
       cupMatches: (() => {
         const ct = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
         const ctLeagueSet = new Set(getCountryLeagueIds(ct));

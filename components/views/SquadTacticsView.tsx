@@ -22,7 +22,15 @@ import {
   MIN_SQUAD_SIZE,
   type AutoPickMode,
 } from '@/lib/engine/managementEngine';
+import {
+  autoPickBestSetPieceTakers,
+  TACTICAL_INSTRUCTION_META,
+} from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
+import {
+  TACTICAL_INSTRUCTIONS,
+  type TacticalInstruction,
+} from '@/lib/types/game';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
 import type { FormationId, Player, Position } from '@/lib/types/game';
@@ -110,6 +118,9 @@ export function SquadTacticsView() {
     autoPickMode,
     setUserFormation,
     setUserMentality,
+    setUserTacticalInstruction,
+    setUserSetPieceTakers,
+    autoPickUserSetPieceTakers,
     assignPlayerToSlot,
     setAutoPickMode,
     autoPickUserLineup,
@@ -129,6 +140,9 @@ export function SquadTacticsView() {
       autoPickMode: s.autoPickMode,
       setUserFormation: s.setUserFormation,
       setUserMentality: s.setUserMentality,
+      setUserTacticalInstruction: s.setUserTacticalInstruction,
+      setUserSetPieceTakers: s.setUserSetPieceTakers,
+      autoPickUserSetPieceTakers: s.autoPickUserSetPieceTakers,
       assignPlayerToSlot: s.assignPlayerToSlot,
       setAutoPickMode: s.setAutoPickMode,
       autoPickUserLineup: s.autoPickUserLineup,
@@ -557,6 +571,101 @@ export function SquadTacticsView() {
         onChangeAutoPickMode={(mode) => handleApplyAutoPick(mode)}
         onApplyAutoPick={() => handleApplyAutoPick()}
       />
+
+      {/* Point 2: Tactical Instructions & Set-Piece Takers Strip */}
+      {(() => {
+        const curInst: TacticalInstruction = userClub.tactics.instruction ?? 'BALANCED';
+        const curMeta = TACTICAL_INSTRUCTION_META[curInst];
+        const autoBest = autoPickBestSetPieceTakers(squad, userClub.tactics.lineup);
+        const takers = userClub.tactics.setPieceTakers ?? autoBest;
+        const outfieldSquad = squad
+          .filter((p) => p.position !== 'GK')
+          .sort((a, b) => b.overall - a.overall);
+        const isEn = language === 'en';
+
+        return (
+          <section className="bg-white dark:bg-[#13161B] border border-[#CBD5E1] dark:border-zinc-800 p-3.5 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Tactical Instruction Picker */}
+            <div className="lg:col-span-7 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[10px] font-mono font-black uppercase tracking-wider text-[#64748B] dark:text-zinc-400">
+                  {isEn ? 'Tactical Instruction' : 'Instruksi Taktik Cepat'}
+                </span>
+                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  {isEn ? curMeta.proEn : curMeta.proId}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {TACTICAL_INSTRUCTIONS.map((inst) => {
+                  const meta = TACTICAL_INSTRUCTION_META[inst];
+                  const active = curInst === inst;
+                  return (
+                    <button
+                      key={inst}
+                      type="button"
+                      onClick={() => setUserTacticalInstruction(inst)}
+                      className={`px-2.5 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-amber-400 dark:text-zinc-950 dark:border-amber-400'
+                          : 'bg-white dark:bg-[#171B22] border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800'
+                      }`}
+                    >
+                      {isEn ? meta.labelEn : meta.labelId}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[10px] text-amber-700 dark:text-amber-400 font-mono">
+                {isEn ? 'Trade-off:' : 'Konsekuensi:'} {isEn ? curMeta.conEn : curMeta.conId}
+              </div>
+            </div>
+
+            {/* Set-Piece Takers */}
+            <div className="lg:col-span-5 lg:border-l border-[#E2E8F0] dark:border-zinc-800 lg:pl-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono font-black uppercase tracking-wider text-[#64748B] dark:text-zinc-400">
+                  {isEn ? 'Set-Piece Takers' : 'Eksekutor Bola Mati'}
+                </span>
+                <button
+                  type="button"
+                  onClick={autoPickUserSetPieceTakers}
+                  className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase border border-[#CBD5E1] dark:border-zinc-700 hover:bg-slate-100 dark:hover:bg-zinc-800 text-[#0F172A] dark:text-zinc-200 cursor-pointer"
+                >
+                  {isEn ? 'Auto-Pick' : 'Pilih Terbaik'}
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { key: 'penaltyTakerId', label: isEn ? 'Penalty' : 'Penalti' },
+                    { key: 'freeKickTakerId', label: 'Free Kick' },
+                    { key: 'cornerTakerId', label: 'Corner' },
+                  ] as const
+                ).map((item) => (
+                  <label key={item.key} className="block space-y-0.5">
+                    <span className="text-[9px] font-mono uppercase font-bold text-[#64748B] dark:text-zinc-400">
+                      {item.label}
+                    </span>
+                    <select
+                      value={takers[item.key] ?? ''}
+                      onChange={(e) =>
+                        setUserSetPieceTakers({ [item.key]: e.target.value || undefined })
+                      }
+                      className="w-full px-1.5 py-1 text-[11px] font-bold bg-slate-50 dark:bg-[#171B22] border border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-white truncate"
+                    >
+                      {outfieldSquad.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.overall})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Mobile Segmented Switcher: Pitch vs Squad List (< 768px) */}
       <div className="md:hidden grid grid-cols-2 gap-1 bg-slate-200/90 dark:bg-zinc-900 p-1">

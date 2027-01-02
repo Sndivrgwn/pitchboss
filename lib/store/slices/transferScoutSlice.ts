@@ -8,11 +8,14 @@ import {
 import {
   countForeignPlayers,
   evaluateAutoTransferListIds,
+  evaluateBiddingWarResolution,
   evaluateClubTransferBid,
   evaluateIncomingOfferCounter,
   evaluateLoanInOffer,
   evaluatePlayerContractOffer,
+  evaluateSparkBiddingWar,
   EXTERNAL_CLUB_ID,
+  generateDeadlineDayHourBatch,
   getExpectedRenewalWage,
   getForeignPlayerLimit,
   getForeignQuotaRules,
@@ -21,11 +24,13 @@ import {
   hasReachedSeasonClubLimit,
   isForeignPlayer,
   isTransferWindowOpen,
+  maybeTriggerBuyBiddingWar,
   MIN_SQUAD_SIZE,
   pickLoanDestinationClub,
   recordMidSeasonClubStint,
   type ClubNewsItem,
   type FinanceLedgerEntry,
+  type IncomingTransferOffer,
   type PendingTransfer,
   type PlayerClubHistoryEntry,
   type ScoutAssignment,
@@ -41,10 +46,10 @@ import {
   cloneClubFast,
 } from '../storeHelpers';
 
-export type SlicePick = Pick<GameState, 'attemptTransfer' | 'sellUserPlayer' | 'loanInPlayer' | 'loanOutPlayer' | 'recallLoanedPlayer' | 'exerciseLoanBuyOption' | 'toggleTransferList' | 'renewPlayerContract' | 'acceptIncomingOffer' | 'rejectIncomingOffer' | 'setPlayerReleasePromise' | 'counterIncomingOffer' | 'hireScout' | 'fireScout' | 'assignScoutToPlayer' | 'assignScoutToSearch' | 'setAutoTransferListConfig' | 'applyAutoTransferListNow' | 'setAutoRenewConfig' | 'runAutoRenewExpiringContracts'>;
+export type SlicePick = Pick<GameState, 'attemptTransfer' | 'sellUserPlayer' | 'loanInPlayer' | 'loanOutPlayer' | 'recallLoanedPlayer' | 'exerciseLoanBuyOption' | 'toggleTransferList' | 'renewPlayerContract' | 'acceptIncomingOffer' | 'rejectIncomingOffer' | 'setPlayerReleasePromise' | 'counterIncomingOffer' | 'sparkOfferBiddingWar' | 'resolveActiveBiddingWar' | 'cancelActiveBiddingWar' | 'injectDeadlineDayOffers' | 'advanceDeadlineDayHour' | 'claimDeadlineDayBargain' | 'markDeadlineDayCompleted' | 'hireScout' | 'fireScout' | 'assignScoutToPlayer' | 'assignScoutToSearch' | 'setAutoTransferListConfig' | 'applyAutoTransferListNow' | 'setAutoRenewConfig' | 'runAutoRenewExpiringContracts'>;
 
 export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick> = (set, get) => ({
-  attemptTransfer: (playerId, offerFeeEur, offerWageEur, years = 3, squadRole = 'FIRST_TEAM') => {
+  attemptTransfer: (playerId, offerFeeEur, offerWageEur, years = 3, squadRole = 'FIRST_TEAM', releaseClauseEur, bypassBiddingWar = false, agreedClubFee = false) => {
     const {
       userClubId,
       clubs,
@@ -90,9 +95,14 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
       };
     }
     const seller = player.clubId ? clubs.find((c) => c.id === player.clubId) : undefined;
-    if (!isFreeAgent) {
+    if (!isFreeAgent && !agreedClubFee) {
       const clubCheck = evaluateClubTransferBid(player, seller, buyer, offerFeeEur);
       if (!clubCheck.accepted) return clubCheck;
+    } else if (!isFreeAgent && agreedClubFee && offerFeeEur > buyer.budget) {
+      return {
+        accepted: false,
+        reason: 'Anggaran kas klub tidak mencukupi untuk biaya transfer ini.',
+      };
     }
     const playerCheck = evaluatePlayerContractOffer(
       player,
@@ -100,9 +110,32 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
       offerWageEur,
       years,
       squadRole,
-      false
+      false,
+      releaseClauseEur
     );
     if (!playerCheck.accepted) return playerCheck;
+
+    // Point 3: Rival AI Hijack / Bidding War on hot targets (unless already resolved via BiddingWarModal)
+    if (!bypassBiddingWar) {
+      const war = maybeTriggerBuyBiddingWar({
+        player,
+        buyerClub: buyer,
+        sellerClub: seller,
+        allClubs: clubs,
+        offerFeeEur: isFreeAgent ? 0 : offerFeeEur,
+        offerWageEur,
+        years,
+        squadRole,
+        releaseClauseEur,
+      });
+      if (war) {
+        set({ activeBiddingWar: war });
+        return {
+          accepted: false,
+          reason: `PERANG TAWARAN! ${war.rivalClubName} ikut membajak ${player.name}. Selesaikan negosiasi di layar Perang Tawaran!`,
+        };
+      }
+    }
 
     const signingCostEur = isFreeAgent ? getFreeAgentSigningBonusEur(player) : offerFeeEur;
 
@@ -229,6 +262,7 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
         loanInfo: undefined,
         wage: offerWageEur,
         contractYears: years,
+        releaseClauseEur: releaseClauseEur && releaseClauseEur > 0 ? releaseClauseEur : undefined,
         morale: Math.min(100, cloned.morale + 8),
       };
     });
@@ -760,13 +794,13 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
     };
   },
 
-  renewPlayerContract: (playerId, years, offeredWageEur, squadRole = 'FIRST_TEAM') => {
+  renewPlayerContract: (playerId, years, offeredWageEur, squadRole = 'FIRST_TEAM', releaseClauseEur) => {
     const { userClubId, clubs, players, season, currentMatchday, newsItems } = get();
     const club = clubs.find((c) => c.id === userClubId);
     const player = players.find((p) => p.id === playerId && p.clubId === userClubId);
     if (!player || !club) return { accepted: false, reason: 'Pemain tidak ditemukan.' };
 
-    const res = evaluatePlayerContractOffer(player, club, offeredWageEur, years, squadRole, true);
+    const res = evaluatePlayerContractOffer(player, club, offeredWageEur, years, squadRole, true, releaseClauseEur);
     if (!res.accepted) return res;
 
     const clubNews: ClubNewsItem = {
@@ -788,6 +822,7 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
               ...p,
               contractYears: years,
               wage: offeredWageEur,
+              releaseClauseEur: releaseClauseEur && releaseClauseEur > 0 ? releaseClauseEur : p.releaseClauseEur,
               morale: Math.min(100, p.morale + 6),
             }
           : p
@@ -880,6 +915,15 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
             clubId: buyerClub ? buyerClub.id : EXTERNAL_CLUB_ID,
             loanInfo: undefined,
             contractYears: 3,
+            releaseClauseEur: undefined,
+            sellOnClause:
+              offer.sellOnPct && offer.sellOnPct > 0
+                ? {
+                    beneficiaryClubId: userClub.id,
+                    beneficiaryClubName: userClub.name,
+                    percentage: offer.sellOnPct,
+                  }
+                : undefined,
           };
     });
 
@@ -1028,16 +1072,18 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
     schedulePersist(() => get().persistCurrentCareer(), 1200);
   },
 
-  counterIncomingOffer: (offerId, counterFeeEur) => {
+  counterIncomingOffer: (offerId, counterFeeEur, sellOnPct = 0) => {
     const offer = get().incomingOffers.find((o) => o.id === offerId && o.status === 'PENDING');
     if (!offer) {
       return { outcome: 'REJECTED', message: 'Tawaran sudah tidak berlaku.' };
     }
-    const evalRes = evaluateIncomingOfferCounter(offer, counterFeeEur);
+    const evalRes = evaluateIncomingOfferCounter(offer, counterFeeEur, sellOnPct);
     if (evalRes.outcome === 'ACCEPTED' && evalRes.revisedFeeEur !== undefined) {
       set({
         incomingOffers: get().incomingOffers.map((o) =>
-          o.id === offerId ? { ...o, offerFeeEur: evalRes.revisedFeeEur! } : o
+          o.id === offerId
+            ? { ...o, offerFeeEur: evalRes.revisedFeeEur!, sellOnPct: evalRes.sellOnPct ?? 0 }
+            : o
         ),
       });
       const acc = get().acceptIncomingOffer(offerId);
@@ -1054,7 +1100,8 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
             ? {
                 ...o,
                 offerFeeEur: evalRes.revisedFeeEur!,
-                message: `${o.fromClubName} menaikkan tawaran terakhir mereka untuk ${o.playerName}.`,
+                sellOnPct: evalRes.sellOnPct ?? 0,
+                message: `${o.fromClubName} menaikkan tawaran terakhir mereka untuk ${o.playerName}${evalRes.sellOnPct ? ` (+${evalRes.sellOnPct}% Sell-on)` : ''}.`,
               }
             : o
         ),
@@ -1069,6 +1116,185 @@ export const createTransferScoutSlice: StateCreator<GameState, [], [], SlicePick
     });
     schedulePersist(() => get().persistCurrentCareer(), 1200);
     return evalRes;
+  },
+
+  sparkOfferBiddingWar: (offerId) => {
+    const s = get();
+    const isEn = s.language === 'en';
+    const offer = s.incomingOffers.find((o) => o.id === offerId && o.status === 'PENDING');
+    if (!offer || offer.biddingWarSparked) {
+      return {
+        outcome: 'COLLAPSED',
+        message: isEn ? 'Offer cannot enter a bidding war.' : 'Tawaran ini tidak bisa dipicu perang harga lagi.',
+      };
+    }
+    const res = evaluateSparkBiddingWar(offer);
+    if (res.outcome === 'RAISED' && res.newFeeEur) {
+      set({
+        incomingOffers: s.incomingOffers.map((o) =>
+          o.id === offerId
+            ? {
+                ...o,
+                offerFeeEur: res.newFeeEur!,
+                maxWillingFeeEur: Math.max(o.maxWillingFeeEur, res.newFeeEur!),
+                biddingWarSparked: true,
+                message: isEn ? res.messageEn : res.messageId,
+              }
+            : o
+        ),
+      });
+      schedulePersist(() => get().persistCurrentCareer(), 1000);
+      return {
+        outcome: 'RAISED',
+        newFeeEur: res.newFeeEur,
+        message: isEn ? res.messageEn : res.messageId,
+      };
+    }
+    set({
+      incomingOffers: s.incomingOffers.map((o) =>
+        o.id === offerId ? { ...o, status: 'REJECTED' as const, biddingWarSparked: true } : o
+      ),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1000);
+    return {
+      outcome: 'COLLAPSED',
+      message: isEn ? res.messageEn : res.messageId,
+    };
+  },
+
+  resolveActiveBiddingWar: (newFeeEur, newWageEur, newSquadRole) => {
+    const s = get();
+    const isEn = s.language === 'en';
+    const war = s.activeBiddingWar;
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    if (!war || !userClub) {
+      set({ activeBiddingWar: null });
+      return { outcome: 'LOST', message: isEn ? 'Bidding war expired.' : 'Perang tawaran berakhir.' };
+    }
+    if (newFeeEur > userClub.budget) {
+      return {
+        outcome: 'RIVAL_RAISED',
+        message: isEn ? 'Insufficient club budget for this bid.' : 'Kas klub tidak cukup untuk menaikkan tawaran ini.',
+      };
+    }
+    const evalRes = evaluateBiddingWarResolution(
+      war,
+      userClub.reputation,
+      newFeeEur,
+      newWageEur,
+      newSquadRole
+    );
+    if (evalRes.outcome === 'WON') {
+      set({ activeBiddingWar: null });
+      const transferRes = get().attemptTransfer(
+        war.playerId,
+        newFeeEur,
+        newWageEur,
+        war.userYears,
+        newSquadRole,
+        war.userReleaseClauseEur,
+        true,
+        true
+      );
+      return {
+        outcome: 'WON',
+        message: transferRes.accepted
+          ? isEn
+            ? evalRes.messageEn
+            : evalRes.messageId
+          : transferRes.reason,
+      };
+    }
+    if (evalRes.outcome === 'RIVAL_RAISED' && evalRes.nextWar) {
+      set({ activeBiddingWar: evalRes.nextWar });
+      return {
+        outcome: 'RIVAL_RAISED',
+        message: isEn ? evalRes.messageEn : evalRes.messageId,
+      };
+    }
+    set({ activeBiddingWar: null });
+    return {
+      outcome: 'LOST',
+      message: isEn ? evalRes.messageEn : evalRes.messageId,
+    };
+  },
+
+  cancelActiveBiddingWar: () => {
+    set({ activeBiddingWar: null });
+  },
+
+  injectDeadlineDayOffers: (offers) => {
+    if (offers.length === 0) return;
+    const existingIds = new Set(get().incomingOffers.map((o) => o.id));
+    const fresh = offers.filter((o) => !existingIds.has(o.id));
+    if (fresh.length === 0) return;
+    set({
+      incomingOffers: [...fresh, ...get().incomingOffers].slice(0, 30),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1200);
+  },
+
+  advanceDeadlineDayHour: (windowKey) => {
+    const s = get();
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    if (!userClub) return;
+
+    const existing = s.activeDeadlineDay?.windowKey === windowKey ? s.activeDeadlineDay : null;
+    if (existing && existing.hourIndex >= 3) return;
+    const nextIdx = existing ? existing.hourIndex + 1 : 0;
+
+    const batch = generateDeadlineDayHourBatch({
+      hourIndex: nextIdx,
+      season: s.season,
+      matchday: s.currentMatchday,
+      userClub,
+      clubs: s.clubs,
+      players: s.players,
+      existingOfferPlayerIds: s.incomingOffers
+        .filter((o) => o.status === 'PENDING')
+        .map((o) => o.playerId),
+      existingBargainPlayerIds: existing ? existing.bargains.map((b) => b.playerId) : [],
+    });
+
+    const existingIds = new Set(s.incomingOffers.map((o) => o.id));
+    const freshOffers = batch.panicOffers.filter((o) => !existingIds.has(o.id));
+
+    set({
+      activeDeadlineDay: {
+        windowKey,
+        hourIndex: nextIdx,
+        ticker: [...batch.ticker, ...(existing?.ticker ?? [])].slice(0, 20),
+        bargains: [...batch.bargains, ...(existing?.bargains ?? [])].slice(0, 12),
+        claimedCount: existing?.claimedCount ?? 0,
+      },
+      incomingOffers:
+        freshOffers.length > 0
+          ? [...freshOffers, ...s.incomingOffers].slice(0, 30)
+          : s.incomingOffers,
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
+  },
+
+  claimDeadlineDayBargain: (bargainId) => {
+    const cur = get().activeDeadlineDay;
+    if (!cur) return;
+    set({
+      activeDeadlineDay: {
+        ...cur,
+        claimedCount: cur.claimedCount + 1,
+        bargains: cur.bargains.map((b) => (b.id === bargainId ? { ...b, claimed: true } : b)),
+      },
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
+  },
+
+  markDeadlineDayCompleted: (windowKey) => {
+    const prev = get().deadlineDayCompletedKeys ?? [];
+    set({
+      deadlineDayCompletedKeys: prev.includes(windowKey) ? prev : [...prev, windowKey],
+      activeDeadlineDay: null,
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
   },
 
   hireScout: (scout) => {

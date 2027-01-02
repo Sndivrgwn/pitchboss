@@ -4,6 +4,10 @@ import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEn
 import { getClubCampusEffects } from '@/lib/engine/management/campusEngine';
 import { getClubFanSummary } from '@/lib/engine/management/fanEngine';
 import {
+  resolveEffectiveSetPieceTaker,
+  type MatchWeatherReport,
+} from '@/lib/engine/management/tacticalBriefEngine';
+import {
   computeStadiumMetrics,
   ensureClubPitchQuality,
   getPitchQualityMeta,
@@ -19,6 +23,8 @@ import {
   type Mentality,
   type Player,
   type Position,
+  type SetPieceTakers,
+  type TacticalInstruction,
 } from '@/lib/types/game';
 import { getEffectiveSlotRating, getPositionFit, POSITION_ZONE } from '@/lib/utils/positions';
 
@@ -298,6 +304,8 @@ export interface LiveTeamState {
   club: Club;
   formation: FormationId;
   mentality: Mentality;
+  instruction: TacticalInstruction;
+  setPieceTakers?: SetPieceTakers;
   /** slotKey -> playerId */
   lineup: Record<string, string>;
   bench: string[];
@@ -419,6 +427,26 @@ export interface MatchSimulationOptions {
     gkBonus?: number;
     injuryRiskMult?: number;
   };
+  /** Point 4: Derby match modifiers (higher foul/card intensity, stamina drain, grit equalizer) */
+  derbyModifiers?: {
+    foulCardMult: number;
+    staminaDrainMult: number;
+    gritEqualizerFactor: number;
+  };
+  /** Point 4: Manager archetype/perk match bonuses for HOME/AWAY */
+  homeManagerBonus?: {
+    bigMatchBonus?: number;
+    derbyBonus?: number;
+    comebackSecondHalfBonus?: number;
+  };
+  awayManagerBonus?: {
+    awayBonus?: number;
+    bigMatchBonus?: number;
+    derbyBonus?: number;
+    comebackSecondHalfBonus?: number;
+  };
+  /** Point 2: Weather × Pitch Tier modifiers */
+  weather?: MatchWeatherReport;
 }
 
 /**
@@ -509,6 +537,8 @@ function buildTeamState(club: Club, squad: Player[]): LiveTeamState {
     club,
     formation: club.tactics.formation,
     mentality: club.tactics.mentality,
+    instruction: club.tactics.instruction ?? 'BALANCED',
+    setPieceTakers: club.tactics.setPieceTakers,
     lineup,
     bench,
     playersById,
@@ -818,11 +848,15 @@ export function applyTacticChange(
   state: LiveMatchState,
   side: MatchSide,
   formation: FormationId,
-  mentality: Mentality
+  mentality: Mentality,
+  instruction?: TacticalInstruction
 ): void {
   const team = side === 'HOME' ? state.home : state.away;
   const oldFormation = team.formation;
   team.mentality = mentality;
+  if (instruction) {
+    team.instruction = instruction;
+  }
 
   if (oldFormation !== formation) {
     // Remap active players to new formation slots using best fit
@@ -1017,9 +1051,31 @@ export function stepMatchMinute(
 
   const eventAddedMin = state.addedMinute && state.addedMinute > 0 ? state.addedMinute : undefined;
 
-  // Drain stamina
+  // Drain stamina (derby, High Press, Park the Bus, and Hot/Rain weather scale fatigue)
   drainStamina(state.home, state.home.mentality === 'ATT');
   drainStamina(state.away, state.away.mentality === 'ATT');
+  const weatherStamExtra = ((options.weather?.staminaDrainMult ?? 1) - 1) * 0.45;
+  const derbyStamExtra =
+    options.derbyModifiers && options.derbyModifiers.staminaDrainMult > 1
+      ? (options.derbyModifiers.staminaDrainMult - 1) * 0.45
+      : 0;
+  const applyExtraStamina = (team: LiveTeamState) => {
+    const instExtra =
+      team.instruction === 'HIGH_PRESS'
+        ? 0.22
+        : team.instruction === 'PARK_THE_BUS'
+        ? -0.1
+        : 0;
+    const totalExtra = weatherStamExtra + derbyStamExtra + instExtra;
+    if (Math.abs(totalExtra) < 0.01) return;
+    for (const pid of Object.values(team.lineup)) {
+      if (team.liveStamina[pid] !== undefined) {
+        team.liveStamina[pid] = Math.max(15, Math.min(100, team.liveStamina[pid] - totalExtra));
+      }
+    }
+  };
+  applyExtraStamina(state.home);
+  applyExtraStamina(state.away);
 
   // Optional AI auto-subs
   if (options.aiAutoSubsHome && (state.minute % 5 === 0 || state.home.injured.length > 0)) {
@@ -1099,19 +1155,66 @@ export function stepMatchMinute(
   const awayOvr = (awayR.atk + awayR.mid + awayR.def + awayR.gk * 0.6) / 3.6;
 
   // 1) Possession & momentum (weighted by midfield + overall team class + Home Advantage + multi-source match weights)
+  const isDerbyMatch = Boolean(options.derbyModifiers);
+  const homeManagerEdge =
+    (state.away.club.reputation > state.home.club.reputation ? options.homeManagerBonus?.bigMatchBonus ?? 0 : 0) +
+    (isDerbyMatch ? options.homeManagerBonus?.derbyBonus ?? 0 : 0) +
+    (state.minute >= 46 && state.home.goals < state.away.goals ? options.homeManagerBonus?.comebackSecondHalfBonus ?? 0 : 0);
+  const awayManagerEdge =
+    (options.awayManagerBonus?.awayBonus ?? 0) +
+    (state.home.club.reputation > state.away.club.reputation ? options.awayManagerBonus?.bigMatchBonus ?? 0 : 0) +
+    (isDerbyMatch ? options.awayManagerBonus?.derbyBonus ?? 0 : 0) +
+    (state.minute >= 46 && state.away.goals < state.home.goals ? options.awayManagerBonus?.comebackSecondHalfBonus ?? 0 : 0);
+
   const homeBonusEdge =
-    (options.homeMatchBonusWeight ?? 0) + (options.homeStaffBonus?.assistantWeight ?? 0);
+    (options.homeMatchBonusWeight ?? 0) +
+    (options.homeStaffBonus?.assistantWeight ?? 0) +
+    homeManagerEdge;
   const awayBonusEdge =
-    (options.awayMatchBonusWeight ?? 0) + (options.awayStaffBonus?.assistantWeight ?? 0);
+    (options.awayMatchBonusWeight ?? 0) +
+    (options.awayStaffBonus?.assistantWeight ?? 0) +
+    awayManagerEdge;
+
+  // Point 2: Tactical Instructions counter-play + Weather × Pitch Tier modifiers
+  const computeInstructionEdge = (own: LiveTeamState, opp: LiveTeamState): number => {
+    let edge = 0;
+    if (own.instruction === 'HIGH_PRESS') {
+      edge += 1.25;
+      if (opp.instruction === 'PLAY_THROUGH_WINGS') edge += 1.1;
+      if (opp.instruction === 'COUNTER_ATTACK') edge -= 1.4;
+    } else if (own.instruction === 'COUNTER_ATTACK') {
+      edge -= 0.7; // gives up some possession
+      if (opp.instruction === 'HIGH_PRESS' || opp.mentality === 'ATT') edge += 1.75;
+      if (opp.instruction === 'PARK_THE_BUS') edge -= 1.1;
+    } else if (own.instruction === 'PLAY_THROUGH_WINGS') {
+      if (opp.instruction === 'PARK_THE_BUS') edge += 1.6;
+      if (options.weather?.wingsMod) edge += options.weather.wingsMod;
+    } else if (own.instruction === 'PARK_THE_BUS') {
+      edge -= 1.2; // concedes possession to sit deep
+      if (opp.instruction === 'COUNTER_ATTACK') edge += 1.1;
+    }
+    return edge;
+  };
+  const homeInstEdge = computeInstructionEdge(state.home, state.away);
+  const awayInstEdge = computeInstructionEdge(state.away, state.home);
+  const weatherPassDiff =
+    options.weather?.passingMod && homeR.mid !== awayR.mid
+      ? Math.sign(homeR.mid - awayR.mid) * options.weather.passingMod * 0.6
+      : 0;
+
   const homeMidPow =
     homeR.mid * 0.7 +
     homeOvr * 0.3 +
     homeAdv +
+    (isDerbyMatch && !options.neutralVenue ? 0.55 : 0) +
     tacticalMatchupEdge +
     momentumWeight +
-    homeBonusEdge;
-  const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3 + awayBonusEdge;
-  const effMidDiff = dampenRatingDiff(homeMidPow - awayMidPow);
+    homeBonusEdge +
+    homeInstEdge +
+    weatherPassDiff;
+  const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3 + awayBonusEdge + awayInstEdge;
+  const gritFactor = options.derbyModifiers?.gritEqualizerFactor ?? 0;
+  const effMidDiff = dampenRatingDiff((homeMidPow - awayMidPow) * (1 - gritFactor));
   const homePossProb = Math.max(0.26, Math.min(0.74, 0.5 + effMidDiff * 0.013));
 
   const homeHasBall = nextRand(state) < homePossProb;
@@ -1162,8 +1265,18 @@ export function stepMatchMinute(
     const duelDiff =
       attR.atk + (homeHasBall ? homeAdv * 0.4 : 0) - (defR.def * 0.6 + defR.gk * 0.4);
     const effDuelDiff = dampenRatingDiff(duelDiff);
-    const counterBonus = attTeam.mentality === 'DEF' && defTeam.mentality === 'ATT' ? 0.026 : 0;
-    const lowBlockPenalty = defTeam.mentality === 'DEF' ? -0.016 : 0;
+    const counterBonus =
+      (attTeam.mentality === 'DEF' && defTeam.mentality === 'ATT' ? 0.026 : 0) +
+      (attTeam.instruction === 'COUNTER_ATTACK' &&
+      (defTeam.instruction === 'HIGH_PRESS' || defTeam.mentality === 'ATT')
+        ? 0.028
+        : 0);
+    const lowBlockPenalty =
+      (defTeam.mentality === 'DEF' ? -0.016 : 0) +
+      (defTeam.instruction === 'PARK_THE_BUS' && attTeam.instruction !== 'PLAY_THROUGH_WINGS'
+        ? -0.025
+        : 0) +
+      (attTeam.instruction === 'PARK_THE_BUS' ? -0.028 : 0);
     const duelEdge = effDuelDiff * 0.0038 + counterBonus + lowBlockPenalty;
     const xg = Math.max(0.035, Math.min(0.36, 0.115 + duelEdge + (nextRand(state) - 0.5) * 0.07));
     state.stats.xg[sideIdx] = Number((state.stats.xg[sideIdx] + xg).toFixed(2));
@@ -1186,41 +1299,126 @@ export function stepMatchMinute(
 
       if (nextRand(state) < goalProb) {
         attTeam.goals += 1;
-        // Contextual penalty probability (~6.5%-11.5%) influenced by attacking edge & opponent fouls
+        const activeAttPlayers = Object.values(attTeam.lineup)
+          .filter((id) => !attTeam.sentOff.includes(id))
+          .map((id) => attTeam.playersById[id])
+          .filter((p): p is Player => Boolean(p));
+
+        // Contextual set-piece probabilities (Penalty, Direct Free Kick, Corner Header)
         const defFouls = state.stats.fouls[homeHasBall ? 1 : 0];
         const penChance = Math.max(
           0.055,
           Math.min(0.12, 0.065 + (defFouls > 10 ? 0.025 : 0) + (duelDiff > 6 ? 0.015 : 0))
         );
-        const isPenalty = nextRand(state) < penChance;
-        const validAssister =
-          !isPenalty && assister && assister.id !== shooter?.id ? assister : undefined;
+        const fkChance = options.weather?.type === 'WINDY' ? 0.045 : 0.075;
+        const cornerChance = attTeam.instruction === 'PLAY_THROUGH_WINGS' ? 0.17 : 0.11;
+
+        const spRoll = nextRand(state);
+        const isPenalty = spRoll < penChance;
+        const isFreeKick = !isPenalty && spRoll < penChance + fkChance;
+        const isCorner = !isPenalty && !isFreeKick && spRoll < penChance + fkChance + cornerChance;
+
+        let finalScorer = shooter;
+        let finalAssister =
+          !isPenalty && !isFreeKick && assister && assister.id !== shooter?.id
+            ? assister
+            : undefined;
+        let evOriginX = originX;
+        let evOriginY = originY;
+        let setPieceType: MatchEvent['setPieceType'];
+        let tacticalTag: MatchEvent['tacticalTag'];
+
+        if (isPenalty) {
+          setPieceType = 'PENALTY';
+          finalScorer =
+            resolveEffectiveSetPieceTaker(
+              attTeam.setPieceTakers?.penaltyTakerId,
+              'PENALTY',
+              activeAttPlayers
+            ) ?? shooter;
+          finalAssister = undefined;
+          evOriginX = homeHasBall ? 88 : 12;
+          evOriginY = 50;
+        } else if (isFreeKick) {
+          setPieceType = 'FREE_KICK';
+          finalScorer =
+            resolveEffectiveSetPieceTaker(
+              attTeam.setPieceTakers?.freeKickTakerId,
+              'FREE_KICK',
+              activeAttPlayers
+            ) ?? shooter;
+          finalAssister = undefined;
+          evOriginX = homeHasBall ? 76 + Math.round(nextRand(state) * 6) : 18 + Math.round(nextRand(state) * 6);
+          evOriginY = 30 + Math.round(nextRand(state) * 40);
+        } else if (isCorner) {
+          setPieceType = 'CORNER';
+          const cTaker = resolveEffectiveSetPieceTaker(
+            attTeam.setPieceTakers?.cornerTakerId,
+            'CORNER',
+            activeAttPlayers
+          );
+          if (cTaker && cTaker.id !== finalScorer?.id) {
+            finalAssister = cTaker;
+          }
+          evOriginX = homeHasBall ? 96 : 4;
+          evOriginY = nextRand(state) < 0.5 ? 6 : 94;
+        } else if (attTeam.instruction === 'COUNTER_ATTACK') {
+          tacticalTag = 'COUNTER_ATTACK';
+          evOriginX = homeHasBall ? 52 + Math.round(nextRand(state) * 14) : 34 + Math.round(nextRand(state) * 14);
+        } else if (attTeam.instruction === 'PLAY_THROUGH_WINGS') {
+          tacticalTag = 'WING_CROSS';
+          evOriginY = nextRand(state) < 0.5 ? 12 + Math.round(nextRand(state) * 10) : 78 + Math.round(nextRand(state) * 10);
+        } else if (attTeam.instruction === 'HIGH_PRESS') {
+          tacticalTag = 'HIGH_PRESS';
+        }
+
         const fallbackFwd = isEn ? 'Forward' : 'Penyerang';
         const fallbackGk = isEn ? 'the keeper' : 'kiper lawan';
+        const scorerName = finalScorer?.name ?? fallbackFwd;
+        const commentary = isEn
+          ? isPenalty
+            ? `PENALTY GOAL! ${scorerName} calmly converts from the spot for ${attTeam.club.shortCode}!`
+            : isFreeKick
+            ? `DIRECT FREE KICK GOAL! ${scorerName} curls a stunning set-piece past ${keeper?.name ?? fallbackGk}!`
+            : isCorner
+            ? `CORNER HEADER GOAL! ${scorerName} powers home ${finalAssister ? `from ${finalAssister.name}'s whipped corner` : 'from the corner kick'}!`
+            : tacticalTag === 'COUNTER_ATTACK'
+            ? `COUNTER-ATTACK GOAL! Lightning break finished ruthlessly by ${scorerName} for ${attTeam.club.shortCode}!`
+            : tacticalTag === 'WING_CROSS'
+            ? `WING CROSS GOAL! ${scorerName} converts a pinpoint delivery from the flank${finalAssister ? ` by ${finalAssister.name}` : ''}!`
+            : finalAssister
+            ? `GOAL! ${scorerName} finishes a pinpoint pass from ${finalAssister.name} for ${attTeam.club.shortCode}!`
+            : `GOAL! A thunderous strike by ${scorerName} beats ${keeper?.name ?? fallbackGk}!`
+          : isPenalty
+          ? `GOL PENALTI! ${scorerName} mengeksekusi penalti dengan tenang untuk ${attTeam.club.shortCode}!`
+          : isFreeKick
+          ? `GOL FREE KICK! Tendangan bebas melengkung ${scorerName} tak mampu dijangkau ${keeper?.name ?? fallbackGk}!`
+          : isCorner
+          ? `GOL SEPAK POJOK! ${scorerName} menyundul bola masuk ${finalAssister ? `dari umpan sudut tajam ${finalAssister.name}` : 'dari skema corner'}!`
+          : tacticalTag === 'COUNTER_ATTACK'
+          ? `GOL SERANGAN BALIK! Transisi kilat dituntaskan sempurna oleh ${scorerName} untuk ${attTeam.club.shortCode}!`
+          : tacticalTag === 'WING_CROSS'
+          ? `GOL UMPAN SAYAP! ${scorerName} menyambar umpan silang akurat${finalAssister ? ` dari ${finalAssister.name}` : ''}!`
+          : finalAssister
+          ? `GOL! ${scorerName} menuntaskan umpan matang ${finalAssister.name} untuk membawa ${attTeam.club.shortCode} mencetak gol!`
+          : `GOL! Tembakan keras ${scorerName} gagal dibendung ${keeper?.name ?? fallbackGk}!`;
+
         const ev: MatchEvent = {
           minute: state.minute,
           addedMinute: eventAddedMin,
           type: 'GOAL',
           team: attackingSide,
-          playerId: shooter?.id,
-          playerName: shooter?.name ?? fallbackFwd,
-          assistPlayerId: validAssister?.id,
-          assistPlayerName: validAssister?.name,
+          playerId: finalScorer?.id,
+          playerName: scorerName,
+          assistPlayerId: finalAssister?.id,
+          assistPlayerName: finalAssister?.name,
           isPenalty,
+          setPieceType,
+          tacticalTag,
           isKeyHighlight: true,
-          pitchOrigin: { x: originX, y: originY },
+          pitchOrigin: { x: evOriginX, y: evOriginY },
           pitchTarget: { x: targetX, y: targetY },
-          commentary: isEn
-            ? isPenalty
-              ? `PENALTY GOAL! ${shooter?.name ?? fallbackFwd} calmly converts from the spot for ${attTeam.club.shortCode}!`
-              : validAssister
-              ? `GOAL! ${shooter?.name ?? fallbackFwd} finishes a pinpoint pass from ${validAssister.name} for ${attTeam.club.shortCode}!`
-              : `GOAL! A thunderous strike by ${shooter?.name ?? fallbackFwd} beats ${keeper?.name ?? fallbackGk}!`
-            : isPenalty
-            ? `GOL PENALTI! ${shooter?.name ?? fallbackFwd} mengeksekusi penalti dengan tenang untuk ${attTeam.club.shortCode}!`
-            : validAssister
-            ? `GOL! ${shooter?.name ?? fallbackFwd} menuntaskan umpan matang ${validAssister.name} untuk membawa ${attTeam.club.shortCode} mencetak gol!`
-            : `GOL! Tembakan keras ${shooter?.name ?? fallbackFwd} gagal dibendung ${keeper?.name ?? fallbackGk}!`,
+          commentary,
         };
         state.events.push(ev);
         minuteEvents.push(ev);
@@ -1262,15 +1460,16 @@ export function stepMatchMinute(
     }
   }
 
-  // 3) Fouls & discipline (~3-4 yellows per match, rare red)
-  if (nextRand(state) < 0.14) {
+  // 3) Fouls & discipline (~3-4 yellows per match, rare red; amplified in Derbies & heavy rain)
+  const foulCardMult = (options.derbyModifiers?.foulCardMult ?? 1.0) * (options.weather?.foulMult ?? 1.0);
+  if (nextRand(state) < Math.min(0.32, 0.14 * foulCardMult)) {
     const foulSide: MatchSide = nextRand(state) < 0.5 ? 'HOME' : 'AWAY';
     const foulIdx = foulSide === 'HOME' ? 0 : 1;
     const foulTeam = foulSide === 'HOME' ? state.home : state.away;
     state.stats.fouls[foulIdx] += 1;
 
     const cardRoll = nextRand(state);
-    if (cardRoll < 0.22) {
+    if (cardRoll < Math.min(0.42, 0.22 * foulCardMult)) {
       const culprit = pickWeightedPlayer(state, foulTeam, 'DEF');
       if (culprit) {
         const isDirectRed = cardRoll < 0.012;
@@ -1739,6 +1938,8 @@ function buildFastMatchdayTeamState(
     club,
     formation,
     mentality: mentalityOverride ?? club.tactics.mentality,
+    instruction: club.tactics.instruction ?? 'BALANCED',
+    setPieceTakers: club.tactics.setPieceTakers,
     lineup,
     bench: benchIds,
     playersById,

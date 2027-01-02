@@ -19,6 +19,7 @@ import { ClubBadge } from '@/components/ClubBadge';
 import { CountryFlag } from '@/components/CountryFlag';
 import {
   evaluateClubTransferBid,
+  getEffectiveReleaseClauseEur,
   getExpectedRenewalWage,
   getFreeAgentSigningBonusEur,
   getLoanFeeEur,
@@ -175,6 +176,7 @@ function NegotiationModalContent({
     acceptIncomingOffer,
     rejectIncomingOffer,
     counterIncomingOffer,
+    sparkOfferBiddingWar,
   } = useGameStore(
     useShallow((s) => ({
       language: s.language,
@@ -192,6 +194,7 @@ function NegotiationModalContent({
       acceptIncomingOffer: s.acceptIncomingOffer,
       rejectIncomingOffer: s.rejectIncomingOffer,
       counterIncomingOffer: s.counterIncomingOffer,
+      sparkOfferBiddingWar: s.sparkOfferBiddingWar,
     }))
   );
 
@@ -265,6 +268,8 @@ function NegotiationModalContent({
   const [statusTone, setStatusTone] = useState<'neutral' | 'success' | 'error' | 'warn'>('neutral');
   const [counterFeeHint, setCounterFeeHint] = useState<number | null>(null);
   const [counterWageHint, setCounterWageHint] = useState<number | null>(null);
+  const [sellOnPct, setSellOnPct] = useState<0 | 10 | 15 | 20>(0);
+  const [rcTier, setRcTier] = useState<'NONE' | 'LOW' | 'MED'>('NONE');
 
   if (!open || !player || !userClub) return null;
 
@@ -313,7 +318,7 @@ function NegotiationModalContent({
     }
 
     if (mode === 'incoming_offer' && incomingOffer) {
-      if (offerFeeEur === incomingOffer.offerFeeEur) {
+      if (offerFeeEur === incomingOffer.offerFeeEur && sellOnPct === 0) {
         const res = acceptIncomingOffer(incomingOffer.id);
         setStatusTitle(
           res.ok
@@ -328,7 +333,7 @@ function NegotiationModalContent({
         setStatusTone(res.ok ? 'success' : 'error');
         if (res.ok) setStage('DONE');
       } else {
-        const res = counterIncomingOffer(incomingOffer.id, offerFeeEur);
+        const res = counterIncomingOffer(incomingOffer.id, offerFeeEur, sellOnPct);
         if (res.outcome === 'ACCEPTED') {
           setStatusTitle(
             language === 'en' ? 'Counter Offer Accepted' : 'Tawaran Balik Disetujui'
@@ -417,15 +422,27 @@ function NegotiationModalContent({
       return;
     }
 
+    const chosenRcEur =
+      rcTier === 'LOW'
+        ? Math.max(250_000, Math.round((player.marketValue * 1.65) / 50_000) * 50_000)
+        : rcTier === 'MED'
+        ? Math.max(300_000, Math.round((player.marketValue * 2.05) / 50_000) * 50_000)
+        : undefined;
+
     if (mode === 'buy' && stage === 'PLAYER') {
       const res = attemptTransfer(
         player.id,
         isFreeAgent ? 0 : offerFeeEur,
         offerWageEur,
         years,
-        squadRole
+        squadRole,
+        chosenRcEur
       );
       if (!res.accepted) {
+        if (useGameStore.getState().activeBiddingWar) {
+          onClose();
+          return;
+        }
         setStatusTitle(language === 'en' ? 'Player Rejected Terms' : 'Pemain Menolak');
         setStatusBody(
           res.counterWageEur
@@ -455,7 +472,7 @@ function NegotiationModalContent({
     }
 
     if (mode === 'renew' && stage === 'PLAYER') {
-      const res = renewPlayerContract(player.id, years, offerWageEur, squadRole);
+      const res = renewPlayerContract(player.id, years, offerWageEur, squadRole, chosenRcEur);
       if (!res.accepted) {
         setStatusTitle(language === 'en' ? 'Offer Rejected' : 'Tawaran Ditolak');
         setStatusBody(
@@ -1137,6 +1154,91 @@ function NegotiationModalContent({
                         </div>
                       </div>
 
+                      {/* Point 3: Release Clause 1-Click Trigger (Buy Mode) */}
+                      {mode === 'buy' &&
+                        dealType === 'PERMANENT' &&
+                        (() => {
+                          const rcEur = getEffectiveReleaseClauseEur(player, playerClub);
+                          if (!rcEur) return null;
+                          const canAffordRc = userClub.budget >= rcEur;
+                          return (
+                            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div>
+                                <div className="text-[10px] font-mono font-black uppercase text-amber-800 dark:text-amber-300">
+                                  {language === 'en' ? 'Release Clause Active' : 'Klausul Pelepasan Aktif'}
+                                </div>
+                                <div className="font-mono font-black text-[#0F172A] dark:text-white">
+                                  {formatMoney(rcEur, currency)}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={!canAffordRc || stage === 'DONE'}
+                                onClick={() => setOfferFeeEur(rcEur)}
+                                className="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-mono font-black text-[10px] uppercase cursor-pointer disabled:opacity-40"
+                              >
+                                {language === 'en' ? 'Match Release Clause' : 'Tebus Release Clause'}
+                              </button>
+                            </div>
+                          );
+                        })()}
+
+                      {/* Point 3: Sell-on Clause (%) + Spark Bidding War (Incoming Offer Mode) */}
+                      {mode === 'incoming_offer' && incomingOffer && stage !== 'DONE' && (
+                        <div className="bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800 p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[10px] font-mono font-bold uppercase text-[#475569] dark:text-zinc-400">
+                              {language === 'en' ? 'Sell-on Clause (%)' : 'Klausul Jual Kembali (Sell-on)'}
+                            </span>
+                            <div className="flex gap-1">
+                              {([0, 10, 15, 20] as const).map((pct) => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() => setSellOnPct(pct)}
+                                  className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer ${
+                                    sellOnPct === pct
+                                      ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A]'
+                                      : 'bg-white dark:bg-[#13161B] border-[#CBD5E1] dark:border-zinc-700 text-[#475569] dark:text-zinc-300'
+                                  }`}
+                                >
+                                  {pct}%
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {!incomingOffer.biddingWarSparked && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const res = sparkOfferBiddingWar(incomingOffer.id);
+                                if (res.outcome === 'RAISED' && res.newFeeEur) {
+                                  setOfferFeeEur(res.newFeeEur);
+                                  setStatusTitle(
+                                    language === 'en' ? 'Bidding War Sparked!' : 'Perang Harga Dipicu!'
+                                  );
+                                  setStatusBody(res.message);
+                                  setStatusTone('success');
+                                } else {
+                                  setStatusTitle(
+                                    language === 'en' ? 'Suitor Withdrew' : 'Klub Peminat Mundur'
+                                  );
+                                  setStatusBody(res.message);
+                                  setStatusTone('error');
+                                  setStage('DONE');
+                                }
+                              }}
+                              className="w-full py-1.5 bg-amber-500 hover:bg-amber-600 text-zinc-950 font-mono font-black text-[11px] uppercase cursor-pointer"
+                            >
+                              🔥{' '}
+                              {language === 'en'
+                                ? 'Spark Bidding War (+12–25% Fee · Risk Walk-Away)'
+                                : 'Picu Perang Harga (+12–25% Fee · Risiko Mundur)'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
                       <div className="space-y-1.5">
                         <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#475569] dark:text-zinc-400">
                           {ng.budgetAndCost}
@@ -1237,6 +1339,40 @@ function NegotiationModalContent({
                       <span>
                         {ng.oldWageLabel.replace('{amount}', formatMoney(player.wage, currency))}
                       </span>
+                    </div>
+                  </div>
+
+                  {/* Point 3: Optional Release Clause (Lowers Wage Demand 11%–15% at Buyout Risk) */}
+                  <div className="bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800 p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10px] font-mono font-bold uppercase text-[#475569] dark:text-zinc-400">
+                      <span>
+                        {language === 'en'
+                          ? 'Optional Release Clause (Cuts Wage Demand)'
+                          : 'Release Clause Opsional (Potong Tuntutan Gaji)'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'NONE', label: language === 'en' ? 'No Clause' : 'Tanpa RC' },
+                          { id: 'LOW', label: '1.65x MV (-15%)' },
+                          { id: 'MED', label: '2.05x MV (-11%)' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={stage === 'DONE'}
+                          onClick={() => setRcTier(opt.id)}
+                          className={`py-1.5 px-2 text-[10px] font-mono font-bold border cursor-pointer disabled:opacity-40 ${
+                            rcTier === opt.id
+                              ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A]'
+                              : 'bg-white dark:bg-[#13161B] border-[#CBD5E1] dark:border-zinc-700 text-[#475569] dark:text-zinc-300'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
 

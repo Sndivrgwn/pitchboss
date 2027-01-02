@@ -15,17 +15,23 @@ import {
 
 import {
   ALL_SPONSOR_SLOTS,
+  applySeasonExpectationChoice,
+  autoPickBestSetPieceTakers,
   buildCountryNamePools,
   CAMPUS_BUILDING_META,
   canClubHireStaff,
   computeDynamicWageBudget,
   computeNextStadiumCapacity,
+  createInitialBoardState,
   ensureClubCampusBuildings,
   ensureClubPitchQuality,
+  ensureManagerProfileDefaults,
   ensureStadiumSectors,
   estimateConstructionDates,
+  evaluateJobApplication,
   generateSponsorOffersForSlot,
   generateYouthProspects,
+  getBoardTargetLabel,
   getCampusBuildingUpgradeCost,
   getCampusBuildingUpgradeWeeks,
   getClubCampusEffects,
@@ -45,12 +51,14 @@ import {
   isForeignPlayer,
   isSponsorSlotUnlocked,
   isTransferWindowOpen,
+  MANAGER_ARCHETYPES,
   MAX_CAMPUS_BUILDING_TIER,
   MAX_FACILITY_LEVEL,
   MAX_PARALLEL_CONSTRUCTION_PROJECTS,
   MAX_PITCH_QUALITY_TIER,
   MAX_STADIUM_SECTOR_TIER,
   promoteProspectToPlayer,
+  recordManagerStintChange,
   STAFF_ROLE_META,
   STADIUM_SECTOR_META,
   type BankLoan,
@@ -74,7 +82,7 @@ import {
   cloneClubFast,
 } from '../storeHelpers';
 
-export type SlicePick = Pick<GameState, 'setUserFormation' | 'setUserMentality' | 'assignPlayerToSlot' | 'setAutoPickMode' | 'autoPickUserLineup' | 'setTrainingFocus' | 'upgradeFacility' | 'upgradeStadiumSector' | 'upgradeCampusBuilding' | 'upgradePitch' | 'startPositionTraining' | 'cancelPositionTraining' | 'hireStaff' | 'fireStaff' | 'setStaffAutomation' | 'togglePlayerU21Assignment' | 'setMatchBonusConfig' | 'promoteYouthProspect' | 'releaseYouthProspect' | 'markNewsRead' | 'markAllNewsRead' | 'setTicketPriceEur' | 'setTicketPriceForComp' | 'setWageAllocationPct' | 'setSponsorTier' | 'signSponsorContract' | 'autoFillEmptySponsors' | 'acceptMidSeasonJobOffer' | 'toggleForeignRegistration' | 'takeBankLoan' | 'repayLoanEarly'>;
+export type SlicePick = Pick<GameState, 'setUserFormation' | 'setUserMentality' | 'setUserTacticalInstruction' | 'setUserSetPieceTakers' | 'autoPickUserSetPieceTakers' | 'assignPlayerToSlot' | 'setAutoPickMode' | 'autoPickUserLineup' | 'setTrainingFocus' | 'upgradeFacility' | 'upgradeStadiumSector' | 'upgradeCampusBuilding' | 'upgradePitch' | 'startPositionTraining' | 'cancelPositionTraining' | 'hireStaff' | 'fireStaff' | 'setStaffAutomation' | 'togglePlayerU21Assignment' | 'setMatchBonusConfig' | 'promoteYouthProspect' | 'releaseYouthProspect' | 'markNewsRead' | 'markAllNewsRead' | 'setTicketPriceEur' | 'setTicketPriceForComp' | 'setWageAllocationPct' | 'setSponsorTier' | 'signSponsorContract' | 'autoFillEmptySponsors' | 'acceptMidSeasonJobOffer' | 'chooseManagerArchetype' | 'upgradeManagerPerk' | 'setSeasonBoardExpectation' | 'applyForClubJob' | 'acceptRescueOffer' | 'toggleForeignRegistration' | 'takeBankLoan' | 'repayLoanEarly'>;
 
 export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> = (set, get) => ({
   setUserFormation: (formation) => {
@@ -109,6 +117,55 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
       clubs: clubs.map((c) =>
         c.id === userClubId
           ? { ...c, tactics: { ...c.tactics, mentality } }
+          : c
+      ),
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+  },
+
+  setUserTacticalInstruction: (instruction) => {
+    const { userClubId, clubs } = get();
+    if (!userClubId) return;
+    set({
+      clubs: clubs.map((c) =>
+        c.id === userClubId
+          ? { ...c, tactics: { ...c.tactics, instruction } }
+          : c
+      ),
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+  },
+
+  setUserSetPieceTakers: (takers) => {
+    const { userClubId, clubs } = get();
+    if (!userClubId) return;
+    set({
+      clubs: clubs.map((c) =>
+        c.id === userClubId
+          ? {
+              ...c,
+              tactics: {
+                ...c.tactics,
+                setPieceTakers: { ...(c.tactics.setPieceTakers ?? {}), ...takers },
+              },
+            }
+          : c
+      ),
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+  },
+
+  autoPickUserSetPieceTakers: () => {
+    const { userClubId, clubs, players } = get();
+    if (!userClubId) return;
+    const club = clubs.find((c) => c.id === userClubId);
+    if (!club) return;
+    const squad = players.filter((p) => p.clubId === userClubId);
+    const best = autoPickBestSetPieceTakers(squad, club.tactics.lineup);
+    set({
+      clubs: clubs.map((c) =>
+        c.id === userClubId
+          ? { ...c, tactics: { ...c.tactics, setPieceTakers: best } }
           : c
       ),
     });
@@ -1006,12 +1063,21 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
     const nextRegForeign = autoRegisterForeignPlayers(players, targetClub.id, targetClub.leagueId);
     const nextProspects = generateYouthProspects(targetClub, 4, Date.now() % 1000);
     const nextTicketPrices = getDefaultTicketPrices(targetClub.leagueId);
-    const nextManager = {
-      ...s.managerProfile,
-      clubsManaged: s.managerProfile.clubsManaged.includes(targetClub.name)
-        ? s.managerProfile.clubsManaged
-        : [...s.managerProfile.clubsManaged, targetClub.name],
-    };
+    const exitReason = offer.isRescueOffer ? 'SACKED' : 'HIRED_AWAY';
+    const nextManager = recordManagerStintChange(
+      ensureManagerProfileDefaults(s.managerProfile, s.clubs.find((c) => c.id === s.userClubId), s.leagues.find((l) => l.id === newClub.leagueId), s.season),
+      targetClub,
+      offer.leagueName,
+      s.season,
+      exitReason
+    );
+    const nextBoard = createInitialBoardState(
+      targetClub,
+      newLeague,
+      clubs.filter((c) => c.leagueId === targetClub.leagueId),
+      s.season,
+      { graceMatches: 5, decided: true }
+    );
 
     const moveNews: ClubNewsItem = {
       id: `news-job-move-${Date.now()}`,
@@ -1040,6 +1106,8 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
       ticketPrices: nextTicketPrices,
       ticketPriceEur: nextTicketPrices.league,
       jobOffers: [],
+      appliedJobClubIds: [],
+      boardState: nextBoard,
       managerProfile: nextManager,
       consecutiveDeficitSeasons: 0,
       newsItems: [moveNews, ...s.newsItems].slice(0, 80),
@@ -1052,6 +1120,207 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
       ok: true,
       message: `Selamat! Anda resmi melatih ${targetClub.name} (${offer.leagueName}) mulai Pekan ${s.currentMatchday}!`,
     };
+  },
+
+  chooseManagerArchetype: (archetype) => {
+    const s = get();
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    const userLeague = s.leagues.find((l) => l.id === userClub?.leagueId);
+    const base = ensureManagerProfileDefaults(s.managerProfile, userClub, userLeague, s.season);
+    set({
+      managerProfile: {
+        ...base,
+        archetype,
+      },
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+  },
+
+  upgradeManagerPerk: (perkId) => {
+    const s = get();
+    const isEn = s.language === 'en';
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    const userLeague = s.leagues.find((l) => l.id === userClub?.leagueId);
+    const base = ensureManagerProfileDefaults(s.managerProfile, userClub, userLeague, s.season);
+    if (!base.archetype) {
+      return {
+        ok: false,
+        message: isEn ? 'Choose a coaching archetype first.' : 'Pilih gaya kepelatihan terlebih dahulu.',
+      };
+    }
+    const archMeta = MANAGER_ARCHETYPES[base.archetype];
+    const allPerks = Object.values(MANAGER_ARCHETYPES).flatMap((a) => a.perks);
+    const perkMeta = allPerks.find((p) => p.id === perkId);
+    if (!perkMeta) {
+      return {
+        ok: false,
+        message: isEn ? 'Perk not found.' : 'Perk tidak ditemukan.',
+      };
+    }
+    const isPrimaryPerk = archMeta.perks.some((p) => p.id === perkId);
+    const primarySpent = archMeta.perks.reduce((sum, p) => sum + (base.perks?.[p.id] ?? 0), 0);
+    if (!isPrimaryPerk && primarySpent < 9) {
+      return {
+        ok: false,
+        message: isEn
+          ? 'Max all 3 primary archetype perks (9 pts) first to unlock Cross-Discipline Perks.'
+          : 'Maksimalkan 3 perk utama gaya kepelatihan Anda (9 poin) terlebih dahulu untuk membuka Perk Lintas Disiplin.',
+      };
+    }
+    const curTier = base.perks?.[perkId] ?? 0;
+    if (curTier >= perkMeta.maxTier) {
+      return {
+        ok: false,
+        message: isEn ? 'Perk is already at max tier.' : 'Perk sudah mencapai tier maksimal.',
+      };
+    }
+    if ((base.skillPoints ?? 0) <= 0) {
+      return {
+        ok: false,
+        message: isEn ? 'No Manager Skill Points available.' : 'Poin Skill Manajer tidak mencukupi.',
+      };
+    }
+    set({
+      managerProfile: {
+        ...base,
+        skillPoints: (base.skillPoints ?? 1) - 1,
+        perks: {
+          ...(base.perks ?? {}),
+          [perkId]: curTier + 1,
+        },
+      },
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+    return {
+      ok: true,
+      message: isEn
+        ? `${perkMeta.nameEn} upgraded to Tier ${curTier + 1}!`
+        : `${perkMeta.nameId} ditingkatkan ke Tier ${curTier + 1}!`,
+    };
+  },
+
+  setSeasonBoardExpectation: (choice) => {
+    const s = get();
+    const isEn = s.language === 'en';
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    if (!userClub || !s.boardState) {
+      return { ok: false, message: isEn ? 'Board state unavailable.' : 'Data direksi tidak tersedia.' };
+    }
+    const userLeague = s.leagues.find((l) => l.id === userClub.leagueId);
+    const { nextBoard, budgetBonusEur } = applySeasonExpectationChoice(
+      s.boardState,
+      choice,
+      userClub,
+      userLeague
+    );
+
+    const nextClubs = s.clubs.map((c) =>
+      c.id === userClub.id && budgetBonusEur > 0
+        ? { ...c, budget: c.budget + budgetBonusEur }
+        : c
+    );
+    const nextLedger: FinanceLedgerEntry[] =
+      budgetBonusEur > 0
+        ? [
+            {
+              id: `board-ambitious-${s.season}-${Date.now()}`,
+              season: s.season,
+              matchday: s.currentMatchday,
+              category: 'PRIZE' as const,
+              label: `Tambahan Anggaran Direksi (Target Ambisius: ${getBoardTargetLabel(nextBoard.activeTarget, 'id')})`,
+              amountEur: budgetBonusEur,
+            },
+            ...s.financeLedger,
+          ].slice(0, 120)
+        : s.financeLedger;
+
+    const targetNews: ClubNewsItem = {
+      id: `news-board-target-${s.season}-${Date.now()}`,
+      season: s.season,
+      matchday: s.currentMatchday,
+      category: 'CLUB',
+      title:
+        choice === 'AMBITIOUS'
+          ? `Direksi Setujui Target Ambisius: ${getBoardTargetLabel(nextBoard.activeTarget, 'id')}`
+          : `Target Resmi Direksi Musim ${s.season}: ${getBoardTargetLabel(nextBoard.activeTarget, 'id')}`,
+      body:
+        choice === 'AMBITIOUS'
+          ? `Anda memilih ekspektasi Ambisius. Direksi mengucurkan tambahan dana transfer, namun tekanan evaluasi musim ini akan jauh lebih ketat.`
+          : `Anda menyepakati target standar direksi untuk musim ${s.season}. Fokus menjaga stabilitas performa dan kas klub.`,
+      isBreaking: choice === 'AMBITIOUS',
+      read: false,
+      relatedClubId: userClub.id,
+    };
+
+    set({
+      clubs: nextClubs,
+      boardState: nextBoard,
+      financeLedger: nextLedger,
+      newsItems: [targetNews, ...s.newsItems].slice(0, 80),
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+    return {
+      ok: true,
+      message: isEn
+        ? `Board expectation confirmed: ${getBoardTargetLabel(nextBoard.activeTarget, 'en')}`
+        : `Ekspektasi direksi dikonfirmasi: ${getBoardTargetLabel(nextBoard.activeTarget, 'id')}`,
+    };
+  },
+
+  applyForClubJob: (vacancyId) => {
+    const s = get();
+    const isEn = s.language === 'en';
+    const vacancy = (s.jobVacancies ?? []).find((v) => v.id === vacancyId);
+    if (!vacancy) {
+      return { ok: false, accepted: false, message: isEn ? 'Vacancy no longer available.' : 'Lowongan sudah tidak tersedia.' };
+    }
+    const appliedIds = s.appliedJobClubIds ?? [];
+    if (appliedIds.includes(vacancy.clubId)) {
+      return { ok: false, accepted: false, message: isEn ? 'You already applied to this club.' : 'Anda sudah melamar ke klub ini.' };
+    }
+    const result = evaluateJobApplication(vacancy, s.managerProfile);
+    const nextApplied = [...appliedIds, vacancy.clubId];
+    const nextOffers = result.accepted && result.offer
+      ? [result.offer, ...s.jobOffers.filter((o) => o.clubId !== vacancy.clubId)]
+      : s.jobOffers;
+    const appNews: ClubNewsItem = {
+      id: `news-job-app-${vacancy.clubId}-${Date.now()}`,
+      season: s.season,
+      matchday: s.currentMatchday,
+      category: 'CLUB',
+      title: result.accepted
+        ? `TAWARAN RESMI: ${vacancy.clubName} Terima Lamaran Anda!`
+        : `Lamaran ke ${vacancy.clubName} Ditolak`,
+      body: isEn ? result.messageEn : result.messageId,
+      isBreaking: result.accepted,
+      read: false,
+      relatedClubId: vacancy.clubId,
+    };
+
+    set({
+      appliedJobClubIds: nextApplied,
+      jobOffers: nextOffers,
+      newsItems: [appNews, ...s.newsItems].slice(0, 80),
+    });
+    schedulePersist(() => get().persistCurrentCareer());
+    return {
+      ok: true,
+      accepted: result.accepted,
+      message: isEn ? result.messageEn : result.messageId,
+    };
+  },
+
+  acceptRescueOffer: async (offerId) => {
+    const s = get();
+    const rescue = s.boardState?.rescueOffers.find((o) => o.id === offerId);
+    if (!rescue) {
+      return { ok: false, message: 'Tawaran penyelamat tidak ditemukan.' };
+    }
+    // Temporarily inject into jobOffers so acceptMidSeasonJobOffer handles full club switch cleanly
+    set({
+      jobOffers: [rescue, ...s.jobOffers.filter((o) => o.id !== rescue.id)],
+    });
+    return get().acceptMidSeasonJobOffer(rescue.id);
   },
 
   toggleForeignRegistration: (playerId) => {

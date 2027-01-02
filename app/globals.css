@@ -40,6 +40,11 @@
   scrollbar-width: none;
 }
 
+/* Prevent Tailwind v4 space-y-* (margin-block-end) from shrinking full-screen fixed backdrops */
+.fixed.inset-0 {
+  margin: 0 !important;
+}
+
 /* Broadcast Minimalis & Tajam — tactile press & micro-feedback */
 @layer base {
   button:not(:disabled),

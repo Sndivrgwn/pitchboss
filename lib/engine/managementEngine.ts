@@ -14,3 +14,8 @@ export * from './management/domesticCupEngine';
 export * from './management/transferEngine';
 export * from './management/developmentEngine';
 export * from './management/aiClubEngine';
+export * from './management/rivalryEngine';
+export * from './management/managerCareerEngine';
+export * from './management/boardEngine';
+export * from './management/deadlineDayEngine';
+export * from './management/tacticalBriefEngine';

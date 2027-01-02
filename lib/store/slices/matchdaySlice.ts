@@ -35,24 +35,32 @@ import {
   applyConstructionCompleteFanBoost,
   applyPostMatchFanUpdate,
   applyWeeklyTraining,
+  awardManagerXp,
   CAMPUS_BUILDING_META,
   computeDynamicWageBudget,
   computeEquivalentCampusLevel,
   computeEquivalentStadiumLevel,
+  computeManagerModifiers,
   computeMatchPlayerBonusEur,
   computeNextStadiumCapacity,
   computeSellerAskingPriceEur,
   computeTotalSectorCapacity,
+  detectMatchDerby,
+  ensureBoardState,
   ensureClubCampusBuildings,
+  ensureManagerProfileDefaults,
   ensureStadiumSectors,
   estimateMatchAttendance,
   evaluateScoutReportForPlayer,
+  evaluateWeeklyBoardConfidence,
   generateIncomingOffersForUserClub,
+  generateJobMarketVacancies,
   generateManagerJobOffers,
   generateNextCupRoundForCup,
   generateSponsorOffersForSlot,
   getAiWeeklySponsorIncome,
   getClubStaffEffects,
+  getDerbyMatchModifiers,
   getForeignPlayerLimit,
   getIdealTicketPrice,
   getScoutExpirySeason,
@@ -643,8 +651,11 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
         );
         const sponsorWeekly = activeSponsors.reduce((s, sc) => s + sc.weeklyIncomeEur, 0);
 
+        const mgrMods = computeManagerModifiers(state.managerProfile);
         const broadcastEur = getWeeklyBroadcastIncome(club, seasonNumber, afcRank, avgLeagueRep);
-        const merchEur = getWeeklyMerchandiseIncome(club, squad, trophyCount);
+        const merchEur = Math.round(
+          getWeeklyMerchandiseIncome(club, squad, trophyCount) * mgrMods.merchandiseValueMult
+        );
         const facilityUpkeep = getWeeklyFacilityUpkeep(club);
         const opsCost = getWeeklyClubOperationsCost(club, squad.length, state.youthProspects.length);
         const sponsorTotal = sponsorWeekly + broadcastEur;
@@ -667,10 +678,18 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
             ga === 0,
             state.matchBonusConfig
           );
+          // Detect Derby for 2x Fan Mood impact + attendance surge bonus
+          const oppClub = state.clubs.find((c) => c.id === (isH ? userMdFx.awayClubId : userMdFx.homeClubId));
+          const derbyInfo = detectMatchDerby(club, oppClub, state.dynamicRivalries);
+          const derbyMods = getDerbyMatchModifiers(derbyInfo);
           // Update Fanbase & Fan Happiness after league match
           const idealLeagueTkt = getIdealTicketPrice(club, 'LEAGUE');
           const tktRatio = isH ? state.ticketPrices.league / Math.max(1, idealLeagueTkt) : 1.0;
-          applyPostMatchFanUpdate(club, outcome, isH, gf, ga, tktRatio);
+          applyPostMatchFanUpdate(club, outcome, isH, gf, ga, tktRatio, {
+            derbyMult: derbyMods?.fanMoodMult,
+            fanMoodWinBonus: mgrMods.fanMoodWinBonus,
+            fanMoodLossBuffer: mgrMods.fanMoodLossBuffer,
+          });
         }
 
         club.budget +=
@@ -1642,7 +1661,8 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
         state.leagues,
         state.userClubId,
         nextManager.reputation,
-        userClubRef?.leagueId
+        userClubRef?.leagueId,
+        nextManager.archetype
       );
     }
 
@@ -1650,6 +1670,255 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
     const nextMatchdayNum = allPlayed ? md : md + 1;
     const generatedNews: ClubNewsItem[] = [...championNews];
     if (midSeasonJobNews) generatedNews.unshift(midSeasonJobNews);
+
+    // Point 4: Weekly Board Confidence, Ultimatum, Sacking, Derby XP/News & Job Market Vacancies
+    const userLeagueObj = userClubRef
+      ? state.leagues.find((l) => l.id === userClubRef.leagueId)
+      : undefined;
+    let normalizedMgr = ensureManagerProfileDefaults(
+      nextManager,
+      userClubRef,
+      userLeagueObj,
+      state.season
+    );
+    let nextBoardState = ensureBoardState(
+      state.boardState,
+      userClubRef,
+      userLeagueObj,
+      userClubRef ? aiClubsList.filter((c) => c.leagueId === userClubRef.leagueId) : [],
+      state.season,
+      md
+    );
+    let nextJobVacancies = state.jobVacancies ?? [];
+
+    if (userClubRef && userLeagueObj && nextBoardState) {
+      const userLeagueClubs = aiClubsList.filter((c) => c.leagueId === userLeagueObj.id);
+      const userLeagueTable = computeStandings(
+        userLeagueClubs.map((c) => c.id),
+        fixtures.filter((f) => f.leagueId === userLeagueObj.id)
+      );
+      const userRankIdx = userLeagueTable.findIndex((r) => r.clubId === userClubRef.id);
+      const userRank = userRankIdx >= 0 ? userRankIdx + 1 : Math.ceil(userLeagueClubs.length / 2);
+
+      const userLeagueFx = fixtures.find(
+        (fx) => fx.matchday === md && (fx.homeClubId === userClubRef.id || fx.awayClubId === userClubRef.id)
+      );
+      let userOutcome: 'W' | 'D' | 'L' | undefined;
+      let isDerbyMatch = false;
+      let derbyBoardMult = 1.6;
+      if (userLeagueFx && userLeagueFx.played) {
+        const isH = userLeagueFx.homeClubId === userClubRef.id;
+        const gf = isH ? (userLeagueFx.homeGoals ?? 0) : (userLeagueFx.awayGoals ?? 0);
+        const ga = isH ? (userLeagueFx.awayGoals ?? 0) : (userLeagueFx.homeGoals ?? 0);
+        userOutcome = gf > ga ? 'W' : gf === ga ? 'D' : 'L';
+        const opp = aiClubsList.find(
+          (c) => c.id === (isH ? userLeagueFx.awayClubId : userLeagueFx.homeClubId)
+        );
+        const derbyInfo = detectMatchDerby(userClubRef, opp, state.dynamicRivalries);
+        const derbyMods = getDerbyMatchModifiers(derbyInfo);
+        if (derbyInfo.isDerby && derbyMods) {
+          isDerbyMatch = true;
+          derbyBoardMult = derbyMods.boardConfidenceMult;
+          if (userOutcome === 'W') {
+            normalizedMgr = awardManagerXp(normalizedMgr, derbyMods.winXpBonus, 1);
+            generatedNews.unshift({
+              id: `news-derby-win-${md}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'CLUB',
+              title: `🔥 JUARA ${derbyInfo.nameId?.toUpperCase() ?? 'DERBI'}! ${userClubRef.name} Taklukkan ${opp?.name ?? 'Rival'} ${gf}-${ga}`,
+              body: `Kemenangan emosional di laga ${derbyInfo.nameId ?? 'Derbi'} membuat suporter berpesta, kepercayaan direksi melambung, dan memberi bonus +${derbyMods.winXpBonus} Manager XP!`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: userClubRef.id,
+            });
+          } else if (userOutcome === 'L') {
+            generatedNews.unshift({
+              id: `news-derby-loss-${md}-${state.season}`,
+              season: state.season,
+              matchday: md,
+              category: 'CLUB',
+              title: `Tumbang di ${derbyInfo.nameId ?? 'Derbi'}: ${userClubRef.name} Kalah ${gf}-${ga} dari ${opp?.name ?? 'Rival'}`,
+              body: `Kekalahan pahit dari rival memicu kekecewaan berat suporter (efek Fan Mood 2x) dan sorotan tajam dari Dewan Direksi.`,
+              isBreaking: true,
+              read: false,
+              relatedClubId: userClubRef.id,
+            });
+          }
+        }
+        // Update active career stint W/D/L
+        if (normalizedMgr.careerHistory && normalizedMgr.careerHistory.length > 0) {
+          normalizedMgr = {
+            ...normalizedMgr,
+            careerHistory: normalizedMgr.careerHistory.map((stint) =>
+              stint.exitReason === 'ACTIVE' && stint.clubId === userClubRef.id
+                ? {
+                    ...stint,
+                    matches: stint.matches + 1,
+                    wins: stint.wins + (userOutcome === 'W' ? 1 : 0),
+                    draws: stint.draws + (userOutcome === 'D' ? 1 : 0),
+                    losses: stint.losses + (userOutcome === 'L' ? 1 : 0),
+                    bestRank: stint.bestRank ? Math.min(stint.bestRank, userRank) : userRank,
+                  }
+                : stint
+            ),
+          };
+        }
+      }
+
+      // Sync skillPoints if level rose during this matchday
+      const prevLevel = state.managerProfile.level ?? 1;
+      if (normalizedMgr.level > prevLevel) {
+        normalizedMgr = {
+          ...normalizedMgr,
+          skillPoints: (normalizedMgr.skillPoints ?? 0) + (normalizedMgr.level - prevLevel),
+        };
+      }
+
+      const boardEval = evaluateWeeklyBoardConfidence({
+        board: nextBoardState,
+        club: userClubRef,
+        league: userLeagueObj,
+        allClubs: aiClubsList,
+        allLeagues: state.leagues,
+        managerProfile: normalizedMgr,
+        matchday: md,
+        rank: userRank,
+        totalTeams: userLeagueClubs.length,
+        matchOutcome: userOutcome,
+        isDerby: isDerbyMatch,
+        derbyBoardMult,
+        ffpBreachCount: state.ffpBreachCount,
+        consecutiveDeficitSeasons: state.consecutiveDeficitSeasons,
+      });
+      nextBoardState = boardEval.nextBoard;
+
+      if (boardEval.ultimatumJustIssued && nextBoardState.ultimatum) {
+        generatedNews.unshift({
+          id: `news-board-ultimatum-${md}-${state.season}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: `⚠️ ULTIMATUM DIREKSI: Raih ${nextBoardState.ultimatum.pointsRequired} Poin dalam 3 Laga!`,
+          body: `Kepercayaan direksi ${userClubRef.name} jatuh ke titik kritis (${nextBoardState.confidence}/100). Anda diberi kesempatan terakhir 3 pertandingan liga atau kontrak akan diputus.`,
+          isBreaking: true,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      } else if (boardEval.ultimatumSurvived) {
+        generatedNews.unshift({
+          id: `news-board-survived-${md}-${state.season}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: `Direksi Puas: Anda Selamat dari Ultimatum!`,
+          body: `Performa kebangkitan tim meyakinkan direksi ${userClubRef.name} untuk mempertahankan Anda di kursi pelatih.`,
+          isBreaking: true,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      } else if (boardEval.justSacked) {
+        normalizedMgr = awardManagerXp(normalizedMgr, 0, -6);
+        generatedNews.unshift({
+          id: `news-board-sacked-${md}-${state.season}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: `BREAKING: ${userClubRef.name} Resmi Memecat ${normalizedMgr.name}!`,
+          body: `Setelah gagal memenuhi target ultimatum, direksi ${userClubRef.name} memutus kontrak Anda. Beberapa klub telah menyiapkan tawaran darurat untuk melanjutkan karier Anda.`,
+          isBreaking: true,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      }
+
+      // Refresh Job Market vacancies every 4 matchdays (or when empty)
+      if (md >= 4 && (md % 4 === 0 || nextJobVacancies.length === 0)) {
+        const standingsByLg: Record<string, { clubId: string; rank: number }[]> = {};
+        for (const lg of state.leagues) {
+          const lgFixtures = fixtures.filter((f) => f.leagueId === lg.id && f.played);
+          if (lgFixtures.length === 0) continue;
+          const lgClubs = aiClubsList.filter((c) => c.leagueId === lg.id);
+          const tbl = computeStandings(
+            lgClubs.map((c) => c.id),
+            fixtures.filter((f) => f.leagueId === lg.id)
+          );
+          standingsByLg[lg.id] = tbl.map((r, i) => ({ clubId: r.clubId, rank: i + 1 }));
+        }
+        nextJobVacancies = generateJobMarketVacancies(
+          aiClubsList,
+          state.leagues,
+          standingsByLg,
+          userClubRef.id,
+          normalizedMgr
+        );
+      }
+
+      // Point 3: AI Triggering User Player's Release Clause (real Risk vs Reward!)
+      const userLgTotalMds =
+        fixtures
+          .filter((f) => f.leagueId === userLeagueObj.id && (f.stage === 'REGULAR' || f.stage === 'GROUP'))
+          .reduce((m, f) => Math.max(m, f.matchday), 0) || 38;
+      if (isTransferWindowOpen(md, state.season, userLgTotalMds, userLeagueObj.id) && Math.random() < 0.14) {
+        const userSquadCount = allPlayersList.filter((p) => p.clubId === userClubRef.id && !p.loanInfo).length;
+        if (userSquadCount > 16) {
+          const rcCandidates = allPlayersList.filter(
+            (p) =>
+              p.clubId === userClubRef.id &&
+              !p.loanInfo &&
+              typeof p.releaseClauseEur === 'number' &&
+              p.releaseClauseEur > 0 &&
+              p.overall >= 72
+          );
+          if (rcCandidates.length > 0) {
+            const target = rcCandidates[Math.floor(Math.random() * rcCandidates.length)];
+            const rcFee = target.releaseClauseEur!;
+            const richBuyer = aiClubsList.find(
+              (c) =>
+                c.id !== userClubRef.id &&
+                !c.isReserveTeam &&
+                c.reputation >= userClubRef.reputation + 2 &&
+                c.budget >= rcFee
+            );
+            if (richBuyer) {
+              richBuyer.budget -= rcFee;
+              userClubRef.budget += rcFee;
+              target.clubId = richBuyer.id;
+              target.releaseClauseEur = undefined;
+              target.contractYears = 4;
+              // Remove from user's lineup/bench cleanly
+              for (const slot of Object.keys(userClubRef.tactics.lineup)) {
+                if (userClubRef.tactics.lineup[slot] === target.id) {
+                  delete userClubRef.tactics.lineup[slot];
+                }
+              }
+              userClubRef.tactics.bench = userClubRef.tactics.bench.filter((id) => id !== target.id);
+              newLedgerEntries.push({
+                id: `fin-rc-trigger-${md}-${target.id}`,
+                season: state.season,
+                matchday: md,
+                category: 'TRANSFER_IN',
+                label: `Release Clause Ditebus: ${target.name} → ${richBuyer.name}`,
+                amountEur: rcFee,
+              });
+              generatedNews.unshift({
+                id: `news-rc-trigger-${md}-${target.id}`,
+                season: state.season,
+                matchday: md,
+                category: 'TRANSFER',
+                title: `🚨 RELEASE CLAUSE DITEBUS! ${richBuyer.name} Bajak ${target.name}`,
+                body: `${richBuyer.name} membayar penuh Release Clause ${target.name} sehingga klub tidak dapat menolak kepindahannya. Dana tebusan telah masuk langsung ke kas klub.`,
+                isBreaking: true,
+                read: false,
+                relatedPlayerId: target.id,
+                relatedClubId: richBuyer.id,
+              });
+            }
+          }
+        }
+      }
+    }
+    Object.assign(nextManager, normalizedMgr);
 
     // 0) Local league champion news (ONLY for the domestic league the user plays in!)
     if (userClubRef) {
@@ -2309,6 +2578,8 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
       weeklySnapshots: nextSnapshots.slice(-100),
       managerProfile: nextManager,
       jobOffers: nextJobOffers,
+      jobVacancies: nextJobVacancies,
+      boardState: nextBoardState,
       clubSpendBySeason: nextClubSpend,
       clubTransferArchive: nextClubTransferArchive,
       cupMatches: nextCupMatches,

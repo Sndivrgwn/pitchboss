@@ -16,12 +16,16 @@ import type {
   AutoPickMode,
   AutoRenewConfig,
   BankLoan,
+  BoardState,
   ClubNewsItem,
   ClubSeasonSpend,
   CupMatch,
+  DeadlineDaySession,
+  DynamicRivalryRecord,
   FinanceLedgerEntry,
   FriendlyMatch,
   IncomingTransferOffer,
+  JobMarketVacancy,
   JobOffer,
   LeagueChampionRecord,
   ManagerProfile,
@@ -133,6 +137,12 @@ export interface SaveSlotRecord {
   weeklySnapshots?: WeeklySnapshot[];
   managerProfile?: ManagerProfile;
   jobOffers?: JobOffer[];
+  jobVacancies?: JobMarketVacancy[];
+  appliedJobClubIds?: string[];
+  boardState?: BoardState | null;
+  dynamicRivalries?: Record<string, DynamicRivalryRecord>;
+  deadlineDayCompletedKeys?: string[];
+  activeDeadlineDay?: DeadlineDaySession | null;
   cupMatches?: CupMatch[];
   afcTournaments?: AfcTournament[];
   afcChampionsHistory?: AfcChampionRecord[];

@@ -11,6 +11,11 @@ import type {
   CupMatch,
   JobOffer,
 } from './economyEngine';
+import {
+  computeStyleMatchScore,
+  inferClubPreferredArchetype,
+  type ManagerArchetype,
+} from './managerCareerEngine';
 
 export interface FriendlyMatch {
   id: string;
@@ -530,7 +535,8 @@ export function generateManagerJobOffers(
   leagues: { id: string; name: string }[],
   currentClubId: string,
   managerRep: number,
-  currentLeagueId?: string
+  currentLeagueId?: string,
+  managerArchetype?: ManagerArchetype
 ): JobOffer[] {
   const leagueNameMap = new Map(leagues.map((l) => [l.id, l.name]));
   const currentCountry = currentLeagueId ? getCountryByLeagueId(currentLeagueId).code : '';
@@ -562,7 +568,9 @@ export function generateManagerJobOffers(
 
   return picked.map((c) => {
     const isAbroad = currentCountry && getCountryByLeagueId(c.leagueId).code !== currentCountry;
-    const isTier1 = c.leagueId.endsWith('-liga-1');
+    const isTier1 = c.leagueId.endsWith('-liga-1') || c.leagueId.endsWith('-tier-1');
+    const preferredArchetype = inferClubPreferredArchetype(c);
+    const styleMatchScore = computeStyleMatchScore(managerArchetype, preferredArchetype);
     return {
       id: `job-${c.id}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       clubId: c.id,
@@ -571,6 +579,8 @@ export function generateManagerJobOffers(
       leagueName: leagueNameMap.get(c.leagueId) ?? 'Liga AFC',
       budgetEur: c.budget,
       reputation: c.reputation,
+      preferredArchetype,
+      styleMatchScore,
       reason: isAbroad
         ? `Klub luar negeri (${leagueNameMap.get(c.leagueId) ?? 'AFC'}) tertarik dengan reputasi internasional Anda dan siap merekrut segera.`
         : isTier1

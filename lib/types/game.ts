@@ -16,6 +16,21 @@ export type LanguageCode = (typeof LANGUAGE_CODES)[number];
 export const MENTALITIES = ['DEF', 'BAL', 'ATT'] as const;
 export type Mentality = (typeof MENTALITIES)[number];
 
+export const TACTICAL_INSTRUCTIONS = [
+  'BALANCED',
+  'HIGH_PRESS',
+  'COUNTER_ATTACK',
+  'PLAY_THROUGH_WINGS',
+  'PARK_THE_BUS',
+] as const;
+export type TacticalInstruction = (typeof TACTICAL_INSTRUCTIONS)[number];
+
+export interface SetPieceTakers {
+  penaltyTakerId?: string;
+  freeKickTakerId?: string;
+  cornerTakerId?: string;
+}
+
 export const FORMATION_IDS = [
   '4-3-3',
   '4-4-2',
@@ -323,6 +338,8 @@ export interface ClubFacilities {
 export interface ClubTactics {
   formation: FormationId;
   mentality: Mentality;
+  instruction?: TacticalInstruction;
+  setPieceTakers?: SetPieceTakers;
   lineup: Record<string, string>;
   bench: string[];
 }
@@ -458,6 +475,8 @@ export interface Player {
   ambition?: PlayerAmbitionMeta;
   /** Active sell-on clause owed to a former club on future permanent transfer */
   sellOnClause?: PlayerSellOnClause;
+  /** Optional buyout / release clause in EUR (if met by a bidding club, seller must accept) */
+  releaseClauseEur?: number;
   seasonStats: PlayerSeasonStats;
 }
 
@@ -501,6 +520,8 @@ export interface MatchEvent {
   subOutPlayerId?: string;
   subOutPlayerName?: string;
   isPenalty?: boolean;
+  setPieceType?: 'PENALTY' | 'FREE_KICK' | 'CORNER';
+  tacticalTag?: 'COUNTER_ATTACK' | 'WING_CROSS' | 'HIGH_PRESS';
   isKeyHighlight: boolean;
   /** Normalized 0-100 pitch coordinates for 2D mini-pitch highlight */
   pitchOrigin?: { x: number; y: number };

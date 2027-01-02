@@ -1,8 +1,9 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Building2, Dumbbell, History, Landmark } from 'lucide-react';
+import { AlertTriangle, Building2, Dumbbell, History, Landmark, ShieldCheck } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import { ClubBoardCareerTab } from '@/components/club/ClubBoardCareerTab';
 import { ClubFinanceTab } from '@/components/club/ClubFinanceTab';
 import { ClubHistoryTab } from '@/components/club/ClubHistoryTab';
 import { ClubKpiStrip } from '@/components/club/ClubKpiStrip';
@@ -50,6 +51,11 @@ export function ClubManagementView() {
     financeLedger,
     seasonHistory,
     managerProfile,
+    boardState,
+    jobOffers,
+    jobVacancies,
+    appliedJobClubIds,
+    dynamicRivalries,
     afcTournaments,
     afcCoefficients,
     clubRankings,
@@ -74,6 +80,10 @@ export function ClubManagementView() {
     autoFillEmptySponsors,
     takeBankLoan,
     repayLoanEarly,
+    chooseManagerArchetype,
+    upgradeManagerPerk,
+    applyForClubJob,
+    acceptMidSeasonJobOffer,
   } = useGameStore(
     useShallow((s) => ({
       language: s.language,
@@ -102,6 +112,11 @@ export function ClubManagementView() {
       financeLedger: s.financeLedger,
       seasonHistory: s.seasonHistory,
       managerProfile: s.managerProfile,
+      boardState: s.boardState ?? null,
+      jobOffers: s.jobOffers ?? [],
+      jobVacancies: s.jobVacancies ?? [],
+      appliedJobClubIds: s.appliedJobClubIds ?? [],
+      dynamicRivalries: s.dynamicRivalries ?? {},
       afcTournaments: s.afcTournaments,
       afcCoefficients: s.afcCoefficients,
       clubRankings: s.clubRankings,
@@ -126,12 +141,16 @@ export function ClubManagementView() {
       autoFillEmptySponsors: s.autoFillEmptySponsors,
       takeBankLoan: s.takeBankLoan,
       repayLoanEarly: s.repayLoanEarly,
+      chooseManagerArchetype: s.chooseManagerArchetype,
+      upgradeManagerPerk: s.upgradeManagerPerk,
+      applyForClubJob: s.applyForClubJob,
+      acceptMidSeasonJobOffer: s.acceptMidSeasonJobOffer,
     }))
   );
 
   const cl = getT(language).club;
   const isEn = language === 'en';
-  const [tab, setTab] = useState<'finance' | 'stadium' | 'operations' | 'history'>('finance');
+  const [tab, setTab] = useState<'finance' | 'stadium' | 'operations' | 'board_career' | 'history'>('finance');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   const userClub = clubs.find((c) => c.id === userClubId);
@@ -298,6 +317,11 @@ export function ClubManagementView() {
                 label: isEn ? 'Training, U-21 & Staff' : 'Latihan, U-21 & Staf',
                 icon: Dumbbell,
               },
+              {
+                id: 'board_career',
+                label: isEn ? 'Board & Career' : 'Direksi & Karier',
+                icon: ShieldCheck,
+              },
               { id: 'history', label: `${cl.tabHistory} (${seasonHistory.length})`, icon: History },
             ] as const
           ).map((item) => {
@@ -423,7 +447,29 @@ export function ClubManagementView() {
         />
       )}
 
-      {/* Tab 3: History & Manager Profile */}
+      {/* Tab 4: Board & Career */}
+      {tab === 'board_career' && (
+        <ClubBoardCareerTab
+          language={language}
+          currency={currency}
+          userClub={userClub}
+          userLeague={userLeague}
+          clubs={clubs}
+          boardState={boardState}
+          managerProfile={managerProfile}
+          jobOffers={jobOffers}
+          jobVacancies={jobVacancies}
+          appliedJobClubIds={appliedJobClubIds}
+          dynamicRivalries={dynamicRivalries}
+          onChooseArchetype={chooseManagerArchetype}
+          onUpgradePerk={upgradeManagerPerk}
+          onApplyForJob={applyForClubJob}
+          onAcceptJobOffer={acceptMidSeasonJobOffer}
+          onFeedback={flash}
+        />
+      )}
+
+      {/* Tab 5: History & Manager Profile */}
       {tab === 'history' && (
         <ClubHistoryTab
           language={language}

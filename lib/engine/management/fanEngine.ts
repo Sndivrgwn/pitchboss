@@ -95,7 +95,12 @@ export function applyPostMatchFanUpdate(
   isHome: boolean,
   goalsFor: number,
   goalsAgainst: number,
-  ticketPriceRatio = 1.0
+  ticketPriceRatio = 1.0,
+  options?: {
+    derbyMult?: number;
+    fanMoodWinBonus?: number;
+    fanMoodLossBuffer?: number;
+  }
 ): { moodDelta: number; fanbaseDelta: number; note: string } {
   const { fanbase, fanHappiness } = ensureClubFanState(club);
   const goalDiff = goalsFor - goalsAgainst;
@@ -143,6 +148,21 @@ export function applyPostMatchFanUpdate(
   // Gentle mean reversion toward 60 when extreme so mood stays dynamic
   if (fanHappiness > 88 && outcome !== 'W') moodDelta -= 1;
   if (fanHappiness < 28 && outcome === 'W') moodDelta += 2;
+
+  // Motivator Fan Favorite perk & Derby 2x multiplier
+  if (outcome === 'W' && options?.fanMoodWinBonus) {
+    moodDelta += options.fanMoodWinBonus;
+  } else if (outcome === 'L' && options?.fanMoodLossBuffer) {
+    moodDelta = Math.min(-1, moodDelta + options.fanMoodLossBuffer);
+  }
+  if (options?.derbyMult && options.derbyMult > 1) {
+    moodDelta = Math.round(moodDelta * options.derbyMult);
+    if (outcome === 'W') {
+      note = 'Kemenangan Derbi memicu euforia luar biasa di tribun!';
+    } else if (outcome === 'L') {
+      note = 'Kekalahan Derbi membuat suporter sangat kecewa!';
+    }
+  }
 
   const campusFx = getClubCampusEffects(club);
   const moodFloor = 5 + campusFx.fanHappinessFloorBonus;
