@@ -21,6 +21,7 @@ import {
 } from '@/lib/competition/europeanPlayoffEngine';
 import {
   getCountryByLeagueId,
+  getCountryConfederation,
 } from '@/lib/constants/countries';
 
 import { simulateFixturesOffThread } from '@/lib/workers/runMatchdayWorker';
@@ -29,26 +30,43 @@ import {
   INSTANT_BANKRUPTCY_THRESHOLD_EUR,
 } from '@/lib/db/customDbPatch';
 import {
+  ALL_SPONSOR_SLOTS,
+  analyzeSquadNeeds,
+  applyConstructionCompleteFanBoost,
+  applyPostMatchFanUpdate,
   applyWeeklyTraining,
+  CAMPUS_BUILDING_META,
   computeDynamicWageBudget,
+  computeEquivalentCampusLevel,
+  computeEquivalentStadiumLevel,
   computeMatchPlayerBonusEur,
+  computeNextStadiumCapacity,
+  computeSellerAskingPriceEur,
+  computeTotalSectorCapacity,
+  ensureClubCampusBuildings,
+  ensureStadiumSectors,
   estimateMatchAttendance,
   evaluateScoutReportForPlayer,
   generateIncomingOffersForUserClub,
   generateManagerJobOffers,
   generateNextCupRoundForCup,
+  generateSponsorOffersForSlot,
   getAiWeeklySponsorIncome,
+  getClubStaffEffects,
   getForeignPlayerLimit,
+  getIdealTicketPrice,
   getScoutExpirySeason,
   getWeeklyBroadcastIncome,
   getWeeklyClubOperationsCost,
   getWeeklyFacilityUpkeep,
   getWeeklyMerchandiseIncome,
   isForeignPlayer,
+  isSponsorSlotUnlocked,
   isTransferWindowOpen,
   recordMidSeasonClubStint,
   resolveScoutSearchMission,
   runAIClubManagement,
+  simulateYouthLeagueMatchday,
   type BankLoan,
   type ClubNewsItem,
   type FinanceLedgerEntry,
@@ -493,7 +511,8 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
             state.ticketPrices.league,
             userRecentForm,
             trophyCount,
-            'LEAGUE'
+            'LEAGUE',
+            state.constructionProjects
           );
           ticketEur = att.ticketRevenueEur;
           if (ticketEur > 0) {
@@ -630,6 +649,7 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
         const opsCost = getWeeklyClubOperationsCost(club, squad.length, state.youthProspects.length);
         const sponsorTotal = sponsorWeekly + broadcastEur;
         const scoutWagesWeekly = state.hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
+        const clubStaffWagesWeekly = getClubStaffEffects(state.clubStaff).totalWeeklyStaffWagesEur;
 
         // Match player win/draw bonus if user played a league match this week
         const userMdFx = fixtures.find(
@@ -641,18 +661,36 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
           const gf = isH ? (userMdFx.homeGoals ?? 0) : (userMdFx.awayGoals ?? 0);
           const ga = isH ? (userMdFx.awayGoals ?? 0) : (userMdFx.homeGoals ?? 0);
           const outcome: 'W' | 'D' | 'L' = gf > ga ? 'W' : gf === ga ? 'D' : 'L';
-          matchPlayerBonus = computeMatchPlayerBonusEur(totalWages, outcome);
+          matchPlayerBonus = computeMatchPlayerBonusEur(
+            totalWages,
+            outcome,
+            ga === 0,
+            state.matchBonusConfig
+          );
+          // Update Fanbase & Fan Happiness after league match
+          const idealLeagueTkt = getIdealTicketPrice(club, 'LEAGUE');
+          const tktRatio = isH ? state.ticketPrices.league / Math.max(1, idealLeagueTkt) : 1.0;
+          applyPostMatchFanUpdate(club, outcome, isH, gf, ga, tktRatio);
         }
 
         club.budget +=
-          sponsorTotal + merchEur - facilityUpkeep - opsCost - scoutWagesWeekly - matchPlayerBonus;
+          sponsorTotal +
+          merchEur -
+          facilityUpkeep -
+          opsCost -
+          scoutWagesWeekly -
+          clubStaffWagesWeekly -
+          matchPlayerBonus;
 
+        const isUefaClub = getCountryConfederation(clubCountry) === 'UEFA';
         newLedgerEntries.push({
           id: `fin-spon-${md}`,
           season: state.season,
           matchday: md,
           category: 'SPONSOR',
-          label: `Sponsor (${activeSponsors.length} slot) & Hak Siar (Rank #${afcRank} AFC) P${md}`,
+          label: isUefaClub
+            ? `Sponsor (${activeSponsors.length} slot) & Hak Siar (UEFA) P${md}`
+            : `Sponsor (${activeSponsors.length} slot) & Hak Siar (Rank #${afcRank} AFC) P${md}`,
           amountEur: sponsorTotal,
         });
         newLedgerEntries.push({
@@ -680,10 +718,10 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
           matchday: md,
           category: 'OPERATIONS',
           label:
-            scoutWagesWeekly > 0
+            scoutWagesWeekly + clubStaffWagesWeekly > 0
               ? `Pemeliharaan Fasilitas, Staf, Akademi & Scout P${md}`
               : `Pemeliharaan Fasilitas, Staf & Operasional Klub P${md}`,
-          amountEur: -(facilityUpkeep + opsCost + scoutWagesWeekly),
+          amountEur: -(facilityUpkeep + opsCost + scoutWagesWeekly + clubStaffWagesWeekly),
         });
 
         // Weekly bank loan installments
@@ -1950,6 +1988,309 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
       if (ac) ac.recentForm = [...(ac.recentForm ?? []), aRes].slice(-5);
     }
 
+    // Tick calendar-based facility & stadium sector construction projects
+    const remainingConstructionProjects: typeof state.constructionProjects = [];
+    for (const rawProj of state.constructionProjects) {
+      const nextRem = rawProj.remainingWeeks - 1;
+      if (nextRem <= 0 && userClubRef) {
+        if (rawProj.targetType === 'STADIUM_SECTOR' && rawProj.sectorId) {
+          const sectors = { ...ensureStadiumSectors(userClubRef) };
+          sectors[rawProj.sectorId] = rawProj.toLevel;
+          userClubRef.stadiumSectors = sectors;
+          userClubRef.stadiumCapacity = computeTotalSectorCapacity(sectors);
+          userClubRef.facilities = {
+            ...userClubRef.facilities,
+            stadium: computeEquivalentStadiumLevel(sectors),
+          };
+          applyConstructionCompleteFanBoost(userClubRef, true, rawProj.label);
+        } else if (rawProj.targetType === 'PITCH') {
+          userClubRef.pitchQuality = rawProj.toLevel;
+          applyConstructionCompleteFanBoost(userClubRef, false, rawProj.label);
+        } else if (rawProj.targetType === 'CAMPUS_BUILDING' && rawProj.buildingId) {
+          const buildings = { ...ensureClubCampusBuildings(userClubRef) };
+          buildings[rawProj.buildingId] = rawProj.toLevel;
+          userClubRef.campusBuildings = buildings;
+          const campus = CAMPUS_BUILDING_META[rawProj.buildingId].campus;
+          const eqLv = computeEquivalentCampusLevel(buildings, campus);
+          const facField =
+            campus === 'TRAINING' ? 'training' : campus === 'ACADEMY' ? 'academy' : 'commercial';
+          userClubRef.facilities = {
+            ...userClubRef.facilities,
+            [facField]: eqLv,
+          };
+          applyConstructionCompleteFanBoost(userClubRef, false, rawProj.label);
+        } else if (rawProj.targetType === 'FACILITY' && rawProj.facilityKey) {
+          const fk = rawProj.facilityKey;
+          if (fk === 'stadium') {
+            userClubRef.stadiumCapacity = computeNextStadiumCapacity(
+              userClubRef.stadiumCapacity ?? 15_000,
+              rawProj.fromLevel
+            );
+          }
+          userClubRef.facilities = {
+            ...userClubRef.facilities,
+            [fk]: rawProj.toLevel,
+          };
+          applyConstructionCompleteFanBoost(userClubRef, false, rawProj.label);
+        }
+        generatedNews.push({
+          id: `news-proj-done-${rawProj.id}`,
+          season: state.season,
+          matchday: nextMatchdayNum,
+          category: 'CLUB',
+          title: `PROYEK RAMPUNG: ${rawProj.label} Resmi Dibuka!`,
+          body: `Pembangunan ${rawProj.label} telah selesai sesuai jadwal kalender (${rawProj.totalWeeks} pekan). Fasilitas kini aktif penuh dan disambut antusias oleh suporter!`,
+          isBreaking: true,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      } else {
+        remainingConstructionProjects.push({ ...rawProj, remainingWeeks: Math.max(1, nextRem) });
+      }
+    }
+
+    // Tick Position Retraining Programs (powered by Tactical & Video Analysis Hub)
+    const remainingPositionPrograms: typeof state.positionTrainingPrograms = [];
+    for (const prog of state.positionTrainingPrograms) {
+      const targetPlayer = allPlayersList.find(
+        (p) => p.id === prog.playerId && p.clubId === state.userClubId
+      );
+      if (!targetPlayer) continue;
+      const nextRem = prog.remainingWeeks - 1;
+      if (nextRem <= 0) {
+        if (
+          targetPlayer.position !== prog.targetPosition &&
+          !targetPlayer.secondaryPositions.includes(prog.targetPosition)
+        ) {
+          targetPlayer.secondaryPositions = [
+            ...targetPlayer.secondaryPositions,
+            prog.targetPosition,
+          ];
+        }
+        targetPlayer.adaptability = Math.min(98, targetPlayer.adaptability + 2);
+        generatedNews.push({
+          id: `news-retrain-done-${prog.id}`,
+          season: state.season,
+          matchday: nextMatchdayNum,
+          category: 'CLUB',
+          title: `LATIHAN POSISI SELESAI: ${targetPlayer.name} Fasih di ${prog.targetPosition}!`,
+          body: `${targetPlayer.name} telah menyelesaikan program latihan posisi alternatif (${prog.totalWeeks} pekan) dan kini memiliki posisi sekunder ${prog.targetPosition} (Adaptability +2).`,
+          isBreaking: false,
+          read: false,
+          relatedPlayerId: targetPlayer.id,
+          relatedClubId: state.userClubId ?? undefined,
+        });
+      } else {
+        remainingPositionPrograms.push({ ...prog, remainingWeeks: Math.max(1, nextRem) });
+      }
+    }
+
+    // Simulate lightweight U-21 Development League for user's current domestic league
+    const staffEffectsMd = getClubStaffEffects(state.clubStaff);
+    let nextYouthLeague = state.youthLeague;
+    let nextYouthProspectsMd = state.youthProspects;
+    if (nextYouthLeague && userClubRef) {
+      const u21AssignedSet = new Set(state.u21AssignedPlayerIds);
+      const u21Seniors = allPlayersList.filter(
+        (p) => p.clubId === userClubRef.id && p.age <= 21 && u21AssignedSet.has(p.id)
+      );
+      const ylRes = simulateYouthLeagueMatchday(
+        nextYouthLeague,
+        md,
+        clubsById,
+        userClubRef.id,
+        nextYouthProspectsMd,
+        u21Seniors,
+        staffEffectsMd.headOfYouthOvr
+      );
+      nextYouthLeague = ylRes.nextYouthLeague;
+      nextYouthProspectsMd = ylRes.nextProspects;
+      for (const hl of ylRes.highlights) {
+        generatedNews.push({
+          id: `news-u21-${md}-${Math.random().toString(36).slice(2, 7)}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: hl.title,
+          body: hl.body,
+          isBreaking: ylRes.userWonTitle,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      }
+      if (ylRes.userWonTitle) {
+        userClubRef.fanHappiness = Math.min(100, (userClubRef.fanHappiness ?? 68) + 6);
+      }
+    }
+
+    // Commercial Director Auto-Accept Sponsors delegation (if enabled & Commercial Director hired)
+    let nextSponsorContractsMd = state.sponsorContracts;
+    if (
+      userClubRef &&
+      state.clubStaff.COMMERCIAL_DIRECTOR &&
+      state.staffAutomation.commercialAutoAcceptSponsors
+    ) {
+      const strat = state.staffAutomation.commercialSponsorStrategy;
+      const stratIdx = strat === 'SAFE' ? 0 : strat === 'BALANCED' ? 1 : 2;
+      const userLeagueRef = state.leagues.find((l) => l.id === userClubRef.leagueId);
+      const userCountryRef = getCountryByLeagueId(userClubRef.leagueId);
+      const tier1LeagueRef = state.leagues.find((l) => l.id === userCountryRef.tier1LeagueId);
+      const updatedContracts = { ...nextSponsorContractsMd };
+      let autoSignedSponsors = 0;
+      for (const slot of ALL_SPONSOR_SLOTS) {
+        if (updatedContracts[slot]) continue;
+        if (!isSponsorSlotUnlocked(userClubRef, slot)) continue;
+        const offers = generateSponsorOffersForSlot(
+          userClubRef,
+          slot,
+          trophyCount,
+          state.season,
+          seasonNumber,
+          clubRankMultById.get(userClubRef.id) ?? 1.0,
+          userLeagueRef?.name,
+          tier1LeagueRef?.name,
+          undefined,
+          staffEffectsMd.commercialSponsorMult
+        );
+        const pick = offers[stratIdx] ?? offers[0];
+        if (pick) {
+          updatedContracts[slot] = { ...pick, signedSeason: state.season };
+          autoSignedSponsors += 1;
+        }
+      }
+      if (autoSignedSponsors > 0) {
+        nextSponsorContractsMd = updatedContracts;
+        generatedNews.push({
+          id: `news-comm-auto-${md}`,
+          season: state.season,
+          matchday: md,
+          category: 'CLUB',
+          title: `Direktur Komersial Menandatangani ${autoSignedSponsors} Kontrak Sponsor`,
+          body: `${state.clubStaff.COMMERCIAL_DIRECTOR.name} (OVR ${state.clubStaff.COMMERCIAL_DIRECTOR.ovr}) otomatis mengamankan ${autoSignedSponsors} slot sponsor kosong dengan strategi ${strat}.`,
+          isBreaking: false,
+          read: false,
+          relatedClubId: userClubRef.id,
+        });
+      }
+    }
+
+    // Director of Football Auto-Handle Transfer delegation (during open windows, when enabled & DoF hired)
+    if (
+      userClubRef &&
+      state.clubStaff.DIRECTOR_OF_FOOTBALL &&
+      state.staffAutomation.dofAutoTransfer &&
+      isTransferWindowOpen(md, state.season) &&
+      !state.ffpEmbargoActive
+    ) {
+      const dof = state.clubStaff.DIRECTOR_OF_FOOTBALL;
+      const userSquadNow = allPlayersList.filter((p) => p.clubId === userClubRef.id);
+      const maxSpend = Math.floor(
+        userClubRef.budget * (state.staffAutomation.dofMaxBudgetSharePct / 100)
+      );
+      // 1) Auto-accept strong incoming offers for transfer-listed players
+      if (state.staffAutomation.dofAutoSellListed && userSquadNow.length > 22) {
+        const listedSet = new Set(state.transferListedIds);
+        for (const off of nextIncomingOffers) {
+          if (
+            off.status === 'PENDING' &&
+            off.offerType !== 'LOAN' &&
+            listedSet.has(off.playerId) &&
+            off.offerFeeEur >= off.marketValueEur * 0.92
+          ) {
+            const pl = allPlayersList.find((p) => p.id === off.playerId && p.clubId === userClubRef.id);
+            if (!pl) continue;
+            off.status = 'ACCEPTED';
+            userClubRef.budget += off.offerFeeEur;
+            pl.clubId = off.fromClubId === 'external-abroad' ? null : off.fromClubId;
+            newLedgerEntries.push({
+              id: `fin-dof-sell-${md}-${pl.id}`,
+              season: state.season,
+              matchday: md,
+              category: 'TRANSFER_OUT',
+              label: `Jual Pemain: ${pl.name} (DoF)`,
+              amountEur: off.offerFeeEur,
+            });
+            generatedNews.push({
+              id: `news-dof-sell-${md}-${pl.id}`,
+              season: state.season,
+              matchday: md,
+              category: 'TRANSFER',
+              title: `DoF Menjual ${pl.name} ke ${off.fromClubName}`,
+              body: `${dof.name} (OVR ${dof.ovr}) menerima tawaran bagus untuk pemain daftar jual ${pl.name}.`,
+              isBreaking: false,
+              read: false,
+              relatedPlayerId: pl.id,
+            });
+            break;
+          }
+        }
+      }
+      // 2) Auto-buy 1 urgent-need player per open window week if budget allows
+      if (maxSpend >= 150_000 && userSquadNow.length < 30 && md % 2 === 1) {
+        const needs = analyzeSquadNeeds(userSquadNow);
+        const foreignLimit = getForeignPlayerLimit(userClubRef.leagueId);
+        const curForeign = userSquadNow.filter((p) =>
+          isForeignPlayer(p.nationality, userClubRef.leagueId)
+        ).length;
+        const avgTop11 =
+          userSquadNow.length > 0
+            ? [...userSquadNow]
+                .sort((a, b) => b.overall - a.overall)
+                .slice(0, 11)
+                .reduce((s, p) => s + p.overall, 0) / Math.min(11, userSquadNow.length)
+            : userClubRef.reputation;
+        const target = allPlayersList
+          .filter((p) => {
+            if (!p.clubId || p.clubId === userClubRef.id || p.loanInfo) return false;
+            if (p.overall < Math.round(avgTop11) - 1 || p.overall > userClubRef.reputation + 9) return false;
+            if (isForeignPlayer(p.nationality, userClubRef.leagueId) && curForeign >= foreignLimit) {
+              return false;
+            }
+            const seller = clubsById.get(p.clubId);
+            if (!seller) return false;
+            const ask = computeSellerAskingPriceEur(p, seller, staffEffectsMd.dofBuyDiscountMult);
+            return ask <= maxSpend && p.wage <= userClubRef.wageBudget * 0.18;
+          })
+          .sort((a, b) => {
+            const aUrg = needs.urgentPositions.has(a.position) ? 10 : needs.neededPositions.has(a.position) ? 5 : 0;
+            const bUrg = needs.urgentPositions.has(b.position) ? 10 : needs.neededPositions.has(b.position) ? 5 : 0;
+            return b.overall + bUrg - (a.overall + aUrg);
+          })[0];
+
+        if (target && target.clubId) {
+          const seller = clubsById.get(target.clubId);
+          if (seller) {
+            const fee = computeSellerAskingPriceEur(target, seller, staffEffectsMd.dofBuyDiscountMult);
+            if (userClubRef.budget >= fee) {
+              userClubRef.budget -= fee;
+              seller.budget += fee;
+              target.clubId = userClubRef.id;
+              target.contractYears = 3;
+              newLedgerEntries.push({
+                id: `fin-dof-buy-${md}-${target.id}`,
+                season: state.season,
+                matchday: md,
+                category: 'TRANSFER_IN',
+                label: `Beli Pemain: ${target.name} (DoF)`,
+                amountEur: -fee,
+              });
+              generatedNews.push({
+                id: `news-dof-buy-${md}-${target.id}`,
+                season: state.season,
+                matchday: md,
+                category: 'TRANSFER',
+                title: `REKRUTAN DoF: ${target.name} (${target.position}, OVR ${target.overall})`,
+                body: `Direktur Sepak Bola ${dof.name} mendatangkan ${target.name} dari ${seller.name} untuk menambal kebutuhan skuad.`,
+                isBreaking: true,
+                read: false,
+                relatedPlayerId: target.id,
+              });
+            }
+          }
+        }
+      }
+    }
+
     const clubIdByNameMd = new Map(aiClubsList.map((c) => [c.name, c.id]));
     const nextClubTransferArchive = appendTransfersToArchive(
       state.clubTransferArchive,
@@ -1983,6 +2324,11 @@ export const createMatchdaySlice: StateCreator<GameState, [], [], SlicePick> = (
       pendingTransfers: remainingPendingTransfers,
       registeredForeignIds: nextRegForeignForPending,
       recentlySignedPlayers: nextRecentlySigned,
+      constructionProjects: remainingConstructionProjects,
+      positionTrainingPrograms: remainingPositionPrograms,
+      youthLeague: nextYouthLeague,
+      youthProspects: nextYouthProspectsMd,
+      sponsorContracts: nextSponsorContractsMd,
       financeLedger: [...newLedgerEntries.reverse(), ...state.financeLedger].slice(0, 120),
       transferNews: [...executedPendingNews, ...aiNews, ...state.transferNews].slice(0, 350),
       newsItems: [...generatedNews, ...state.newsItems].slice(0, 80),

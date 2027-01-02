@@ -1,66 +1,91 @@
 'use client';
 
+import { useState } from 'react';
 import {
-  ArrowUpCircle,
-  Building2,
+  Briefcase,
   Dumbbell,
   GraduationCap,
-  ShoppingBag,
   Trash2,
   UserPlus,
 } from 'lucide-react';
 import { CountryFlag } from '@/components/CountryFlag';
+import { ClubStaffPanel } from '@/components/club/ClubStaffPanel';
+import { PositionRetrainingPanel } from '@/components/club/PositionRetrainingPanel';
+import { YouthLeaguePanel } from '@/components/club/YouthLeaguePanel';
 import {
-  getClubCommercialLevel,
-  getCommercialRevenueMultiplier,
-} from '@/lib/engine/europeanEconomyEngine';
-import {
-  computeNextStadiumCapacity,
-  getFacilityUpgradeCost,
   MAX_ACADEMY_SIZE,
-  MAX_FACILITY_LEVEL,
-  MAX_STADIUM_CAPACITY,
-  type FacilityKey,
   type TrainingFocus,
   type YouthProspect,
 } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
-import type { Club, CurrencyCode, LanguageCode } from '@/lib/types/game';
-import { formatMoney } from '@/lib/utils/currency';
+import type {
+  Club,
+  ClubStaffMember,
+  CurrencyCode,
+  LanguageCode,
+  Player,
+  Position,
+  PositionTrainingProgram,
+  StaffAutomationConfig,
+  StaffRole,
+  YouthLeagueState,
+} from '@/lib/types/game';
 
 interface ClubOperationsTabProps {
   language: LanguageCode;
   currency: CurrencyCode;
-  season: string;
   userClub: Club;
+  clubs: Club[];
+  squad: Player[];
   trainingFocus: TrainingFocus;
   youthProspects: YouthProspect[];
-  expectedFans: number;
-  weeklyMerchandise: number;
+  youthLeague: YouthLeagueState | null;
+  u21AssignedPlayerIds: string[];
+  positionTrainingPrograms: PositionTrainingProgram[];
+  clubStaff: Partial<Record<StaffRole, ClubStaffMember>>;
+  availableStaff: ClubStaffMember[];
+  staffAutomation: StaffAutomationConfig;
   onSetTrainingFocus: (focus: TrainingFocus) => void;
-  onUpgradeFacility: (key: FacilityKey) => void;
+  onStartPositionTraining: (playerId: string, targetPos: Position) => void;
+  onCancelPositionTraining: (programId: string) => void;
   onPromoteYouth: (prospectId: string) => void;
   onReleaseYouth: (prospectId: string) => void;
+  onToggleU21Assign: (playerId: string) => void;
+  onHireStaff: (staffId: string) => void;
+  onFireStaff: (role: StaffRole) => void;
+  onSetStaffAutomation: (patch: Partial<StaffAutomationConfig>) => void;
 }
 
 export function ClubOperationsTab({
   language,
   currency,
-  season,
   userClub,
+  clubs,
+  squad,
   trainingFocus,
   youthProspects,
-  expectedFans,
-  weeklyMerchandise,
+  youthLeague,
+  u21AssignedPlayerIds,
+  positionTrainingPrograms,
+  clubStaff,
+  availableStaff,
+  staffAutomation,
   onSetTrainingFocus,
-  onUpgradeFacility,
+  onStartPositionTraining,
+  onCancelPositionTraining,
   onPromoteYouth,
   onReleaseYouth,
+  onToggleU21Assign,
+  onHireStaff,
+  onFireStaff,
+  onSetStaffAutomation,
 }: ClubOperationsTabProps) {
   const t = getT(language);
   const cl = t.club;
   const sq = t.squad;
-  const locale = language === 'en' ? 'en-US' : 'id-ID';
+  const isEn = language === 'en';
+  const [subView, setSubView] = useState<'training' | 'academy' | 'staff'>('training');
+  const hiredStaffCount = Object.values(clubStaff).filter(Boolean).length;
 
   const trainingOptions: { id: TrainingFocus; title: string; desc: string }[] = [
     { id: 'BALANCED', title: cl.trainingBalanced, desc: cl.trainingBalancedDesc },
@@ -70,95 +95,74 @@ export function ClubOperationsTab({
     { id: 'TACTICS', title: cl.trainingTactics, desc: cl.trainingTacticsDesc },
   ];
 
-  const commercialLv = getClubCommercialLevel(userClub);
-  const stadiumCap = userClub.stadiumCapacity ?? 15000;
-
-  const facilityCards: {
-    key: FacilityKey;
-    title: string;
-    icon: typeof Building2;
-    level: number;
-    benefit: string;
-    nextPreview?: string;
-  }[] = [
-    {
-      key: 'stadium',
-      title: cl.facStadium,
-      icon: Building2,
-      level: userClub.facilities.stadium,
-      benefit: cl.facStadiumBenefit
-        .replace('{cap}', stadiumCap.toLocaleString(locale))
-        .replace('{max}', MAX_STADIUM_CAPACITY.toLocaleString(locale))
-        .replace('{fans}', expectedFans.toLocaleString(locale)),
-      nextPreview:
-        userClub.facilities.stadium < MAX_FACILITY_LEVEL
-          ? cl.facStadiumNext
-              .replace('{next}', String(userClub.facilities.stadium + 1))
-              .replace(
-                '{cap}',
-                computeNextStadiumCapacity(stadiumCap, userClub.facilities.stadium).toLocaleString(
-                  locale
-                )
-              )
-          : undefined,
-    },
-    {
-      key: 'training',
-      title: cl.facTraining,
-      icon: Dumbbell,
-      level: userClub.facilities.training,
-      benefit: cl.facTrainingBenefit
-        .replace('{rec}', String(15 + Math.round(userClub.facilities.training * 1.15)))
-        .replace('{dev}', String(4 + userClub.facilities.training)),
-      nextPreview:
-        userClub.facilities.training < MAX_FACILITY_LEVEL
-          ? cl.facTrainingNext
-              .replace('{next}', String(userClub.facilities.training + 1))
-              .replace('{rec}', String(15 + Math.round((userClub.facilities.training + 1) * 1.15)))
-          : undefined,
-    },
-    {
-      key: 'academy',
-      title: cl.facAcademy,
-      icon: GraduationCap,
-      level: userClub.facilities.academy,
-      benefit: cl.facAcademyBenefit
-        .replace('{min}', String(Math.round(58 + (userClub.facilities.academy - 1) * 1.05)))
-        .replace('{max}', String(Math.round(66 + (userClub.facilities.academy - 1) * 1.1)))
-        .replace('{wk}', (0.5 + (userClub.facilities.academy - 1) * 0.45).toFixed(1)),
-      nextPreview:
-        userClub.facilities.academy < MAX_FACILITY_LEVEL
-          ? cl.facAcademyNext.replace('{next}', String(userClub.facilities.academy + 1))
-          : undefined,
-    },
-    {
-      key: 'commercial',
-      title: cl.facCommercial,
-      icon: ShoppingBag,
-      level: commercialLv,
-      benefit: cl.facCommercialBenefit
-        .replace('{mult}', getCommercialRevenueMultiplier(commercialLv).toFixed(2))
-        .replace('{rev}', formatMoney(weeklyMerchandise, currency, true)),
-      nextPreview:
-        commercialLv < MAX_FACILITY_LEVEL
-          ? cl.facCommercialNext
-              .replace('{next}', String(commercialLv + 1))
-              .replace('{mult}', getCommercialRevenueMultiplier(commercialLv + 1).toFixed(2))
-          : undefined,
-    },
-  ];
-
-  const usedUpgrades = (['stadium', 'training', 'academy', 'commercial'] as FacilityKey[]).filter(
-    (k) => userClub.facilityUpgradedSeason?.[k] === season
-  ).length;
-
   const sortedProspects = [...youthProspects].sort(
     (a, b) => b.potential - a.potential || b.overall - a.overall
   );
 
   return (
-    <div className="space-y-5">
-      {/* Weekly Training Focus */}
+    <div className="space-y-4">
+      {/* 3 Sub-View Pills: Training & Retraining | Academy & U-21 League | Club Staff */}
+      <div className="flex flex-wrap gap-1.5">
+        {(
+          [
+            {
+              id: 'training',
+              label: isEn ? 'Training & Retraining' : 'Latihan & Posisi',
+              icon: Dumbbell,
+            },
+            {
+              id: 'academy',
+              label: isEn
+                ? `Academy & U-21 League (${youthProspects.length})`
+                : `Akademi & Liga U-21 (${youthProspects.length})`,
+              icon: GraduationCap,
+            },
+            {
+              id: 'staff',
+              label: isEn
+                ? `Club Staff (${hiredStaffCount}/8)`
+                : `Staf Klub (${hiredStaffCount}/8)`,
+              icon: Briefcase,
+            },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const active = subView === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSubView(item.id)}
+              className={`px-3 py-1.5 text-xs font-mono font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-emerald-600 dark:border-emerald-500'
+                  : 'bg-white dark:bg-[#13161B] border-[#CBD5E1] dark:border-zinc-800 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-50 dark:hover:bg-zinc-800'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {subView === 'staff' && (
+        <ClubStaffPanel
+          language={language}
+          currency={currency}
+          userClub={userClub}
+          clubStaff={clubStaff}
+          availableStaff={availableStaff}
+          staffAutomation={staffAutomation}
+          onHireStaff={onHireStaff}
+          onFireStaff={onFireStaff}
+          onSetAutomation={onSetStaffAutomation}
+        />
+      )}
+
+      {subView === 'training' && (
+        <>
+          {/* Weekly Training Focus */}
       <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
         <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-zinc-100">
           {cl.trainingTitle} ({cl.facTraining} Lv.{userClub.facilities.training})
@@ -192,107 +196,33 @@ export function ClubOperationsTab({
         </div>
       </section>
 
-      {/* Club Facilities */}
-      <section className="space-y-3">
-        <div className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div>
-            <span className="font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-zinc-100">
-              {cl.facilitiesTitle}
-            </span>
-            <span className="text-[#475569] dark:text-zinc-400 ml-2">{cl.facilitiesLimitHint}</span>
-          </div>
-          <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-            {cl.facilitiesUsedSeason.replace('{used}', String(usedUpgrades))}
-          </span>
-        </div>
+      {/* Position Retraining Program (Tactical & Video Analysis Hub) */}
+      <PositionRetrainingPanel
+        language={language}
+        userClub={userClub}
+        squad={squad}
+        programs={positionTrainingPrograms}
+        onStartRetrain={onStartPositionTraining}
+        onCancelRetrain={onCancelPositionTraining}
+      />
+        </>
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          {facilityCards.map((fc) => {
-            const Icon = fc.icon;
-            const cost = getFacilityUpgradeCost(fc.key, fc.level);
-            const upgradedThisSeason = userClub.facilityUpgradedSeason?.[fc.key] === season;
-            const canAfford = cost !== null && userClub.budget >= cost && !upgradedThisSeason;
-            const pct = Math.min(100, Math.round((fc.level / MAX_FACILITY_LEVEL) * 100));
+      {subView === 'academy' && (
+        <>
+          <YouthLeaguePanel
+            language={language}
+            userClub={userClub}
+            clubs={clubs}
+            squad={squad}
+            youthProspects={youthProspects}
+            youthLeague={youthLeague}
+            u21AssignedPlayerIds={u21AssignedPlayerIds}
+            headOfYouth={clubStaff.HEAD_OF_YOUTH}
+            onToggleU21Assign={onToggleU21Assign}
+          />
 
-            return (
-              <div
-                key={fc.key}
-                className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 font-bold text-sm text-[#0F172A] dark:text-white">
-                      <Icon className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      <span>{fc.title}</span>
-                    </div>
-                    <span className="font-mono font-black text-xs px-2 py-0.5 bg-slate-100 dark:bg-zinc-800 text-[#0F172A] dark:text-zinc-100 tabular-nums shrink-0">
-                      Lv.{fc.level}/{MAX_FACILITY_LEVEL}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div
-                      className="h-2 w-full bg-slate-200 dark:bg-zinc-800 overflow-hidden"
-                      role="progressbar"
-                      aria-valuenow={fc.level}
-                      aria-valuemin={1}
-                      aria-valuemax={MAX_FACILITY_LEVEL}
-                      aria-label={fc.title}
-                    >
-                      <div
-                        className="h-full bg-[#059669] transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[10px] font-mono text-[#475569] dark:text-zinc-400 tabular-nums">
-                      <span>Lv.1</span>
-                      <span>{pct}%</span>
-                      <span>Lv.{MAX_FACILITY_LEVEL}</span>
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-[#475569] dark:text-zinc-300 leading-relaxed">
-                    {fc.benefit}
-                  </p>
-                  {fc.nextPreview && (
-                    <p className="text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
-                      {fc.nextPreview}
-                    </p>
-                  )}
-                </div>
-
-                {cost !== null ? (
-                  upgradedThisSeason ? (
-                    <div className="text-center py-2 px-2 text-[11px] font-mono font-bold text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30">
-                      {cl.upgradedThisSeason}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onUpgradeFacility(fc.key)}
-                      disabled={!canAfford}
-                      className="w-full min-h-[38px] py-2 bg-[#0F172A] hover:bg-[#1E293B] dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <ArrowUpCircle className="w-3.5 h-3.5" />
-                      <span>
-                        {cl.upgradeToBtn
-                          .replace('{next}', String(fc.level + 1))
-                          .replace('{cost}', formatMoney(cost, currency))}
-                      </span>
-                    </button>
-                  )
-                ) : (
-                  <div className="text-center py-2 text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20">
-                    {cl.maxLevelBadge}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* Youth Academy (with Country Flags on every prospect!) */}
+          {/* Youth Academy (with Country Flags & U-21 League Stats!) */}
       <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden">
         <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-zinc-100">
@@ -349,6 +279,11 @@ export function ClubOperationsTab({
                         <span>
                           {sq.adpShort} {y.adaptability}
                         </span>
+                        {y.youthStats && y.youthStats.appearances > 0 && (
+                          <span className="text-sky-700 dark:text-sky-400 font-bold">
+                            U21: {y.youthStats.appearances}M {y.youthStats.goals}G {y.youthStats.assists}A ({y.youthStats.avgRating.toFixed(1)})
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -450,6 +385,8 @@ export function ClubOperationsTab({
           </>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }

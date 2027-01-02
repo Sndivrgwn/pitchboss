@@ -1,3 +1,4 @@
+import { ECONOMY_BALANCE } from '@/lib/constants/economyBalance';
 import {
   getCountryByLeagueId,
   getLeagueTierNumber,
@@ -44,6 +45,13 @@ export interface YouthProspect {
   overall: number;
   potential: number;
   stats: Player['stats'];
+  /** Live U-21 Development League seasonal stats */
+  youthStats?: {
+    appearances: number;
+    goals: number;
+    assists: number;
+    avgRating: number;
+  };
 }
 
 export interface TransferNegotiationResult {
@@ -160,17 +168,22 @@ export function getFreeAgentSigningBonusEur(player: Player): number {
  *   are priced at 2.45x - 3.00x Market Value so hoarding superstars requires genuine mega-bids!
  * - Expiring contracts (<= 1 yr) or unhappy/striking players reduce the asking price realistically.
  */
-export function computeSellerAskingPriceEur(player: Player, sellerClub: Club): number {
+export function computeSellerAskingPriceEur(
+  player: Player,
+  sellerClub: Club,
+  dofBuyDiscountMult = 1.0
+): number {
   const isStarter = Object.values(sellerClub.tactics.lineup).includes(player.id);
   const isYoungStar = player.age <= 24 && (player.overall >= 74 || player.potential >= 84);
   const isEliteStar = player.overall >= 80;
 
-  let roleMult = 1.15;
+  const tr = ECONOMY_BALANCE.transfers;
+  let roleMult: number = tr.squadPlayerMult;
   if (isStarter) {
     if ((isEliteStar || isYoungStar) && player.contractYears >= 2) {
-      roleMult = player.overall >= 86 ? 2.85 : 2.55;
+      roleMult = player.overall >= 86 ? tr.superstarMult : tr.keyStarMult;
     } else {
-      roleMult = 2.05;
+      roleMult = tr.starterMult;
     }
   }
 
@@ -189,14 +202,21 @@ export function computeSellerAskingPriceEur(player: Player, sellerClub: Club): n
     return Math.max(25_000, Math.round(player.ambition.agreedAskingPriceEur / 5_000) * 5_000);
   }
 
-  const combinedMult = Math.min(3.4, Math.max(0.7, roleMult * contractFactor * sellerFinancialFactor * unhappyDiscount));
+  const combinedMult = Math.min(
+    tr.maxCombinedMult,
+    Math.max(0.7, roleMult * contractFactor * sellerFinancialFactor * unhappyDiscount)
+  );
   // Wonderkid potential premium: clubs protect young high-potential stars so they can't be sniped cheaply
   const potGap = Math.max(0, player.potential - player.overall);
   const wonderkidPremium =
     player.age <= 23 && player.potential >= 80 && potGap >= 4
       ? 1 + Math.min(0.55, potGap * 0.045 + (player.potential >= 88 ? 0.15 : 0))
       : 1.0;
-  const raw = player.marketValue * combinedMult * wonderkidPremium;
+  const raw =
+    player.marketValue *
+    combinedMult *
+    wonderkidPremium *
+    Math.max(0.82, Math.min(1.0, dofBuyDiscountMult));
   const step = raw >= 10_000_000 ? 100_000 : 5_000;
   return Math.max(25_000, Math.round(raw / step) * step);
 }
@@ -453,7 +473,8 @@ export function generateIncomingOffersForUserClub(
   existingOffers: IncomingTransferOffer[],
   season: string,
   matchday: number,
-  transferListedIds: string[] = []
+  transferListedIds: string[] = [],
+  dofSellBonusMult = 1.0
 ): { offers: IncomingTransferOffer[]; news: ClubNewsItem[] } {
   if (!isTransferWindowOpen(matchday, season)) return { offers: [], news: [] };
 
@@ -602,7 +623,8 @@ export function generateIncomingOffersForUserClub(
       fromClubId = buyer.id;
       fromClubName = buyer.name;
       fromLeagueName = leagueNameMap.get(buyer.leagueId) ?? 'Liga Asia';
-      const baseMult = isListed ? 0.84 + Math.random() * 0.24 : 0.9 + Math.random() * 0.25;
+      const sellMult = Math.max(1.0, Math.min(1.2, dofSellBonusMult));
+      const baseMult = (isListed ? 0.84 + Math.random() * 0.24 : 0.9 + Math.random() * 0.25) * sellMult;
       offerFeeEur = Math.max(
         20_000,
         Math.min(
@@ -622,7 +644,8 @@ export function generateIncomingOffersForUserClub(
       fromClubId = EXTERNAL_CLUB_ID;
       fromClubName = ext.name;
       fromLeagueName = ext.league;
-      const baseMult = isListed ? 0.88 + Math.random() * 0.24 : 0.95 + Math.random() * 0.25;
+      const sellMultExt = Math.max(1.0, Math.min(1.2, dofSellBonusMult));
+      const baseMult = (isListed ? 0.88 + Math.random() * 0.24 : 0.95 + Math.random() * 0.25) * sellMultExt;
       offerFeeEur = Math.max(
         25_000,
         Math.round((target.marketValue * baseMult) / 5000) * 5000

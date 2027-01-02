@@ -18,7 +18,9 @@ import {
   type ActiveUserMatch,
 } from '@/lib/competition/activeMatchResolver';
 import {
+  computeMatchBonusMotivationWeight,
   estimateMatchAttendance,
+  getClubStaffEffects,
   getForeignQuotaRules,
   MIN_SQUAD_SIZE,
   type TicketCompetitionType,
@@ -163,6 +165,22 @@ function MatchdaySession({
     };
   }, []);
 
+  const matchBonusConfig = useGameStore((s) => s.matchBonusConfig);
+  const constructionProjects = useGameStore((s) => s.constructionProjects);
+  const clubStaff = useGameStore((s) => s.clubStaff);
+  const staffFx = getClubStaffEffects(clubStaff);
+  const userStaffBonus = {
+    assistantWeight: staffFx.assistantMatchWeight,
+    gkBonus: staffFx.gkMatchBonus,
+    injuryRiskMult: staffFx.physioInjuryRiskMult,
+  };
+  const homeStaffBonus = userSide === 'HOME' ? userStaffBonus : undefined;
+  const awayStaffBonus = userSide === 'AWAY' ? userStaffBonus : undefined;
+  const userBonusWeight = computeMatchBonusMotivationWeight(matchBonusConfig);
+  const homeMatchBonusWeight = userSide === 'HOME' ? userBonusWeight : 0;
+  const awayMatchBonusWeight = userSide === 'AWAY' ? userBonusWeight : 0;
+  const homeStadiumProjects = userSide === 'HOME' ? constructionProjects : undefined;
+
   // Simulation interval with shallow clone
   useEffect(() => {
     if (!running) return;
@@ -181,6 +199,11 @@ function MatchdaySession({
         firstLegAggregate,
         aiAutoSubsHome: userSide !== 'HOME',
         aiAutoSubsAway: userSide !== 'AWAY',
+        homeMatchBonusWeight,
+        awayMatchBonusWeight,
+        homeStadiumProjects,
+        homeStaffBonus,
+        awayStaffBonus,
         language,
       });
       matchStateRef.current = clone;
@@ -322,6 +345,11 @@ function MatchdaySession({
         firstLegAggregate,
         aiAutoSubsHome: true,
         aiAutoSubsAway: true,
+        homeMatchBonusWeight,
+        awayMatchBonusWeight,
+        homeStadiumProjects,
+        homeStaffBonus,
+        awayStaffBonus,
         language,
       });
     }

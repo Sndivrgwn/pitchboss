@@ -363,46 +363,46 @@ export function generateAvailableScouts(season = '2025/2026'): Scout[] {
     1: {
       judgingMin: 45,
       judgingMax: 55,
-      feeMin: 250_000,
-      feeMax: 650_000,
-      wageMin: 2_500,
-      wageMax: 5_500,
+      feeMin: 35_000,
+      feeMax: 90_000,
+      wageMin: 800,
+      wageMax: 1_800,
       regionIndices: [0, 1, 2],
     },
     2: {
       judgingMin: 58,
       judgingMax: 68,
-      feeMin: 1_200_000,
-      feeMax: 2_800_000,
-      wageMin: 8_000,
-      wageMax: 15_000,
+      feeMin: 160_000,
+      feeMax: 380_000,
+      wageMin: 2_200,
+      wageMax: 4_500,
       regionIndices: [0, 1, 2, 3],
     },
     3: {
       judgingMin: 71,
       judgingMax: 80,
-      feeMin: 5_000_000,
-      feeMax: 12_000_000,
-      wageMin: 22_000,
-      wageMax: 38_000,
+      feeMin: 600_000,
+      feeMax: 1_500_000,
+      wageMin: 5_500,
+      wageMax: 10_500,
       regionIndices: [1, 2, 3, 8, 9, 11, 13, 14],
     },
     4: {
       judgingMin: 83,
       judgingMax: 90,
-      feeMin: 18_000_000,
-      feeMax: 38_000_000,
-      wageMin: 55_000,
-      wageMax: 95_000,
+      feeMin: 2_000_000,
+      feeMax: 4_200_000,
+      wageMin: 12_000,
+      wageMax: 22_000,
       regionIndices: [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
     },
     5: {
       judgingMin: 92,
       judgingMax: 99,
-      feeMin: 52_000_000,
-      feeMax: 80_000_000,
-      wageMin: 125_000,
-      wageMax: 220_000,
+      feeMin: 5_000_000,
+      feeMax: 9_500_000,
+      wageMin: 25_000,
+      wageMax: 45_000,
       regionIndices: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
     },
   };
@@ -436,12 +436,13 @@ export function generateAvailableScouts(season = '2025/2026'): Scout[] {
       Math.round(cfg.judgingMin + tQuality * (cfg.judgingMax - cfg.judgingMin))
     );
     const rawFee = cfg.feeMin + tQuality * (cfg.feeMax - cfg.feeMin);
-    const step = rawFee >= 10_000_000 ? 1_000_000 : rawFee >= 1_000_000 ? 250_000 : 50_000;
+    const step = rawFee >= 1_000_000 ? 100_000 : rawFee >= 200_000 ? 25_000 : 5_000;
     const hiringFeeEur = isTopEliteSlot && judgingPotential >= 98
-      ? 80_000_000
-      : Math.min(80_000_000, Math.round(rawFee / step) * step);
+      ? 9_500_000
+      : Math.min(9_500_000, Math.round(rawFee / step) * step);
     const rawWage = cfg.wageMin + tQuality * (cfg.wageMax - cfg.wageMin);
-    const weeklyWageEur = Math.round(rawWage / 1_000) * 1_000;
+    const wageStep = rawWage >= 5_000 ? 500 : 100;
+    const weeklyWageEur = Math.round(rawWage / wageStep) * wageStep;
 
     return {
       id: `scout-${seasonSlug}-${idx + 1}`,

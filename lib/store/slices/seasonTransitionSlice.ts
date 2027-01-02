@@ -52,6 +52,7 @@ import {
 } from '@/lib/db/customDbPatch';
 import {
   advanceAcademyProspectsOneSeason,
+  advanceClubStaffOneSeason,
   applyEndOfSeasonDevelopment,
   buildCountryNamePools,
   computeDomesticMeritPaymentEur,
@@ -60,10 +61,13 @@ import {
   computeRealisticWeeklyWage,
   evaluateSponsorTarget,
   EXTERNAL_CLUB_ID,
+  generateAvailableStaffPool,
   generateDomesticCupsMatches,
   generatePreSeasonFriendlies,
+  generateYouthLeagueForUserLeague,
   generateYouthProspects,
   getAiSeasonSponsorBonus,
+  getClubStaffEffects,
   isScoutSeasonStillValid,
   maintainAnnualYouthPopulation,
   promoteProspectToPlayer,
@@ -790,6 +794,7 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
         trainingLevel: ownerClub?.facilities.training ?? 5,
         clubReputation: ownerClub?.reputation ?? 60,
         isInEliteContinental: isClubInEliteContinental,
+        isUserClub: Boolean(ownerClub && ownerClub.id === state.userClubId),
       });
 
       // Dynamic Market Value re-valuation based on new OVR, age curve, potential & last season's form
@@ -812,6 +817,29 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
     const userClubNext = clubs.find((c) => c.id === targetClubId);
     const nextSeasonLabel = incrementSeasonLabel(state.season);
 
+    // Advance Club Staff: +1 age, realistic retirement (64+), and OVR growth based on season success!
+    const lastHistEntry = nextHistory[0];
+    const staffSeasonRes = advanceClubStaffOneSeason(state.clubStaff, {
+      wonTrophy: Boolean(lastHistEntry && lastHistEntry.trophies.length > 0),
+      promoted: lastHistEntry?.outcome === 'PROMOSI',
+      topHalf: Boolean(lastHistEntry && lastHistEntry.position <= 9),
+    });
+    const staffEvolutionNews: ClubNewsItem[] = staffSeasonRes.events.map((ev, idx) => ({
+      id: `news-staff-evo-${nextSeasonLabel}-${idx}`,
+      season: nextSeasonLabel,
+      matchday: 1,
+      category: 'CLUB',
+      title: ev.title,
+      body: ev.body,
+      isBreaking: ev.type === 'RETIRED',
+      read: false,
+      relatedClubId: userClubNext?.id,
+    }));
+
+    const userNextCountryFifa = userClubNext
+      ? getCountryByLeagueId(userClubNext.leagueId).fifaCode
+      : undefined;
+
     // Persistent Youth Academy (max 20, +4/season, existing prospects age & develop, age >= 22 auto-promotes!)
     const academyPromoNews: ClubNewsItem[] = [];
     const academyPromoTransfers: TransferNewsItem[] = [];
@@ -820,7 +848,8 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
       if (switchToClubId) {
         nextSeasonProspects = generateYouthProspects(userClubNext, 4, 100);
       } else {
-        const acadRes = advanceAcademyProspectsOneSeason(state.youthProspects, userClubNext);
+        const hoyBonus = getClubStaffEffects(state.clubStaff).youthGrowthBonus;
+        const acadRes = advanceAcademyProspectsOneSeason(state.youthProspects, userClubNext, hoyBonus);
         nextSeasonProspects = acadRes.nextProspects;
         for (const grad of acadRes.autoPromoted) {
           const promotedPlayer = promoteProspectToPlayer(grad, userClubNext.id);
@@ -1256,6 +1285,18 @@ export const createSeasonTransitionSlice: StateCreator<GameState, [], [], SliceP
       fixtures,
       lastSeasonResolution: null,
       youthProspects: nextSeasonProspects,
+      clubStaff: staffSeasonRes.nextStaff,
+      availableStaff: generateAvailableStaffPool(nextSeasonLabel, userNextCountryFifa),
+      youthLeague: (() => {
+        const ul = leagues.find((l) => l.id === userClubNext?.leagueId);
+        return ul
+          ? generateYouthLeagueForUserLeague(
+              ul,
+              clubs.filter((c) => c.leagueId === ul.id),
+              nextSeasonLabel
+            )
+          : null;
+      })(),
       sponsorContracts: switchToClubId ? {} : state.sponsorContracts,
       registeredForeignIds: nextRegForeign,
       pendingTransfers: remainingPendingNextSeason,

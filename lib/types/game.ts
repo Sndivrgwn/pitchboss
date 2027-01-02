@@ -177,6 +177,141 @@ export interface DomesticCupConfig {
   formatSpec?: CompetitionFormatSpec;
 }
 
+export type StadiumSectorId =
+  | 'NORTH'
+  | 'SOUTH'
+  | 'EAST'
+  | 'WEST'
+  | 'NW'
+  | 'NE'
+  | 'SW'
+  | 'SE';
+
+export type StadiumSectors = Record<StadiumSectorId, number>;
+
+export type MatchBonusPreset = 'LOW' | 'NORMAL' | 'HIGH' | 'CUSTOM';
+
+export interface MatchBonusConfig {
+  preset: MatchBonusPreset;
+  /** % of weekly squad wage paid as win bonus (0..35) */
+  winBonusPct: number;
+  /** % of weekly squad wage paid as draw bonus (0..15) */
+  drawBonusPct: number;
+  /** % of weekly squad wage paid as clean sheet bonus (0..10) */
+  cleanSheetBonusPct: number;
+}
+
+export type CampusId = 'TRAINING' | 'ACADEMY' | 'COMMERCIAL';
+
+export type CampusBuildingId =
+  | 'TR_PITCHES'
+  | 'TR_GYM'
+  | 'TR_MEDICAL'
+  | 'TR_ANALYTICS'
+  | 'AC_PITCHES'
+  | 'AC_SCOUTING'
+  | 'AC_DORMITORY'
+  | 'AC_COACHING'
+  | 'CM_SPONSOR_HQ'
+  | 'CM_MEGASTORE'
+  | 'CM_MEDIA'
+  | 'CM_MUSEUM';
+
+export type ClubCampusBuildings = Record<CampusBuildingId, number>;
+
+export interface PositionTrainingProgram {
+  id: string;
+  playerId: string;
+  playerName: string;
+  targetPosition: Position;
+  totalWeeks: number;
+  remainingWeeks: number;
+  startedSeason: string;
+  startedMatchday: number;
+  startedDateLabel: string;
+  estimatedCompletionLabel: string;
+}
+
+export const STAFF_ROLES = [
+  'ASSISTANT_MANAGER',
+  'HEAD_OF_YOUTH',
+  'TECHNICAL_COACH',
+  'GK_COACH',
+  'FITNESS_COACH',
+  'HEAD_PHYSIO',
+  'COMMERCIAL_DIRECTOR',
+  'DIRECTOR_OF_FOOTBALL',
+] as const;
+
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+export interface ClubStaffMember {
+  id: string;
+  role: StaffRole;
+  name: string;
+  nationality: string;
+  age: number;
+  /** Staff overall rating (50..99), drives effectiveness, wage, and hiring fee */
+  ovr: number;
+  stars: 1 | 2 | 3 | 4 | 5;
+  weeklyWageEur: number;
+  hiringFeeEur: number;
+  contractYears: number;
+  specialtyId: string;
+  specialtyEn: string;
+}
+
+export interface StaffAutomationConfig {
+  /** Commercial Director auto-signs unlocked empty sponsor slots */
+  commercialAutoAcceptSponsors: boolean;
+  commercialSponsorStrategy: 'SAFE' | 'BALANCED' | 'AMBITIOUS';
+  /** Director of Football auto-signs needed players & auto-accepts fair bids for listed players */
+  dofAutoTransfer: boolean;
+  /** Max % of club budget DoF is allowed to spend on a single signing (10..60) */
+  dofMaxBudgetSharePct: number;
+  dofAutoSellListed: boolean;
+}
+
+export interface YouthMatchFixture {
+  id: string;
+  round: number;
+  /** Senior league matchday when this U-21 match is auto-simulated */
+  seniorMatchdayTrigger: number;
+  homeClubId: string;
+  awayClubId: string;
+  played: boolean;
+  homeGoals?: number;
+  awayGoals?: number;
+  userScorers?: { name: string; goals: number }[];
+}
+
+export interface YouthLeagueState {
+  season: string;
+  leagueId: string;
+  leagueName: string;
+  participantIds: string[];
+  fixtures: YouthMatchFixture[];
+  championClubId?: string;
+}
+
+export interface ConstructionProject {
+  id: string;
+  targetType: 'FACILITY' | 'STADIUM_SECTOR' | 'PITCH' | 'CAMPUS_BUILDING';
+  facilityKey?: 'stadium' | 'training' | 'academy' | 'commercial';
+  sectorId?: StadiumSectorId;
+  buildingId?: CampusBuildingId;
+  label: string;
+  fromLevel: number;
+  toLevel: number;
+  totalWeeks: number;
+  remainingWeeks: number;
+  startedSeason: string;
+  startedMatchday: number;
+  startedDateLabel: string;
+  estimatedCompletionLabel: string;
+  costEur: number;
+}
+
 export interface ClubFacilities {
   stadium: number;
   training: number;
@@ -201,6 +336,18 @@ export interface Club {
   city?: string;
   stadiumName?: string;
   stadiumCapacity?: number;
+  /** 8-sector modular stadium tiers (4 main stands Tier 1..5 + 4 corners Tier 0..5) */
+  stadiumSectors?: StadiumSectors;
+  /** Pitch / grass surface quality tier (1..5): reduces home injury risk & boosts home passing sharpness */
+  pitchQuality?: number;
+  /** 12 modular campus buildings across Training, Academy & Commercial (Tier 1..5 each) */
+  campusBuildings?: ClubCampusBuildings;
+  /** Loyal supporter base size */
+  fanbase?: number;
+  /** Supporter happiness / atmosphere (0..100) */
+  fanHappiness?: number;
+  /** Short note describing the latest fan mood shift */
+  lastFanMoodNote?: string;
   logoUrl?: string;
   primaryColor: string;
   secondaryColor: string;

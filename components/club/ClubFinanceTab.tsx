@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Landmark, Lock, Search, Ticket, X } from 'lucide-react';
+import { MatchBonusPanel } from '@/components/club/MatchBonusPanel';
 import type { AfcTournament } from '@/lib/competition/afcContinentalEngine';
 import type { ClubRankingRow } from '@/lib/competition/clubRankingEngine';
 import { getCountryByLeagueId, getCountryConfederation } from '@/lib/constants/countries';
@@ -10,7 +11,9 @@ import {
   ALL_SPONSOR_SLOTS,
   computeDomesticMeritPaymentEur,
   generateSponsorOffersForSlot,
+  getRequiredSponsorHqTierForSlot,
   getSponsorSlotLabel,
+  isSponsorSlotUnlocked,
   SPONSOR_SLOTS_META,
   type BankLoan,
   type FinanceLedgerEntry,
@@ -20,7 +23,13 @@ import {
   type TicketPrices,
 } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
-import type { Club, CurrencyCode, LanguageCode, League } from '@/lib/types/game';
+import {
+  localizeFinanceLedgerLabel,
+  localizeSponsorSlotDesc,
+  localizeSponsorSlotLabel,
+  localizeSponsorTargetLabel,
+} from '@/lib/i18n/localizeClubFinance';
+import type { Club, CurrencyCode, LanguageCode, League, MatchBonusConfig } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
 
 const ClubAnalyticsCharts = dynamic(
@@ -71,6 +80,7 @@ interface ClubFinanceTabProps {
   estWeeklyNet: number;
   wageAllocationPct: number;
   wageUsagePct: number;
+  matchBonusConfig: MatchBonusConfig;
   ticketPrices: TicketPrices;
   attendance: AttendanceEstimate;
   cupAttendance: AttendanceEstimate;
@@ -80,6 +90,7 @@ interface ClubFinanceTabProps {
   financeLedger: FinanceLedgerEntry[];
   ledgerTotals: { income: number; expense: number; net: number };
   onSetWageAllocationPct: (pct: number) => void;
+  onSetMatchBonusConfig: (config: MatchBonusConfig) => void;
   onSetTicketPrice: (comp: 'league' | 'cup' | 'international', price: number) => void;
   onTakeBankLoan: (amountEur: number, weeks: number) => void;
   onRepayLoanEarly: (loanId: string) => void;
@@ -117,6 +128,7 @@ export function ClubFinanceTab({
   estWeeklyNet,
   wageAllocationPct,
   wageUsagePct,
+  matchBonusConfig,
   ticketPrices,
   attendance,
   cupAttendance,
@@ -126,6 +138,7 @@ export function ClubFinanceTab({
   financeLedger,
   ledgerTotals,
   onSetWageAllocationPct,
+  onSetMatchBonusConfig,
   onSetTicketPrice,
   onTakeBankLoan,
   onRepayLoanEarly,
@@ -195,6 +208,15 @@ export function ClubFinanceTab({
     <div className="space-y-5">
       {/* Editorial Recharts Analytics */}
       <ClubAnalyticsCharts />
+
+      {/* Custom Matchday Bonus Controls */}
+      <MatchBonusPanel
+        language={language}
+        currency={currency}
+        weeklyWages={weeklyWages}
+        config={matchBonusConfig}
+        onChange={onSetMatchBonusConfig}
+      />
 
       {/* Unified Cashflow Projection (Weekly / Annual Toggle — eliminates vertical bloat!) */}
       <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-4">
@@ -719,20 +741,31 @@ export function ClubFinanceTab({
           {SPONSOR_SLOTS_META.filter((m) => m.category === sponsorCat).map((meta) => {
             const slot = meta.slot;
             const signed = sponsorContracts[slot];
+            const unlocked = isSponsorSlotUnlocked(userClub, slot);
+            const reqTier = getRequiredSponsorHqTierForSlot(slot);
             return (
               <div
                 key={slot}
-                className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 flex flex-col justify-between gap-3"
+                className={`border p-4 flex flex-col justify-between gap-3 ${
+                  !signed && !unlocked
+                    ? 'bg-slate-50/70 dark:bg-zinc-900/40 border-[#CBD5E1] dark:border-zinc-800 opacity-85'
+                    : 'bg-white dark:bg-[#13161B] border-[#E2E8F0] dark:border-zinc-800'
+                }`}
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-zinc-800 pb-2">
                     <span className="text-[11px] font-mono font-bold uppercase text-[#0F172A] dark:text-zinc-200">
-                      {meta.label}
+                      {localizeSponsorSlotLabel(slot, language)}
                     </span>
                     {signed ? (
                       <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-[#0F172A] text-white dark:bg-emerald-600 inline-flex items-center gap-1 shrink-0">
                         <Lock className="w-2.5 h-2.5" />
                         {signed.remainingSeasons} {cl.yrShort}
+                      </span>
+                    ) : !unlocked ? (
+                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-slate-200 text-slate-700 dark:bg-zinc-800 dark:text-zinc-300 inline-flex items-center gap-1 shrink-0">
+                        <Lock className="w-2.5 h-2.5" />
+                        HQ T{reqTier}
                       </span>
                     ) : (
                       <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200 shrink-0">
@@ -765,27 +798,34 @@ export function ClubFinanceTab({
                       <div className="text-[11px] font-mono text-[#475569] dark:text-zinc-400 pt-1 border-t border-slate-100 dark:border-zinc-800">
                         {cl.targetLabel}:{' '}
                         <strong className="text-[#0F172A] dark:text-zinc-200">
-                          {signed.targetLabel}
+                          {localizeSponsorTargetLabel(signed, language)}
                         </strong>
                       </div>
                     </div>
                   ) : (
                     <p className="text-xs text-[#475569] dark:text-zinc-400 py-1 leading-relaxed">
-                      {meta.shortDesc}
+                      {localizeSponsorSlotDesc(slot, language)}
                     </p>
                   )}
                 </div>
 
-                {!signed && (
-                  <button
-                    type="button"
-                    onClick={() => setBrowsingSlot(slot)}
-                    className="w-full min-h-[38px] py-2 border border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-100 hover:bg-[#0F172A] hover:text-white dark:hover:bg-emerald-600 dark:hover:border-emerald-600 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    <span>{cl.browseOffersBtn}</span>
-                  </button>
-                )}
+                {!signed &&
+                  (unlocked ? (
+                    <button
+                      type="button"
+                      onClick={() => setBrowsingSlot(slot)}
+                      className="w-full min-h-[38px] py-2 border border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-100 hover:bg-[#0F172A] hover:text-white dark:hover:bg-emerald-600 dark:hover:border-emerald-600 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Search className="w-3.5 h-3.5" />
+                      <span>{cl.browseOffersBtn}</span>
+                    </button>
+                  ) : (
+                    <div className="w-full py-2 px-2.5 text-center text-[11px] font-mono font-bold text-[#64748B] dark:text-zinc-400 border border-dashed border-[#CBD5E1] dark:border-zinc-700">
+                      {language === 'en'
+                        ? `Unlock at Sponsorship HQ Tier ${reqTier}`
+                        : `Buka di Sponsorship HQ Tier ${reqTier}`}
+                    </div>
+                  ))}
               </div>
             );
           })}
@@ -801,7 +841,7 @@ export function ClubFinanceTab({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={getSponsorSlotLabel(browsingSlot)}
+            aria-label={localizeSponsorSlotLabel(browsingSlot, language)}
             className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 w-full max-w-3xl p-5 space-y-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
@@ -811,7 +851,7 @@ export function ClubFinanceTab({
                   {cl.sponsorModalSubtitle}
                 </div>
                 <h3 className="text-base font-black text-[#0F172A] dark:text-white">
-                  {getSponsorSlotLabel(browsingSlot)}
+                  {localizeSponsorSlotLabel(browsingSlot, language)}
                 </h3>
                 {userClubRanking && (
                   <p className="text-xs font-mono text-[#475569] dark:text-zinc-400">
@@ -913,7 +953,7 @@ export function ClubFinanceTab({
                     <div className="text-[11px] font-mono text-[#475569] dark:text-zinc-400 pt-2 border-t border-slate-100 dark:border-zinc-800">
                       {cl.targetLabel}:{' '}
                       <strong className="text-[#0F172A] dark:text-zinc-100">
-                        {offer.targetLabel}
+                        {localizeSponsorTargetLabel(offer, language)}
                       </strong>
                     </div>
                   </div>
@@ -992,7 +1032,9 @@ export function ClubFinanceTab({
                     {t.nav.matchdayShortPrefix}
                     {entry.matchday}
                   </span>
-                  <span className="truncate text-[#0F172A] dark:text-zinc-100">{entry.label}</span>
+                  <span className="truncate text-[#0F172A] dark:text-zinc-100">
+                    {localizeFinanceLedgerLabel(entry.label, language)}
+                  </span>
                 </div>
                 <span
                   className={`font-mono font-bold tabular-nums shrink-0 ${

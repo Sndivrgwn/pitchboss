@@ -1,3 +1,4 @@
+import { ECONOMY_BALANCE } from '@/lib/constants/economyBalance';
 import {
   getCountryByLeagueId,
   getCountryConfederation,
@@ -22,10 +23,15 @@ import {
 import { normalizeNationalityCode } from '@/lib/utils/flags';
 import type {
   Club,
+  ConstructionProject,
   DomesticCupFormat,
+  MatchBonusConfig,
   Player,
   Position,
 } from '@/lib/types/game';
+import { getClubCampusEffects } from './campusEngine';
+import { getClubFanSummary } from './fanEngine';
+import { computeStadiumMetrics } from './stadiumEngine';
 import type {
   FacilityKey,
   SponsorTierId,
@@ -338,16 +344,49 @@ export interface AttendanceEstimate {
  * - Recent 5-match form (W/D/L)
  * - Club reputation & trophy history
  */
+export const DEFAULT_MATCH_BONUS_CONFIG: MatchBonusConfig = {
+  ...ECONOMY_BALANCE.matchBonusPresets.NORMAL,
+};
+
+/**
+ * Computes on-pitch match motivation weight (-0.45 .. +1.05) from custom Match Bonus settings.
+ * Gives real Risk vs Reward: cheaping out saves cash but dampens edge; All-In boosts performance at high cash cost.
+ */
+export function computeMatchBonusMotivationWeight(config?: MatchBonusConfig): number {
+  const cfg = config ?? DEFAULT_MATCH_BONUS_CONFIG;
+  const effectiveScore =
+    cfg.winBonusPct * 0.65 + cfg.drawBonusPct * 0.2 + cfg.cleanSheetBonusPct * 0.15;
+  // Normal (14*0.65 + 5*0.2 + 3*0.15 = 10.55) -> 0.0
+  // Low (5*0.65 = 3.25) -> -0.36
+  // High (28*0.65 + 10*0.2 + 6*0.15 = 21.1) -> +0.85
+  const delta = effectiveScore - 10.55;
+  if (delta >= 0) {
+    return Number(Math.min(1.05, delta * 0.08).toFixed(2));
+  }
+  return Number(Math.max(-0.45, delta * 0.05).toFixed(2));
+}
+
 export function estimateMatchAttendance(
   club: Club,
   ticketPriceEur: number,
   recentForm: ('W' | 'D' | 'L')[],
   trophyCount: number,
-  competition: TicketCompetitionType = 'LEAGUE'
+  competition: TicketCompetitionType = 'LEAGUE',
+  activeProjects: ConstructionProject[] = []
 ): AttendanceEstimate {
-  const capacity = club.stadiumCapacity ?? 15000;
+  const stadiumMetrics = computeStadiumMetrics(club, activeProjects);
+  const fanSummary = getClubFanSummary(club);
+  // Active capacity strictly excludes any stadium sectors closed for ongoing construction!
+  const capacity =
+    activeProjects.length > 0 || club.stadiumSectors
+      ? stadiumMetrics.activeCapacity
+      : club.stadiumCapacity ?? 15000;
+  const stadiumLv = club.stadiumSectors
+    ? stadiumMetrics.effectiveStadiumLevel
+    : club.facilities.stadium;
+
   // Base occupancy from reputation & stadium comfort (scales cleanly across Lv 1..20)
-  let baseOcc = 0.36 + (club.reputation / 100) * 0.28 + club.facilities.stadium * 0.008;
+  let baseOcc = 0.36 + (club.reputation / 100) * 0.28 + stadiumLv * 0.008;
   if (competition === 'INTERNATIONAL') baseOcc *= 1.16;
   else if (competition === 'CUP') baseOcc *= 1.04;
   else if (competition === 'FRIENDLY') baseOcc *= 0.52;
@@ -359,19 +398,24 @@ export function estimateMatchAttendance(
   // History/Trophy factor (+3.5% per trophy won, capped at +25%)
   const historyFactor = 1 + Math.min(0.25, trophyCount * 0.035);
 
-  // True non-linear price elasticity:
-  // - Below ideal price: attracts more fans (capped at +25%)
-  // - Above ideal price: exponential drop-off so maxing price empties the stadium and loses revenue!
-  const idealPrice = getIdealTicketPrice(club, competition);
+  // True non-linear price elasticity (VIP West Stand boosts ideal ticket price!)
+  const idealPrice = Number(
+    (getIdealTicketPrice(club, competition) * (1 + stadiumMetrics.vipTicketBoost)).toFixed(2)
+  );
   const priceRatio = Math.max(0.2, ticketPriceEur / Math.max(1, idealPrice));
   const priceFactor =
     priceRatio <= 1
       ? Math.min(1.25, 1 + (1 - priceRatio) * 0.45)
       : Math.exp(-1.55 * Math.pow(priceRatio - 1, 1.35));
 
-  const occupancy = Math.max(0.02, Math.min(0.99, baseOcc * formFactor * historyFactor * priceFactor));
+  const occupancy = Math.max(
+    0.02,
+    Math.min(0.99, baseOcc * formFactor * historyFactor * priceFactor * fanSummary.attendanceMult)
+  );
   const expectedFans = Math.round(capacity * occupancy);
-  const ticketRevenueEur = Math.round(expectedFans * ticketPriceEur);
+  const ticketRevenueEur = Math.round(
+    expectedFans * ticketPriceEur * ECONOMY_BALANCE.tickets.netGateRetention
+  );
 
   return {
     expectedFans,
@@ -809,7 +853,8 @@ export function generateSponsorOffersForSlot(
   clubRankMultiplier = 1.0,
   leagueName?: string,
   tier1LeagueName?: string,
-  isInternationalEligibleOverride?: boolean
+  isInternationalEligibleOverride?: boolean,
+  commercialDirectorMult = 1.0
 ): SponsorContract[] {
   const isL1 = club.leagueId.endsWith('-liga-1');
   const country = getCountryByLeagueId(club.leagueId);
@@ -831,7 +876,12 @@ export function generateSponsorOffersForSlot(
   const meta = SPONSOR_SLOTS_META.find((m) => m.slot === slot) ?? SPONSOR_SLOTS_META[0];
   const slotWeight = meta.weight;
   const commercialMult = getCommercialRevenueMultiplier(getClubCommercialLevel(club));
-  const baseWeekly = getGlobalSponsorBaseWeeklyEur(club) * repScale * slotWeight * commercialMult;
+  const baseWeekly =
+    getGlobalSponsorBaseWeeklyEur(club) *
+    repScale *
+    slotWeight *
+    commercialMult *
+    Math.max(1.0, commercialDirectorMult);
 
   // Pick unique country-specific brands + optional International Mega-Sponsor for elite clubs
   const brandGroup = SLOT_TO_BRAND_GROUP[slot] ?? 'MAIN';
@@ -913,8 +963,11 @@ export function generateSponsorOffersForSlot(
       slot,
       brandName: b1,
       scope: s1Scope,
-      weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 1.05) / 500) * 500),
-      seasonBonusEur: Math.max(15_000, Math.round((baseWeekly * 4) / 5000) * 5000),
+      weeklyIncomeEur: Math.max(500, Math.round((baseWeekly * 1.05) / 250) * 250),
+      seasonBonusEur: Math.max(
+        5_000,
+        Math.round((baseWeekly * ECONOMY_BALANCE.sponsors.seasonBonusMultSafe) / 2_500) * 2_500
+      ),
       targetType: t1.type,
       targetLabel: t1.label,
       durationSeasons: 2,
@@ -926,8 +979,11 @@ export function generateSponsorOffersForSlot(
       slot,
       brandName: b2,
       scope: s2Scope,
-      weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 0.92) / 500) * 500),
-      seasonBonusEur: Math.max(25_000, Math.round((baseWeekly * 10) / 5000) * 5000),
+      weeklyIncomeEur: Math.max(500, Math.round((baseWeekly * 0.92) / 250) * 250),
+      seasonBonusEur: Math.max(
+        10_000,
+        Math.round((baseWeekly * ECONOMY_BALANCE.sponsors.seasonBonusMultBalanced) / 2_500) * 2_500
+      ),
       targetType: t2.type,
       targetLabel: t2.label,
       durationSeasons: 3,
@@ -939,8 +995,13 @@ export function generateSponsorOffersForSlot(
       slot,
       brandName: b3,
       scope: s3Scope,
-      weeklyIncomeEur: Math.max(1500, Math.round((baseWeekly * 0.78 * intlWeeklyBoost) / 500) * 500),
-      seasonBonusEur: Math.max(40_000, Math.round((baseWeekly * 18 * intlBonusBoost) / 5000) * 5000),
+      weeklyIncomeEur: Math.max(500, Math.round((baseWeekly * 0.78 * intlWeeklyBoost) / 250) * 250),
+      seasonBonusEur: Math.max(
+        15_000,
+        Math.round(
+          (baseWeekly * ECONOMY_BALANCE.sponsors.seasonBonusMultAmbitious * intlBonusBoost) / 2_500
+        ) * 2_500
+      ),
       targetType: t3.type,
       targetLabel: t3.label,
       durationSeasons: 1,
@@ -1031,15 +1092,24 @@ export function getWeeklyClubOperationsCost(
 }
 
 /**
- * Player match bonus paid out by the club after winning or drawing a match.
+ * Player match bonus paid out by the club after winning, drawing, or keeping a clean sheet.
+ * Supports manager-customized MatchBonusConfig (preset or custom sliders).
  */
 export function computeMatchPlayerBonusEur(
   weeklySquadWages: number,
-  outcome: 'W' | 'D' | 'L'
+  outcome: 'W' | 'D' | 'L',
+  isCleanSheet = false,
+  bonusConfig?: MatchBonusConfig
 ): number {
-  if (outcome === 'W') return Math.round((weeklySquadWages * 0.14) / 500) * 500;
-  if (outcome === 'D') return Math.round((weeklySquadWages * 0.05) / 500) * 500;
-  return 0;
+  const cfg = bonusConfig ?? DEFAULT_MATCH_BONUS_CONFIG;
+  let pct = 0;
+  if (outcome === 'W') pct += Math.max(0, Math.min(35, cfg.winBonusPct)) / 100;
+  else if (outcome === 'D') pct += Math.max(0, Math.min(15, cfg.drawBonusPct)) / 100;
+  if (isCleanSheet && outcome !== 'L') {
+    pct += Math.max(0, Math.min(10, cfg.cleanSheetBonusPct)) / 100;
+  }
+  if (pct <= 0) return 0;
+  return Math.round((weeklySquadWages * pct) / 500) * 500;
 }
 
 /**
@@ -1130,8 +1200,10 @@ export function getWeeklyBroadcastIncome(
   const leagueRep = avgLeagueRep ?? club.reputation;
   const repMult = Math.max(0.75, Math.min(1.85, 0.7 + ((leagueRep - 55) / 35) * 0.9));
 
-  const tierBase = isTier1 ? 30_000 : 12_500;
-  return Math.round((tierBase * rankMult * repMult * progScale) / 500) * 500;
+  const tierBase = isTier1
+    ? ECONOMY_BALANCE.broadcast.afcTier1BaseWeeklyEur
+    : ECONOMY_BALANCE.broadcast.afcTier2BaseWeeklyEur;
+  return Math.round((tierBase * rankMult * repMult * progScale) / 250) * 250;
 }
 
 /**
@@ -1169,10 +1241,20 @@ export function getWeeklyMerchandiseIncome(
     1 + club.facilities.stadium * 0.025 + Math.min(0.45, ((club.stadiumCapacity ?? 15_000) - 15_000) / 200_000);
   const globalPrestigeMult =
     club.reputation > 78 ? 1 + (club.reputation - 78) * 0.028 : 1.0;
+  const fanMerchMult = getClubFanSummary(club).merchMult;
+  const megastoreMult = getClubCampusEffects(club).merchBuildingMult;
   return (
     Math.round(
-      ((baseFan + starBoost) * trophyMult * stadiumMult * globalPrestigeMult * commercialMult) / 500
-    ) * 500
+      ((baseFan + starBoost) *
+        trophyMult *
+        stadiumMult *
+        globalPrestigeMult *
+        commercialMult *
+        fanMerchMult *
+        megastoreMult *
+        ECONOMY_BALANCE.merchandise.globalMultiplier) /
+        250
+    ) * 250
   );
 }
 
@@ -1190,7 +1272,11 @@ export function computeDomesticMeritPaymentEur(
   if (leagueId) {
     const country = getCountryByLeagueId(leagueId);
     if (getCountryConfederation(country) === 'UEFA') {
-      return computeEuropeanTvAndMeritEur(leagueId, rank, totalTeams);
+      // Remaining 65% of UEFA TV & Merit pool (35% is paid weekly via getEuropeanWeeklyBroadcastEur)
+      const fullPool = computeEuropeanTvAndMeritEur(leagueId, rank, totalTeams);
+      const meritSlice = fullPool * ECONOMY_BALANCE.broadcast.uefaMeritEndOfSeasonShare;
+      const step = meritSlice >= 1_000_000 ? 50_000 : 5_000;
+      return Math.round(meritSlice / step) * step;
     }
   }
   const safeTotal = Math.max(2, totalTeams);
@@ -1277,16 +1363,24 @@ export function getAiSeasonSponsorBonus(
     : finalRank <= 4;
   if (!metTarget) return 0;
 
+  const conf = getCountryConfederation(getCountryByLeagueId(club.leagueId));
+  const effectiveRankMult =
+    conf === 'UEFA' ? 1 + Math.max(0, clubRankMultiplier - 1) * 0.22 : clubRankMultiplier;
   const progScale = 1 + Math.min(0.85, (seasonNumber - 1) * 0.06);
   const eliteBrandMult =
-    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.032 : 1.0;
+    club.reputation > 78 ? 1 + (club.reputation - 78) * 0.025 : 1.0;
   const repScale =
     (0.75 + (club.reputation / 100) * 0.55 + Math.min(0.45, trophyCount * 0.055)) *
-    clubRankMultiplier *
+    effectiveRankMult *
     progScale *
     eliteBrandMult;
-  const totalBaseWeekly = (isL1 ? 24_000 : 11_000) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT;
-  return Math.max(50_000, Math.round((totalBaseWeekly * 10) / 5_000) * 5_000);
+  const commercialMult = getCommercialRevenueMultiplier(getClubCommercialLevel(club));
+  const totalBaseWeekly =
+    getGlobalSponsorBaseWeeklyEur(club) * repScale * TOTAL_SPONSOR_SLOT_WEIGHT * commercialMult;
+  return Math.max(
+    25_000,
+    Math.round((totalBaseWeekly * ECONOMY_BALANCE.sponsors.seasonBonusMultBalanced) / 5_000) * 5_000
+  );
 }
 
 export function getFacilityUpgradeCost(key: FacilityKey, currentLevel: number): number | null {

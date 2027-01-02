@@ -1,8 +1,17 @@
+import { ECONOMY_BALANCE } from '@/lib/constants/economyBalance';
 import { FORMATIONS } from '@/lib/constants/formations';
 import { getForeignQuotaRules, isForeignPlayer } from '@/lib/engine/managementEngine';
+import { getClubCampusEffects } from '@/lib/engine/management/campusEngine';
+import { getClubFanSummary } from '@/lib/engine/management/fanEngine';
+import {
+  computeStadiumMetrics,
+  ensureClubPitchQuality,
+  getPitchQualityMeta,
+} from '@/lib/engine/management/stadiumEngine';
 import {
   FORMATION_IDS,
   type Club,
+  type ConstructionProject,
   type FormationId,
   type LanguageCode,
   type MatchEvent,
@@ -394,6 +403,22 @@ export interface MatchSimulationOptions {
   skipPlayerDeltas?: boolean;
   /** Commentary language ('id' default or 'en') */
   language?: LanguageCode;
+  /** Optional custom match bonus motivation weight for HOME/AWAY (-0.45..+1.05) */
+  homeMatchBonusWeight?: number;
+  awayMatchBonusWeight?: number;
+  /** Active construction projects at the home stadium (closed stands reduce home atmosphere) */
+  homeStadiumProjects?: ConstructionProject[];
+  /** Optional Staff bonuses for HOME/AWAY (Assistant Manager, GK Coach, Head Physio, Fitness Coach) */
+  homeStaffBonus?: {
+    assistantWeight?: number;
+    gkBonus?: number;
+    injuryRiskMult?: number;
+  };
+  awayStaffBonus?: {
+    assistantWeight?: number;
+    gkBonus?: number;
+    injuryRiskMult?: number;
+  };
 }
 
 /**
@@ -1006,32 +1031,47 @@ export function stepMatchMinute(
 
   const homeR = evaluateTeamRatings(state.home);
   const awayR = evaluateTeamRatings(state.away);
+  if (options.homeStaffBonus?.gkBonus) homeR.gk += options.homeStaffBonus.gkBonus;
+  if (options.awayStaffBonus?.gkBonus) awayR.gk += options.awayStaffBonus.gkBonus;
 
   // Dynamic Home Advantage Match Weight:
-  // Combines base home crowd edge + stadium facility level + stadium capacity atmosphere (+2.4 .. +4.6)
-  const homeStadLevel = state.home.club.facilities?.stadium ?? 1;
-  const homeStadCap = state.home.club.stadiumCapacity ?? 15_000;
+  // Combines base home crowd edge + stadium atmosphere (8-sector ultras & enclosed bowl) + Pitch Quality + 12th-Man Fan Happiness!
+  const homeStadMetrics = computeStadiumMetrics(state.home.club, options.homeStadiumProjects);
+  const homePitchMeta = getPitchQualityMeta(ensureClubPitchQuality(state.home.club));
+  const homeFanSummary = getClubFanSummary(state.home.club);
+  const closedRatio =
+    homeStadMetrics.totalCapacity > 0
+      ? homeStadMetrics.closedCapacity / homeStadMetrics.totalCapacity
+      : 0;
   const homeAdv = options.neutralVenue
     ? 0
-    : 2.4 +
-      Math.min(1.4, Math.max(0, homeStadLevel - 1) * 0.14) +
-      Math.min(0.8, (homeStadCap / 60_000) * 0.8);
+    : Math.max(
+        0.5,
+        (2.1 +
+          homeStadMetrics.atmosphereBonus +
+          homePitchMeta.homePitchBonus +
+          Math.min(0.6, (homeStadMetrics.activeCapacity / 65_000) * 0.6) +
+          homeFanSummary.homeAdvBonus) *
+          (1 - closedRatio * 0.45)
+      );
 
-  // Tactical counter-mentality rock-paper-scissors weight:
+  // Tactical counter-mentality rock-paper-scissors weight (amplified by Tactical & Video Analysis Hub!):
   // ATT pressures BAL, BAL controls DEF, DEF counters ATT
+  const homeTactBoost = getClubCampusEffects(state.home.club).tacticalCounterBonus;
+  const awayTactBoost = getClubCampusEffects(state.away.club).tacticalCounterBonus;
   const tacticalMatchupEdge =
     state.home.mentality === 'ATT' && state.away.mentality === 'BAL'
-      ? 0.85
+      ? 0.85 + homeTactBoost
       : state.home.mentality === 'BAL' && state.away.mentality === 'DEF'
-      ? 0.75
+      ? 0.75 + homeTactBoost
       : state.home.mentality === 'DEF' && state.away.mentality === 'ATT'
-      ? 0.75
+      ? 0.75 + homeTactBoost
       : state.away.mentality === 'ATT' && state.home.mentality === 'BAL'
-      ? -0.85
+      ? -(0.85 + awayTactBoost)
       : state.away.mentality === 'BAL' && state.home.mentality === 'DEF'
-      ? -0.75
+      ? -(0.75 + awayTactBoost)
       : state.away.mentality === 'DEF' && state.home.mentality === 'ATT'
-      ? -0.75
+      ? -(0.75 + awayTactBoost)
       : 0;
 
   // Live momentum swing weight (-0.9 .. +0.9)
@@ -1059,9 +1099,18 @@ export function stepMatchMinute(
   const awayOvr = (awayR.atk + awayR.mid + awayR.def + awayR.gk * 0.6) / 3.6;
 
   // 1) Possession & momentum (weighted by midfield + overall team class + Home Advantage + multi-source match weights)
+  const homeBonusEdge =
+    (options.homeMatchBonusWeight ?? 0) + (options.homeStaffBonus?.assistantWeight ?? 0);
+  const awayBonusEdge =
+    (options.awayMatchBonusWeight ?? 0) + (options.awayStaffBonus?.assistantWeight ?? 0);
   const homeMidPow =
-    homeR.mid * 0.7 + homeOvr * 0.3 + homeAdv + tacticalMatchupEdge + momentumWeight;
-  const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3;
+    homeR.mid * 0.7 +
+    homeOvr * 0.3 +
+    homeAdv +
+    tacticalMatchupEdge +
+    momentumWeight +
+    homeBonusEdge;
+  const awayMidPow = awayR.mid * 0.7 + awayOvr * 0.3 + awayBonusEdge;
   const effMidDiff = dampenRatingDiff(homeMidPow - awayMidPow);
   const homePossProb = Math.max(0.26, Math.min(0.74, 0.5 + effMidDiff * 0.013));
 
@@ -1268,8 +1317,13 @@ export function stepMatchMinute(
     }
   }
 
-  // 4) Fatigue-driven injury check (higher risk after minute 70)
-  const injuryRisk = state.minute >= 70 ? 0.0045 : 0.0018;
+  // 4) Fatigue-driven injury check (higher risk after minute 70, reduced by Pitch Quality & Head Physio!)
+  const baseInjuryRisk = state.minute >= 70 ? 0.0045 : 0.0018;
+  const avgPhysioMult =
+    ((options.homeStaffBonus?.injuryRiskMult ?? 1.0) +
+      (options.awayStaffBonus?.injuryRiskMult ?? 1.0)) /
+    2;
+  const injuryRisk = baseInjuryRisk * homePitchMeta.injuryRiskMult * avgPhysioMult;
   if (nextRand(state) < injuryRisk) {
     const injSide: MatchSide = nextRand(state) < 0.5 ? 'HOME' : 'AWAY';
     const injTeam = injSide === 'HOME' ? state.home : state.away;
@@ -2160,9 +2214,20 @@ export function computeMatchRewards(
   const points = outcome === 'W' ? 3 : outcome === 'D' ? 1 : 0;
 
   const isTopTier = leagueTier === 1;
+  const mr = ECONOMY_BALANCE.matchRewards;
+  // Scale matchday bonus smoothly by club reputation so Liga 1/2 clubs don't get European-sized windfalls
+  const repFactor = Math.max(0.65, Math.min(2.2, 0.55 + ((club.reputation - 50) / 40) * 1.45));
+  const rawWin = isTopTier ? mr.tier1WinBaseEur : mr.tier2WinBaseEur;
+  const rawDraw = isTopTier ? mr.tier1DrawBaseEur : mr.tier2DrawBaseEur;
+  const rawCs = isTopTier ? mr.tier1CleanSheetEur : mr.tier2CleanSheetEur;
   const winBonusEur =
-    outcome === 'W' ? (isTopTier ? 55000 : 24000) : outcome === 'D' ? (isTopTier ? 18000 : 8000) : 0;
-  const cleanSheetBonusEur = goalsAgainst === 0 ? (isTopTier ? 15000 : 7000) : 0;
+    outcome === 'W'
+      ? Math.round((rawWin * repFactor) / 500) * 500
+      : outcome === 'D'
+      ? Math.round((rawDraw * repFactor) / 500) * 500
+      : 0;
+  const cleanSheetBonusEur =
+    goalsAgainst === 0 ? Math.round((rawCs * repFactor) / 500) * 500 : 0;
   const ticketIncomeEur = isHome
     ? Math.round((club.stadiumCapacity ?? 15000) * (0.45 + club.facilities.stadium * 0.1) * 1.4)
     : 0;

@@ -1,3 +1,4 @@
+import { ECONOMY_BALANCE } from '@/lib/constants/economyBalance';
 import {
   getCountryByLeagueId,
   getCountryConfederation,
@@ -93,28 +94,23 @@ export function getGlobalSponsorBaseWeeklyEur(club: Club): number {
   const conf = getCountryConfederation(country);
   const tier = getLeagueTierNumber(club.leagueId);
   const econ = getCountryEconomyIndex(country.code);
+  const sp = ECONOMY_BALANCE.sponsors;
 
   if (conf !== 'UEFA') {
-    if (tier >= 2) return 11_000;
-    // Smooth AFC scaling: IDN (0.08) -> 24K, JPN (0.22) -> 42K, SAU (0.35) -> 68K
-    const afcMult = Math.max(0.85, 0.72 + econ * 3.5 + (econ >= 0.3 ? 0.65 : 0));
-    return Math.round((24_000 * afcMult) / 500) * 500;
+    if (tier >= 2) return sp.afcTier2BaseWeeklyEur;
+    // Smooth AFC scaling: IDN (0.08) -> ~€8.5K, JPN (0.22) -> ~€19.5K, SAU (0.35) -> ~€31K
+    const afcMult = Math.max(
+      0.85,
+      0.72 + econ * 5.2 + (econ >= 0.2 ? 0.75 : 0) + (econ >= 0.3 ? 0.85 : 0)
+    );
+    return Math.round((sp.afcTier1BaseWeeklyEur * afcMult) / 250) * 250;
   }
 
-  // UEFA commercial tier curve (T1..T6) — calibrated cleanly without double-stacking rep/rank multipliers
-  const tierMultMap: Record<number, number> = {
-    1: 1.0,
-    2: 0.17,
-    3: 0.06,
-    4: 0.03,
-    5: 0.014,
-    6: 0.007,
-  };
-  const tierMult = tierMultMap[tier] ?? 0.007;
-  // Econ curve: ENG (1.0) -> 253K base (~€5.9M/wk total 12 slots for Arsenal -> healthy positive weekly net!), ESP/GER (0.70) -> 166K, NED/POR (0.33) -> 71K
-  const t1Base = 8_000 + Math.pow(econ, 1.22) * 245_000;
+  // UEFA commercial tier curve (T1..T6) — calibrated for tight, meaningful club budgets
+  const tierMult = sp.uefaTierMultipliers[tier] ?? 0.006;
+  const t1Base = sp.uefaTier1BaseFloorEur + Math.pow(econ, 1.22) * sp.uefaTier1EconScaleEur;
 
-  return Math.max(2_000, Math.round((t1Base * tierMult) / 500) * 500);
+  return Math.max(1_000, Math.round((t1Base * tierMult) / 250) * 250);
 }
 
 /**
@@ -122,9 +118,9 @@ export function getGlobalSponsorBaseWeeklyEur(club: Club): number {
  */
 export function getEuropeanWeeklyBroadcastEur(club: Club, seasonNumber = 1): number {
   const progScale = 1 + Math.min(0.6, (seasonNumber - 1) * 0.05);
-  // Use mid-table annual TV/Merit pool spread across ~40 matchday weeks (35% paid weekly, 65% merit at season end)
+  // Use mid-table annual TV/Merit pool spread across ~38 matchday weeks (35% paid weekly, 65% merit at season end)
   const annualMid = computeEuropeanTvAndMeritEur(club.leagueId, 10, 20);
-  const weeklySlice = (annualMid * 0.35) / 38;
+  const weeklySlice = (annualMid * ECONOMY_BALANCE.broadcast.uefaWeeklyShare) / 38;
   const repAdj = 0.85 + Math.max(0, (club.reputation - 60) / 100) * 0.45;
   const raw = weeklySlice * repAdj * progScale;
   const step = raw >= 100_000 ? 5_000 : 500;
@@ -148,8 +144,10 @@ export function getGlobalIdealTicketPrice(
 
   if (conf !== 'UEFA') {
     const isTier1 = tier === 1;
+    const econ = getCountryEconomyIndex(country.code);
+    const econBoost = isTier1 && econ > 0.1 ? (econ - 0.1) * 45 : 0;
     const repBoost = Math.max(0, (club.reputation - 68) * 0.28);
-    const leagueIdeal = (isTier1 ? 7.0 : 5.75) + repBoost;
+    const leagueIdeal = (isTier1 ? 7.0 : 5.75) + econBoost + repBoost;
     switch (competition) {
       case 'CUP':
         return Number((leagueIdeal * 1.12).toFixed(2));

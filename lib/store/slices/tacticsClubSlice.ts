@@ -16,25 +16,50 @@ import {
 import {
   ALL_SPONSOR_SLOTS,
   buildCountryNamePools,
+  CAMPUS_BUILDING_META,
+  canClubHireStaff,
   computeDynamicWageBudget,
   computeNextStadiumCapacity,
+  ensureClubCampusBuildings,
+  ensureClubPitchQuality,
+  ensureStadiumSectors,
+  estimateConstructionDates,
   generateSponsorOffersForSlot,
   generateYouthProspects,
+  getCampusBuildingUpgradeCost,
+  getCampusBuildingUpgradeWeeks,
+  getClubCampusEffects,
+  getClubStaffEffects,
   getDefaultTicketPrices,
+  getEligibleRetrainPositions,
+  getFacilityConstructionWeeks,
   getFacilityUpgradeCost,
   getForeignPlayerLimit,
   getForeignQuotaRules,
+  getNextPitchUpgradeSpec,
+  getRequiredSponsorHqTierForSlot,
+  getRetrainDurationWeeks,
+  getStadiumSectorUpgradeCost,
+  getStadiumSectorUpgradeWeeks,
   getWeeklyMerchandiseIncome,
   isForeignPlayer,
+  isSponsorSlotUnlocked,
   isTransferWindowOpen,
+  MAX_CAMPUS_BUILDING_TIER,
   MAX_FACILITY_LEVEL,
+  MAX_PARALLEL_CONSTRUCTION_PROJECTS,
+  MAX_PITCH_QUALITY_TIER,
+  MAX_STADIUM_SECTOR_TIER,
   promoteProspectToPlayer,
+  STAFF_ROLE_META,
+  STADIUM_SECTOR_META,
   type BankLoan,
   type ClubNewsItem,
   type FinanceLedgerEntry,
   type SponsorContract,
   type TransferNewsItem,
 } from '@/lib/engine/managementEngine';
+import type { ConstructionProject, PositionTrainingProgram } from '@/lib/types/game';
 import {
   simulateMatchInstant,
 } from '@/lib/engine/matchEngine';
@@ -49,7 +74,7 @@ import {
   cloneClubFast,
 } from '../storeHelpers';
 
-export type SlicePick = Pick<GameState, 'setUserFormation' | 'setUserMentality' | 'assignPlayerToSlot' | 'setAutoPickMode' | 'autoPickUserLineup' | 'setTrainingFocus' | 'upgradeFacility' | 'promoteYouthProspect' | 'releaseYouthProspect' | 'markNewsRead' | 'markAllNewsRead' | 'setTicketPriceEur' | 'setTicketPriceForComp' | 'setWageAllocationPct' | 'setSponsorTier' | 'signSponsorContract' | 'autoFillEmptySponsors' | 'acceptMidSeasonJobOffer' | 'toggleForeignRegistration' | 'takeBankLoan' | 'repayLoanEarly'>;
+export type SlicePick = Pick<GameState, 'setUserFormation' | 'setUserMentality' | 'assignPlayerToSlot' | 'setAutoPickMode' | 'autoPickUserLineup' | 'setTrainingFocus' | 'upgradeFacility' | 'upgradeStadiumSector' | 'upgradeCampusBuilding' | 'upgradePitch' | 'startPositionTraining' | 'cancelPositionTraining' | 'hireStaff' | 'fireStaff' | 'setStaffAutomation' | 'togglePlayerU21Assignment' | 'setMatchBonusConfig' | 'promoteYouthProspect' | 'releaseYouthProspect' | 'markNewsRead' | 'markAllNewsRead' | 'setTicketPriceEur' | 'setTicketPriceForComp' | 'setWageAllocationPct' | 'setSponsorTier' | 'signSponsorContract' | 'autoFillEmptySponsors' | 'acceptMidSeasonJobOffer' | 'toggleForeignRegistration' | 'takeBankLoan' | 'repayLoanEarly'>;
 
 export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> = (set, get) => ({
   setUserFormation: (formation) => {
@@ -211,56 +236,550 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
   },
 
   upgradeFacility: (key) => {
-    const { userClubId, clubs, season } = get();
+    const {
+      userClubId,
+      clubs,
+      season,
+      currentMatchday,
+      constructionProjects,
+      fixtures,
+      language,
+    } = get();
     const club = clubs.find((c) => c.id === userClubId);
     if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
-    if (club.facilityUpgradedSeason?.[key] === season) {
+    if (constructionProjects.length >= MAX_PARALLEL_CONSTRUCTION_PROJECTS) {
       return {
         ok: false,
-        message: 'Fasilitas ini sudah di-upgrade musim ini. Maksimal 1× upgrade per tahun/musim untuk setiap fasilitas.',
+        message: `Maksimal ${MAX_PARALLEL_CONSTRUCTION_PROJECTS} proyek konstruksi berjalan bersamaan. Tunggu proyek aktif selesai.`,
+      };
+    }
+    if (
+      constructionProjects.some(
+        (p) => p.targetType === 'FACILITY' && p.facilityKey === key && p.remainingWeeks > 0
+      )
+    ) {
+      return {
+        ok: false,
+        message: 'Fasilitas ini sedang dalam proses pembangunan.',
       };
     }
     const currentLevel =
       key === 'commercial' ? getClubCommercialLevel(club) : club.facilities[key];
     const cost = getFacilityUpgradeCost(key, currentLevel);
     if (cost === null) {
-      return { ok: false, message: `Fasilitas sudah mencapai Level maksimal (${MAX_FACILITY_LEVEL}).` };
+      return {
+        ok: false,
+        message: `Fasilitas sudah mencapai Level maksimal (${MAX_FACILITY_LEVEL}).`,
+      };
     }
     if (club.budget < cost) return { ok: false, message: 'Anggaran klub tidak mencukupi.' };
 
-    const updatedClubs = clubs.map((c) => {
-      if (c.id !== userClubId) return c;
-      const nextFacilities = { ...c.facilities, [key]: currentLevel + 1 };
-      return {
-        ...c,
-        budget: c.budget - cost,
-        stadiumCapacity:
-          key === 'stadium'
-            ? computeNextStadiumCapacity(c.stadiumCapacity ?? 15000, currentLevel)
-            : c.stadiumCapacity,
-        facilities: nextFacilities,
-        facilityUpgradedSeason: {
-          ...(c.facilityUpgradedSeason ?? {}),
-          [key]: season,
-        },
-      };
-    });
+    const totalWeeks = getFacilityConstructionWeeks(key, currentLevel);
+    const leagueFixtures = fixtures.filter((f) => f.leagueId === club.leagueId);
+    const totalMatchdays = Math.max(
+      28,
+      leagueFixtures.reduce((m, f) => Math.max(m, f.matchday), 34)
+    );
+    const { startedDateLabel, estimatedCompletionLabel } = estimateConstructionDates(
+      season,
+      currentMatchday,
+      totalWeeks,
+      totalMatchdays,
+      language
+    );
+
+    const facLabel =
+      key === 'stadium'
+        ? 'Stadion'
+        : key === 'training'
+        ? 'Training Ground'
+        : key === 'commercial'
+        ? 'Penjualan & Merchandise'
+        : 'Youth Academy';
+
+    const project: ConstructionProject = {
+      id: `proj-fac-${key}-${Date.now()}`,
+      targetType: 'FACILITY',
+      facilityKey: key,
+      label: `${facLabel} Lv.${currentLevel + 1}`,
+      fromLevel: currentLevel,
+      toLevel: currentLevel + 1,
+      totalWeeks,
+      remainingWeeks: totalWeeks,
+      startedSeason: season,
+      startedMatchday: currentMatchday,
+      startedDateLabel,
+      estimatedCompletionLabel,
+      costEur: cost,
+    };
+
+    const updatedClubs = clubs.map((c) =>
+      c.id === userClubId ? { ...c, budget: c.budget - cost } : c
+    );
 
     const ledgerEntry: FinanceLedgerEntry = {
       id: `fin-fac-${Date.now()}`,
-      season: get().season,
-      matchday: get().currentMatchday,
+      season,
+      matchday: currentMatchday,
       category: 'FACILITY',
-      label: `Upgrade ${key === 'stadium' ? 'Stadion' : key === 'training' ? 'Training Ground' : 'Youth Academy'} Lv.${currentLevel + 1}`,
+      label: `Proyek ${project.label} (${totalWeeks} pekan)`,
       amountEur: -cost,
     };
 
     set({
       clubs: updatedClubs,
+      constructionProjects: [...constructionProjects, project],
       financeLedger: [ledgerEntry, ...get().financeLedger].slice(0, 120),
     });
     schedulePersist(() => get().persistCurrentCareer(), 1200);
-    return { ok: true, message: `Berhasil upgrade ke Level ${currentLevel + 1}!` };
+    return {
+      ok: true,
+      message: `Konstruksi ${project.label} dimulai! Estimasi selesai: ${estimatedCompletionLabel} (${totalWeeks} pekan).`,
+    };
+  },
+
+  upgradeStadiumSector: (sectorId) => {
+    const {
+      userClubId,
+      clubs,
+      season,
+      currentMatchday,
+      constructionProjects,
+      fixtures,
+      language,
+    } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
+    if (constructionProjects.length >= MAX_PARALLEL_CONSTRUCTION_PROJECTS) {
+      return {
+        ok: false,
+        message: `Maksimal ${MAX_PARALLEL_CONSTRUCTION_PROJECTS} proyek konstruksi berjalan bersamaan. Tunggu proyek aktif selesai.`,
+      };
+    }
+    if (
+      constructionProjects.some(
+        (p) => p.targetType === 'STADIUM_SECTOR' && p.sectorId === sectorId && p.remainingWeeks > 0
+      )
+    ) {
+      return {
+        ok: false,
+        message: 'Sektor stadion ini sedang dalam proses renovasi.',
+      };
+    }
+
+    const sectors = ensureStadiumSectors(club);
+    const currentTier = sectors[sectorId];
+    const cost = getStadiumSectorUpgradeCost(sectorId, currentTier);
+    if (cost === null || currentTier >= MAX_STADIUM_SECTOR_TIER) {
+      return {
+        ok: false,
+        message: `Sektor ini sudah mencapai Tier maksimal (Tier ${MAX_STADIUM_SECTOR_TIER}).`,
+      };
+    }
+    if (club.budget < cost) {
+      return { ok: false, message: 'Anggaran klub tidak mencukupi untuk renovasi sektor ini.' };
+    }
+
+    const totalWeeks = getStadiumSectorUpgradeWeeks(sectorId, currentTier);
+    const leagueFixtures = fixtures.filter((f) => f.leagueId === club.leagueId);
+    const totalMatchdays = Math.max(
+      28,
+      leagueFixtures.reduce((m, f) => Math.max(m, f.matchday), 34)
+    );
+    const { startedDateLabel, estimatedCompletionLabel } = estimateConstructionDates(
+      season,
+      currentMatchday,
+      totalWeeks,
+      totalMatchdays,
+      language
+    );
+
+    const meta = STADIUM_SECTOR_META[sectorId];
+    const sectorName = language === 'en' ? meta.labelEn : meta.labelId;
+    const project: ConstructionProject = {
+      id: `proj-stad-${sectorId}-${Date.now()}`,
+      targetType: 'STADIUM_SECTOR',
+      sectorId,
+      label: `${sectorName} Tier ${currentTier + 1}`,
+      fromLevel: currentTier,
+      toLevel: currentTier + 1,
+      totalWeeks,
+      remainingWeeks: totalWeeks,
+      startedSeason: season,
+      startedMatchday: currentMatchday,
+      startedDateLabel,
+      estimatedCompletionLabel,
+      costEur: cost,
+    };
+
+    const updatedClubs = clubs.map((c) =>
+      c.id === userClubId
+        ? {
+            ...c,
+            budget: c.budget - cost,
+            stadiumSectors: c.stadiumSectors ?? sectors,
+          }
+        : c
+    );
+
+    const ledgerEntry: FinanceLedgerEntry = {
+      id: `fin-stad-${Date.now()}`,
+      season,
+      matchday: currentMatchday,
+      category: 'FACILITY',
+      label: `Renovasi ${project.label} (${totalWeeks} pekan)`,
+      amountEur: -cost,
+    };
+
+    set({
+      clubs: updatedClubs,
+      constructionProjects: [...constructionProjects, project],
+      financeLedger: [ledgerEntry, ...get().financeLedger].slice(0, 120),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1200);
+    return {
+      ok: true,
+      message: `Renovasi ${project.label} dimulai! Sektor ditutup sementara hingga ${estimatedCompletionLabel} (${totalWeeks} pekan).`,
+    };
+  },
+
+  upgradePitch: () => {
+    const {
+      userClubId,
+      clubs,
+      season,
+      currentMatchday,
+      constructionProjects,
+      fixtures,
+      language,
+    } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
+    if (constructionProjects.length >= MAX_PARALLEL_CONSTRUCTION_PROJECTS) {
+      return {
+        ok: false,
+        message: `Maksimal ${MAX_PARALLEL_CONSTRUCTION_PROJECTS} proyek konstruksi berjalan bersamaan.`,
+      };
+    }
+    if (constructionProjects.some((p) => p.targetType === 'PITCH' && p.remainingWeeks > 0)) {
+      return { ok: false, message: 'Lapangan sedang dalam proses renovasi rumput.' };
+    }
+    const currentTier = ensureClubPitchQuality(club);
+    const nextSpec = getNextPitchUpgradeSpec(currentTier);
+    if (!nextSpec || currentTier >= MAX_PITCH_QUALITY_TIER) {
+      return { ok: false, message: `Kualitas lapangan sudah mencapai Tier maksimal (${MAX_PITCH_QUALITY_TIER}).` };
+    }
+    if (club.budget < nextSpec.upgradeCostEur) {
+      return { ok: false, message: 'Anggaran kas klub tidak mencukupi untuk upgrade lapangan.' };
+    }
+
+    const totalWeeks = nextSpec.upgradeWeeks;
+    const leagueFixtures = fixtures.filter((f) => f.leagueId === club.leagueId);
+    const totalMatchdays = Math.max(
+      28,
+      leagueFixtures.reduce((m, f) => Math.max(m, f.matchday), 34)
+    );
+    const { startedDateLabel, estimatedCompletionLabel } = estimateConstructionDates(
+      season,
+      currentMatchday,
+      totalWeeks,
+      totalMatchdays,
+      language
+    );
+
+    const pitchName = language === 'en' ? nextSpec.labelEn : nextSpec.labelId;
+    const project: ConstructionProject = {
+      id: `proj-pitch-${Date.now()}`,
+      targetType: 'PITCH',
+      label: `${language === 'en' ? 'Pitch' : 'Lapangan'}: ${pitchName} (Tier ${nextSpec.tier})`,
+      fromLevel: currentTier,
+      toLevel: nextSpec.tier,
+      totalWeeks,
+      remainingWeeks: totalWeeks,
+      startedSeason: season,
+      startedMatchday: currentMatchday,
+      startedDateLabel,
+      estimatedCompletionLabel,
+      costEur: nextSpec.upgradeCostEur,
+    };
+
+    const updatedClubs = clubs.map((c) =>
+      c.id === userClubId
+        ? { ...c, budget: c.budget - nextSpec.upgradeCostEur, pitchQuality: currentTier }
+        : c
+    );
+
+    const ledgerEntry: FinanceLedgerEntry = {
+      id: `fin-pitch-${Date.now()}`,
+      season,
+      matchday: currentMatchday,
+      category: 'FACILITY',
+      label: `Renovasi ${project.label} (${totalWeeks} pekan)`,
+      amountEur: -nextSpec.upgradeCostEur,
+    };
+
+    set({
+      clubs: updatedClubs,
+      constructionProjects: [...constructionProjects, project],
+      financeLedger: [ledgerEntry, ...get().financeLedger].slice(0, 120),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1200);
+    return {
+      ok: true,
+      message: `Renovasi ${project.label} dimulai! Estimasi selesai: ${estimatedCompletionLabel} (${totalWeeks} pekan).`,
+    };
+  },
+
+  upgradeCampusBuilding: (buildingId) => {
+    const {
+      userClubId,
+      clubs,
+      season,
+      currentMatchday,
+      constructionProjects,
+      fixtures,
+      language,
+    } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    if (!club) return { ok: false, message: 'Klub tidak ditemukan.' };
+    if (constructionProjects.length >= MAX_PARALLEL_CONSTRUCTION_PROJECTS) {
+      return {
+        ok: false,
+        message: `Maksimal ${MAX_PARALLEL_CONSTRUCTION_PROJECTS} proyek konstruksi berjalan bersamaan.`,
+      };
+    }
+    if (
+      constructionProjects.some(
+        (p) => p.targetType === 'CAMPUS_BUILDING' && p.buildingId === buildingId && p.remainingWeeks > 0
+      )
+    ) {
+      return { ok: false, message: 'Gedung ini sedang dalam proses pembangunan.' };
+    }
+    const buildings = ensureClubCampusBuildings(club);
+    const currentTier = buildings[buildingId];
+    const cost = getCampusBuildingUpgradeCost(buildingId, currentTier);
+    if (cost === null || currentTier >= MAX_CAMPUS_BUILDING_TIER) {
+      return { ok: false, message: `Gedung sudah mencapai Tier maksimal (${MAX_CAMPUS_BUILDING_TIER}).` };
+    }
+    if (club.budget < cost) {
+      return { ok: false, message: 'Anggaran kas klub tidak mencukupi.' };
+    }
+
+    const totalWeeks = getCampusBuildingUpgradeWeeks(buildingId, currentTier);
+    const leagueFixtures = fixtures.filter((f) => f.leagueId === club.leagueId);
+    const totalMatchdays = Math.max(
+      28,
+      leagueFixtures.reduce((m, f) => Math.max(m, f.matchday), 34)
+    );
+    const { startedDateLabel, estimatedCompletionLabel } = estimateConstructionDates(
+      season,
+      currentMatchday,
+      totalWeeks,
+      totalMatchdays,
+      language
+    );
+
+    const meta = CAMPUS_BUILDING_META[buildingId];
+    const bName = language === 'en' ? meta.labelEn : meta.labelId;
+    const project: ConstructionProject = {
+      id: `proj-bldg-${buildingId}-${Date.now()}`,
+      targetType: 'CAMPUS_BUILDING',
+      buildingId,
+      label: `${bName} Tier ${currentTier + 1}`,
+      fromLevel: currentTier,
+      toLevel: currentTier + 1,
+      totalWeeks,
+      remainingWeeks: totalWeeks,
+      startedSeason: season,
+      startedMatchday: currentMatchday,
+      startedDateLabel,
+      estimatedCompletionLabel,
+      costEur: cost,
+    };
+
+    const updatedClubs = clubs.map((c) =>
+      c.id === userClubId
+        ? { ...c, budget: c.budget - cost, campusBuildings: c.campusBuildings ?? buildings }
+        : c
+    );
+
+    const ledgerEntry: FinanceLedgerEntry = {
+      id: `fin-bldg-${Date.now()}`,
+      season,
+      matchday: currentMatchday,
+      category: 'FACILITY',
+      label: `Proyek ${project.label} (${totalWeeks} pekan)`,
+      amountEur: -cost,
+    };
+
+    set({
+      clubs: updatedClubs,
+      constructionProjects: [...constructionProjects, project],
+      financeLedger: [ledgerEntry, ...get().financeLedger].slice(0, 120),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1200);
+    return {
+      ok: true,
+      message: `Konstruksi ${project.label} dimulai! Estimasi selesai: ${estimatedCompletionLabel} (${totalWeeks} pekan).`,
+    };
+  },
+
+  startPositionTraining: (playerId, targetPosition) => {
+    const {
+      userClubId,
+      clubs,
+      players,
+      season,
+      currentMatchday,
+      fixtures,
+      language,
+      positionTrainingPrograms,
+    } = get();
+    const club = clubs.find((c) => c.id === userClubId);
+    const player = players.find((p) => p.id === playerId && p.clubId === userClubId);
+    if (!club || !player) return { ok: false, message: 'Pemain tidak ditemukan di skuad.' };
+
+    const { retrainMaxSlots } = getClubCampusEffects(club);
+    if (positionTrainingPrograms.length >= retrainMaxSlots) {
+      return {
+        ok: false,
+        message: `Maksimal ${retrainMaxSlots} program latihan posisi aktif (upgrade Pusat Analitik & Taktik untuk slot ekstra).`,
+      };
+    }
+    if (positionTrainingPrograms.some((pr) => pr.playerId === playerId)) {
+      return { ok: false, message: `${player.name} sedang menjalani latihan posisi alternatif.` };
+    }
+    const eligible = getEligibleRetrainPositions(player);
+    if (!eligible.includes(targetPosition)) {
+      return {
+        ok: false,
+        message: `Stat ${player.name} belum memenuhi syarat untuk berlatih di posisi ${targetPosition}.`,
+      };
+    }
+
+    const totalWeeks = getRetrainDurationWeeks(player, targetPosition, club);
+    const leagueFixtures = fixtures.filter((f) => f.leagueId === club.leagueId);
+    const totalMatchdays = Math.max(
+      28,
+      leagueFixtures.reduce((m, f) => Math.max(m, f.matchday), 34)
+    );
+    const { startedDateLabel, estimatedCompletionLabel } = estimateConstructionDates(
+      season,
+      currentMatchday,
+      totalWeeks,
+      totalMatchdays,
+      language
+    );
+
+    const prog: PositionTrainingProgram = {
+      id: `retrain-${playerId}-${targetPosition}-${Date.now()}`,
+      playerId,
+      playerName: player.name,
+      targetPosition,
+      totalWeeks,
+      remainingWeeks: totalWeeks,
+      startedSeason: season,
+      startedMatchday: currentMatchday,
+      startedDateLabel,
+      estimatedCompletionLabel,
+    };
+
+    set({
+      positionTrainingPrograms: [...positionTrainingPrograms, prog],
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
+    return {
+      ok: true,
+      message: `${player.name} mulai berlatih posisi ${targetPosition} (${totalWeeks} pekan, estimasi selesai ${estimatedCompletionLabel}).`,
+    };
+  },
+
+  cancelPositionTraining: (programId) => {
+    set({
+      positionTrainingPrograms: get().positionTrainingPrograms.filter((p) => p.id !== programId),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
+  },
+
+  hireStaff: (staffId) => {
+    const s = get();
+    const club = s.clubs.find((c) => c.id === s.userClubId);
+    const candidate = s.availableStaff.find((m) => m.id === staffId);
+    if (!club || !candidate) return { ok: false, message: 'Kandidat staf tidak ditemukan.' };
+
+    const check = canClubHireStaff(club, candidate);
+    if (!check.ok) return { ok: false, message: check.reason ?? 'Tidak dapat merekrut staf ini.' };
+
+    const updatedClubs = s.clubs.map((c) =>
+      c.id === s.userClubId ? { ...c, budget: c.budget - candidate.hiringFeeEur } : c
+    );
+    const roleLabel =
+      s.language === 'en'
+        ? STAFF_ROLE_META[candidate.role].labelEn
+        : STAFF_ROLE_META[candidate.role].labelId;
+
+    const ledgerEntry: FinanceLedgerEntry = {
+      id: `fin-staff-${Date.now()}`,
+      season: s.season,
+      matchday: s.currentMatchday,
+      category: 'OPERATIONS',
+      label: `Rekrut Staf (${roleLabel}): ${candidate.name} (OVR ${candidate.ovr})`,
+      amountEur: -candidate.hiringFeeEur,
+    };
+
+    set({
+      clubs: updatedClubs,
+      clubStaff: { ...s.clubStaff, [candidate.role]: candidate },
+      availableStaff: s.availableStaff.filter((m) => m.id !== staffId),
+      financeLedger: [ledgerEntry, ...s.financeLedger].slice(0, 120),
+    });
+    schedulePersist(() => get().persistCurrentCareer(), 1000);
+    return {
+      ok: true,
+      message: `${candidate.name} (OVR ${candidate.ovr}) resmi bergabung sebagai ${roleLabel}!`,
+    };
+  },
+
+  fireStaff: (role) => {
+    const s = get();
+    if (!s.clubStaff[role]) return;
+    const nextStaff = { ...s.clubStaff };
+    delete nextStaff[role];
+    set({ clubStaff: nextStaff });
+    schedulePersist(() => get().persistCurrentCareer(), 800);
+  },
+
+  setStaffAutomation: (patch) => {
+    const cur = get().staffAutomation;
+    const next = {
+      ...cur,
+      ...patch,
+      dofMaxBudgetSharePct: Math.max(
+        10,
+        Math.min(60, Math.round(patch.dofMaxBudgetSharePct ?? cur.dofMaxBudgetSharePct))
+      ),
+    };
+    set({ staffAutomation: next });
+    schedulePersist(() => get().persistCurrentCareer(), 600);
+  },
+
+  togglePlayerU21Assignment: (playerId) => {
+    const cur = get().u21AssignedPlayerIds;
+    const exists = cur.includes(playerId);
+    const next = exists ? cur.filter((id) => id !== playerId) : [...cur, playerId];
+    set({ u21AssignedPlayerIds: next });
+    schedulePersist(() => get().persistCurrentCareer(), 600);
+  },
+
+  setMatchBonusConfig: (config) => {
+    const clamped = {
+      preset: config.preset,
+      winBonusPct: Math.max(0, Math.min(35, Math.round(config.winBonusPct))),
+      drawBonusPct: Math.max(0, Math.min(15, Math.round(config.drawBonusPct))),
+      cleanSheetBonusPct: Math.max(0, Math.min(10, Math.round(config.cleanSheetBonusPct))),
+    };
+    set({ matchBonusConfig: clamped });
+    schedulePersist(() => get().persistCurrentCareer(), 600);
   },
 
   promoteYouthProspect: (prospectId) => {
@@ -361,7 +880,16 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
   },
 
   signSponsorContract: (offer) => {
-    const current = get().sponsorContracts;
+    const s = get();
+    const userClub = s.clubs.find((c) => c.id === s.userClubId);
+    if (userClub && !isSponsorSlotUnlocked(userClub, offer.slot)) {
+      const reqTier = getRequiredSponsorHqTierForSlot(offer.slot);
+      return {
+        ok: false,
+        message: `Slot sponsor ini terkunci. Upgrade Kantor Pusat Sponsor (HQ) ke Tier ${reqTier} di tab Stadion & Upgrade.`,
+      };
+    }
+    const current = s.sponsorContracts;
     if (current[offer.slot]) {
       return {
         ok: false,
@@ -371,7 +899,7 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
     set({
       sponsorContracts: {
         ...current,
-        [offer.slot]: { ...offer, signedSeason: get().season },
+        [offer.slot]: { ...offer, signedSeason: s.season },
       },
     });
     schedulePersist(() => get().persistCurrentCareer(), 1200);
@@ -396,8 +924,10 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
     const userCountry = getCountryByLeagueId(userClub.leagueId);
     const tier1League = s.leagues.find((l) => l.id === userCountry.tier1LeagueId);
 
+    const commMult = getClubStaffEffects(s.clubStaff).commercialSponsorMult;
     for (const slot of ALL_SPONSOR_SLOTS) {
       if (nextContracts[slot]) continue;
+      if (!isSponsorSlotUnlocked(userClub, slot)) continue;
       const offers = generateSponsorOffersForSlot(
         userClub,
         slot,
@@ -406,7 +936,9 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
         seasonNumber,
         clubRankMult,
         userLeague?.name,
-        tier1League?.name
+        tier1League?.name,
+        undefined,
+        commMult
       );
       const chosen = offers[idx] ?? offers[0];
       if (chosen) {
@@ -423,8 +955,8 @@ export const createTacticsClubSlice: StateCreator<GameState, [], [], SlicePick> 
       signedCount,
       message:
         signedCount > 0
-          ? `${signedCount} slot sponsor kosong berhasil diisi otomatis (${strategy})!`
-          : 'Semua slot sponsor sudah terisi.',
+          ? `${signedCount} slot sponsor terbuka berhasil diisi otomatis (${strategy})!`
+          : 'Semua slot sponsor yang terbuka sudah terisi.',
     };
   },
 

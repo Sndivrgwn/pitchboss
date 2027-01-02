@@ -71,7 +71,10 @@ import {
 } from '@/lib/engine/matchEngine';
 import {
   type AfcCompetitionId,
+  type CampusBuildingId,
   type Club,
+  type ClubStaffMember,
+  type ConstructionProject,
   type ContinentalTournamentConfig,
   type CurrencyCode,
   type DomesticCupConfig,
@@ -79,9 +82,16 @@ import {
   type FormationId,
   type LanguageCode,
   type League,
+  type MatchBonusConfig,
   type Mentality,
   type PitchBossDatabase,
   type Player,
+  type Position,
+  type PositionTrainingProgram,
+  type StadiumSectorId,
+  type StaffAutomationConfig,
+  type StaffRole,
+  type YouthLeagueState,
 } from '@/lib/types/game';
 
 export type NavTab =
@@ -157,6 +167,14 @@ export interface GameState extends GameSettings {
   ticketPriceEur: number;
   ticketPrices: TicketPrices;
   wageAllocationPct: number;
+  matchBonusConfig: MatchBonusConfig;
+  constructionProjects: ConstructionProject[];
+  positionTrainingPrograms: PositionTrainingProgram[];
+  clubStaff: Partial<Record<StaffRole, ClubStaffMember>>;
+  availableStaff: ClubStaffMember[];
+  staffAutomation: StaffAutomationConfig;
+  youthLeague: YouthLeagueState | null;
+  u21AssignedPlayerIds: string[];
   autoRenewConfig: AutoRenewConfig;
   autoTransferListConfig: AutoTransferListConfig;
   friendlyMatches: FriendlyMatch[];
@@ -230,6 +248,16 @@ export interface GameState extends GameSettings {
   // Milestone 3: Management, Transfers, Training, Facilities, Academy
   setTrainingFocus: (focus: TrainingFocus) => void;
   upgradeFacility: (key: FacilityKey) => { ok: boolean; message: string };
+  upgradeStadiumSector: (sectorId: StadiumSectorId) => { ok: boolean; message: string };
+  upgradeCampusBuilding: (buildingId: CampusBuildingId) => { ok: boolean; message: string };
+  upgradePitch: () => { ok: boolean; message: string };
+  startPositionTraining: (playerId: string, targetPosition: Position) => { ok: boolean; message: string };
+  cancelPositionTraining: (programId: string) => void;
+  hireStaff: (staffId: string) => { ok: boolean; message: string };
+  fireStaff: (role: StaffRole) => void;
+  setStaffAutomation: (patch: Partial<StaffAutomationConfig>) => void;
+  togglePlayerU21Assignment: (playerId: string) => void;
+  setMatchBonusConfig: (config: MatchBonusConfig) => void;
   promoteYouthProspect: (prospectId: string) => void;
   releaseYouthProspect: (prospectId: string) => void;
   attemptTransfer: (

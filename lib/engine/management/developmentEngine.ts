@@ -26,6 +26,7 @@ import {
   type Player,
   type Position,
 } from '@/lib/types/game';
+import { getClubCampusEffects } from './campusEngine';
 import {
   ensurePlayerPotentialMetadata,
   EXTERNAL_CLUB_ID,
@@ -220,6 +221,7 @@ export function applyEndOfSeasonDevelopment(
     trainingLevel?: number;
     clubReputation?: number;
     isInEliteContinental?: boolean;
+    isUserClub?: boolean;
   }
 ): void {
   ensurePlayerPotentialMetadata(p);
@@ -349,12 +351,14 @@ export function applyEndOfSeasonDevelopment(
         }
       }
     }
-    // Performance wage indexing: prevents breakout youngsters from sitting on tiny starter wages
-    // (closes the "low wage = high potential" transfer market scouting exploit!)
-    const fairWage = computeRealisticWeeklyWage(p.marketValue, p.overall, p.id);
-    if (p.wage < fairWage * 0.72) {
-      const step = fairWage >= 50_000 ? 1_000 : fairWage >= 5_000 ? 250 : 50;
-      p.wage = Math.max(p.wage, Math.round((fairWage * 0.85) / step) * step);
+    // Performance wage indexing for AI clubs only: prevents AI breakout youngsters from sitting on
+    // tiny starter wages, while strictly keeping the user's active player contracts locked until renewal!
+    if (!context?.isUserClub) {
+      const fairWage = computeRealisticWeeklyWage(p.marketValue, p.overall, p.id);
+      if (p.wage < fairWage * 0.72) {
+        const step = fairWage >= 50_000 ? 1_000 : fairWage >= 5_000 ? 250 : 50;
+        p.wage = Math.max(p.wage, Math.round((fairWage * 0.85) / step) * step);
+      }
     }
   } else if (p.age > 32 && p.overall > 46) {
     // Gradual age-related performance decline for players over 32 (both OVR & core stats)
@@ -646,6 +650,72 @@ export function generateYouthProspects(
   return prospects;
 }
 
+/**
+ * Generates a position-balanced initial or topped-up Youth Academy squad (default 12 players:
+ * 1 GK, 4 DEF, 4 MID, 3 ATK) so the U-21 Development League always starts with a real XI!
+ */
+export function generateBalancedYouthSquad(
+  club: Club,
+  targetCount = 12,
+  existingProspects: YouthProspect[] = []
+): YouthProspect[] {
+  const needed = Math.max(0, targetCount - existingProspects.length);
+  if (needed === 0) return existingProspects;
+
+  const existingNames = new Set(existingProspects.map((p) => p.name));
+  const raw = generateYouthProspects(club, needed, Date.now() % 10000, existingNames);
+
+  // Desired balanced position template for a real U-21 Starting XI
+  const desiredPositions: Position[] = [
+    'GK',
+    'CB', 'CB', 'LB', 'RB',
+    'CDM', 'CM', 'CM', 'CAM',
+    'LW', 'RW', 'ST',
+    'ST', 'CB', 'CM', 'GK',
+  ];
+
+  const existingPosCounts = new Map<Position, number>();
+  for (const p of existingProspects) {
+    existingPosCounts.set(p.position, (existingPosCounts.get(p.position) ?? 0) + 1);
+  }
+
+  const missingPositions: Position[] = [];
+  const usedTemplate = new Map<Position, number>();
+  for (const pos of desiredPositions) {
+    const have = existingPosCounts.get(pos) ?? 0;
+    const alreadyAllocated = usedTemplate.get(pos) ?? 0;
+    if (have > alreadyAllocated) {
+      usedTemplate.set(pos, alreadyAllocated + 1);
+    } else {
+      missingPositions.push(pos);
+    }
+  }
+
+  const clamp = (v: number) => Math.max(20, Math.min(95, v));
+  const rebalanced = raw.map((p, idx) => {
+    const pos = missingPositions[idx] ?? p.position;
+    const secPool = SECONDARY_MAP[pos];
+    const secCount = secPool.length === 0 ? 0 : Math.min(2, secPool.length);
+    const ovr = p.overall;
+    const stats =
+      pos === 'GK'
+        ? { atk: 24, mid: 34, def: 38, gk: clamp(ovr + 2) }
+        : ['CB', 'LB', 'RB'].includes(pos)
+        ? { atk: clamp(ovr - 16), mid: clamp(ovr - 8), def: clamp(ovr + 2), gk: 16 }
+        : ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(pos)
+        ? { atk: clamp(ovr - 6), mid: clamp(ovr + 2), def: clamp(ovr - 8), gk: 16 }
+        : { atk: clamp(ovr + 3), mid: clamp(ovr - 8), def: clamp(ovr - 22), gk: 16 };
+    return {
+      ...p,
+      position: pos,
+      secondaryPositions: secPool.slice(0, secCount),
+      stats,
+    };
+  });
+
+  return [...existingProspects, ...rebalanced];
+}
+
 export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string): Player {
   const marketValue = computeGlobalMarketValue(
     prospect.overall,
@@ -700,13 +770,15 @@ export function promoteProspectToPlayer(prospect: YouthProspect, clubId: string)
  */
 export function advanceAcademyProspectsOneSeason(
   existingProspects: YouthProspect[],
-  club: Club
+  club: Club,
+  headOfYouthBonus = 0
 ): {
   autoPromoted: YouthProspect[];
   nextProspects: YouthProspect[];
   newIntakeCount: number;
 } {
   const acadLvl = club.facilities.academy;
+  const campusFx = getClubCampusEffects(club);
   const autoPromoted: YouthProspect[] = [];
   const agedRemaining: YouthProspect[] = [];
 
@@ -718,11 +790,28 @@ export function advanceAcademyProspectsOneSeason(
       age: raw.age + 1,
     };
 
-    // Annual academy development (+1 to +4 OVR depending on academy level & remaining potential gap)
+    // Annual academy development (+1 to +5 OVR depending on academy level, Youth Coaching Lab, Head of Youth & U-21 League form!)
+    const u21PerfBonus =
+      raw.youthStats &&
+      raw.youthStats.appearances >= 5 &&
+      (raw.youthStats.avgRating >= 7.2 || raw.youthStats.goals >= 6)
+        ? 1
+        : 0;
+    if (u21PerfBonus > 0 && raw.youthStats && raw.youthStats.avgRating >= 7.5 && p.potential < 94) {
+      p.potential = Math.min(94, p.potential + 1);
+    }
+    // Reset U-21 seasonal stats for the upcoming season
+    p.youthStats = { appearances: 0, goals: 0, assists: 0, avgRating: 0 };
+
     const gap = Math.max(0, p.potential - p.overall);
     if (gap > 0) {
-      const baseGain = 1 + Math.floor((acadLvl - 1) / 7) + (Math.random() < 0.45 ? 1 : 0);
-      const gain = Math.min(gap, Math.max(1, Math.min(4, baseGain)));
+      const baseGain =
+        1 +
+        Math.floor((acadLvl - 1) / 7) +
+        campusFx.academyAnnualGrowthBonus +
+        u21PerfBonus +
+        (Math.random() < 0.45 + headOfYouthBonus * 0.4 ? 1 : 0);
+      const gain = Math.min(gap, Math.max(1, Math.min(6, baseGain)));
       p.overall += gain;
       if (p.position === 'GK') {
         p.stats.gk = Math.min(99, p.stats.gk + gain);
@@ -746,15 +835,17 @@ export function advanceAcademyProspectsOneSeason(
     }
   }
 
-  const freeSlots = Math.max(0, MAX_ACADEMY_SIZE - agedRemaining.length);
-  const intakeCount = Math.min(ACADEMY_INTAKE_PER_SEASON, freeSlots);
+  const maxAcadCap = Math.max(MAX_ACADEMY_SIZE, campusFx.academyMaxSize);
+  const freeSlots = Math.max(0, maxAcadCap - agedRemaining.length);
+  const intakeTarget = Math.max(ACADEMY_INTAKE_PER_SEASON - 2, campusFx.academyAnnualIntake);
+  const intakeCount = Math.min(intakeTarget, freeSlots);
   const existingNames = new Set(agedRemaining.map((p) => p.name));
   const newIntake =
     intakeCount > 0 ? generateYouthProspects(club, intakeCount, Date.now() % 10000, existingNames) : [];
 
   return {
     autoPromoted,
-    nextProspects: [...agedRemaining, ...newIntake].slice(0, MAX_ACADEMY_SIZE),
+    nextProspects: [...agedRemaining, ...newIntake].slice(0, maxAcadCap),
     newIntakeCount: newIntake.length,
   };
 }

@@ -1,3 +1,4 @@
+import { ECONOMY_BALANCE } from '@/lib/constants/economyBalance';
 import {
   getCountryByLeagueId,
 } from '@/lib/constants/countries';
@@ -606,7 +607,9 @@ export function runAIClubManagement(
             if (playerHistory) {
               recordMidSeasonClubStint(target, sellerClub.name, season, matchday, playerHistory);
             }
-            const fee = Math.round((target.marketValue * 1.05) / 5_000) * 5_000;
+            const fee =
+              Math.round((target.marketValue * ECONOMY_BALANCE.transfers.aiToAiTransferMult) / 5_000) *
+              5_000;
             club.budget -= fee;
             sellerClub.budget += fee;
             recordSpend(club.id, 'transferSpentEur', fee);
@@ -775,29 +778,20 @@ export function runAIClubManagement(
       }
     }
 
-    // 3) Proactive Facility Reinvestment (up to Lv 20!) with 1x/season cooldown per facility
-    // Rich AI clubs actively invest surplus cash in Stadium, Training & Academy instead of hoarding!
-    if ((matchday % 4 === 0 || isUltraRich) && club.budget > 750_000 && Math.random() < (isUltraRich ? 0.78 : isRichClub ? 0.55 : 0.35)) {
-      const keys: FacilityKey[] = ['training', 'stadium', 'academy', 'commercial'];
-      for (const fk of keys) {
-        if (club.facilityUpgradedSeason?.[fk] === season) continue;
-        const curLv = fk === 'commercial' ? getClubCommercialLevel(club) : club.facilities[fk];
+    // 3) AI clubs ONLY upgrade Youth Academy (tim muda); Stadium, Training & Commercial stay at their authentic levels
+    if ((matchday % 4 === 0 || isUltraRich) && club.budget > 750_000 && Math.random() < (isUltraRich ? 0.72 : isRichClub ? 0.48 : 0.3)) {
+      const fk: FacilityKey = 'academy';
+      if (club.facilityUpgradedSeason?.[fk] !== season) {
+        const curLv = club.facilities.academy;
         const cost = getFacilityUpgradeCost(fk, curLv);
         if (cost && club.budget - cost > 350_000) {
           club.budget -= cost;
           recordSpend(club.id, 'facilitySpentEur', cost);
-          if (fk === 'stadium') {
-            club.stadiumCapacity = computeNextStadiumCapacity(
-              club.stadiumCapacity ?? 15000,
-              club.facilities.stadium
-            );
-          }
-          club.facilities[fk] = curLv + 1;
+          club.facilities.academy = curLv + 1;
           club.facilityUpgradedSeason = {
             ...(club.facilityUpgradedSeason ?? {}),
             [fk]: season,
           };
-          break;
         }
       }
     }

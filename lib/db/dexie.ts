@@ -44,12 +44,19 @@ import type { FfpSeasonRecord } from '@/lib/engine/europeanEconomyEngine';
 import type {
   AfcCompetitionId,
   Club,
+  ClubStaffMember,
   Confederation,
+  ConstructionProject,
   ContinentalTournamentConfig,
   DomesticCupConfig,
   Fixture,
   League,
+  MatchBonusConfig,
   Player,
+  PositionTrainingProgram,
+  StaffAutomationConfig,
+  StaffRole,
+  YouthLeagueState,
 } from '@/lib/types/game';
 import type { CustomDbPatch } from '@/lib/db/customDbPatch';
 
@@ -102,6 +109,14 @@ export interface SaveSlotRecord {
   ticketPriceEur?: number;
   ticketPrices?: TicketPrices;
   wageAllocationPct?: number;
+  matchBonusConfig?: MatchBonusConfig;
+  constructionProjects?: ConstructionProject[];
+  positionTrainingPrograms?: PositionTrainingProgram[];
+  clubStaff?: Partial<Record<StaffRole, ClubStaffMember>>;
+  availableStaff?: ClubStaffMember[];
+  staffAutomation?: StaffAutomationConfig;
+  youthLeague?: YouthLeagueState | null;
+  u21AssignedPlayerIds?: string[];
   autoRenewConfig?: AutoRenewConfig;
   friendlyMatches?: FriendlyMatch[];
   clubSpendBySeason?: Record<string, Record<string, ClubSeasonSpend>>;

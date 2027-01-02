@@ -9,7 +9,8 @@
     "lint": "eslint --cache",
     "test": "tsx scripts/test_all.ts",
     "test:soak": "tsx scripts/test_multi_season_invariants.ts",
-    "test:afc": "tsx scripts/test_afc_phase3.ts"
+    "test:afc": "tsx scripts/test_afc_phase3.ts",
+    "sim:balance": "tsx scripts/sim_economy_balance.ts"
   },
   "dependencies": {
     "dexie": "^4.4.7",

@@ -62,9 +62,14 @@ import {
   buildCountryNamePools,
   DEFAULT_AUTO_RENEW_CONFIG,
   DEFAULT_AUTO_TRANSFER_LIST_CONFIG,
+  DEFAULT_MATCH_BONUS_CONFIG,
+  DEFAULT_STAFF_AUTOMATION,
   ensureMinimumSquadSizes,
+  generateAvailableStaffPool,
+  generateBalancedYouthSquad,
   generateDomesticCupsMatches,
   generatePreSeasonFriendlies,
+  generateYouthLeagueForUserLeague,
   generateYouthProspects,
   getDefaultTicketPrices,
   isForeignPlayer,
@@ -313,7 +318,7 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
     const userCountry = userClubObj ? getCountryByLeagueId(userClubObj.leagueId) : AFC_COUNTRIES[0];
     const userCountryLeagueSet = new Set(getCountryLeagueIds(userCountry));
     const countryClubs = clubs.filter((c) => userCountryLeagueSet.has(c.leagueId));
-    const initialProspects = userClubObj ? generateYouthProspects(userClubObj, 4, 0) : [];
+    const initialProspects = userClubObj ? generateBalancedYouthSquad(userClubObj, 12) : [];
     const defaultTicket = userClubObj?.leagueId.endsWith('-liga-1') ? 7.0 : 5.75;
     const initialRegForeign = userClubObj
       ? autoRegisterForeignPlayers(players, clubId, userClubObj.leagueId)
@@ -394,6 +399,26 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
         : { league: 7.0, cup: 8.0, international: 14.0 },
       wageAllocationPct: 40,
       autoRenewConfig: { ...DEFAULT_AUTO_RENEW_CONFIG },
+      matchBonusConfig: { ...DEFAULT_MATCH_BONUS_CONFIG },
+      constructionProjects: [],
+      positionTrainingPrograms: [],
+      clubStaff: {},
+      availableStaff: generateAvailableStaffPool(
+        baseDb.season,
+        userClubObj ? getCountryByLeagueId(userClubObj.leagueId).fifaCode : undefined
+      ),
+      staffAutomation: { ...DEFAULT_STAFF_AUTOMATION },
+      youthLeague: (() => {
+        const ul = leagues.find((l) => l.id === userClubObj?.leagueId);
+        return ul
+          ? generateYouthLeagueForUserLeague(
+              ul,
+              clubs.filter((c) => c.leagueId === ul.id),
+              baseDb.season
+            )
+          : null;
+      })(),
+      u21AssignedPlayerIds: [],
   autoTransferListConfig: { ...DEFAULT_AUTO_TRANSFER_LIST_CONFIG },
       friendlyMatches: userClubObj ? generatePreSeasonFriendlies(userClubObj, clubs, baseDb.season) : [],
       clubSpendBySeason: {},
@@ -491,7 +516,7 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
       }
     }
 
-    const initialProspects = generateYouthProspects(customClub, 4, 0);
+    const initialProspects = generateBalancedYouthSquad(customClub, 12);
     const initialRegForeign = autoRegisterForeignPlayers(nextPlayers, customId, customClub.leagueId);
     const customCountry = getCountryByLeagueId(customClub.leagueId);
     const customLeagueSet = new Set(getCountryLeagueIds(customCountry));
@@ -555,6 +580,26 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
       ticketPrices: getDefaultTicketPrices(customClub.leagueId),
       wageAllocationPct: 40,
       autoRenewConfig: { ...DEFAULT_AUTO_RENEW_CONFIG },
+      matchBonusConfig: { ...DEFAULT_MATCH_BONUS_CONFIG },
+      constructionProjects: [],
+      positionTrainingPrograms: [],
+      clubStaff: {},
+      availableStaff: generateAvailableStaffPool(
+        baseDb.season,
+        getCountryByLeagueId(customClub.leagueId).fifaCode
+      ),
+      staffAutomation: { ...DEFAULT_STAFF_AUTOMATION },
+      youthLeague: (() => {
+        const ul = leagues.find((l) => l.id === customClub.leagueId);
+        return ul
+          ? generateYouthLeagueForUserLeague(
+              ul,
+              clubs.filter((c) => c.leagueId === ul.id),
+              baseDb.season
+            )
+          : null;
+      })(),
+      u21AssignedPlayerIds: [],
   autoTransferListConfig: { ...DEFAULT_AUTO_TRANSFER_LIST_CONFIG },
       friendlyMatches: generatePreSeasonFriendlies(customClub, clubs, baseDb.season),
       clubSpendBySeason: {},
@@ -667,12 +712,12 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
     // Never overwrite saved formations or active contract wages on load!
     normalizeBalancedWages(rec.clubs, cleanedPlayers, rec.clubId, false, false);
     const userClubObj = rec.clubs.find((c) => c.id === rec.clubId);
-    const existingProspects =
-      rec.youthProspects && rec.youthProspects.length > 0
-        ? rec.youthProspects
-        : userClubObj
-        ? generateYouthProspects(userClubObj, 4, 0)
-        : [];
+    const storedProspects = Array.isArray(rec.youthProspects) ? rec.youthProspects : [];
+    const existingProspects = !userClubObj
+      ? storedProspects
+      : storedProspects.length < 11
+      ? generateBalancedYouthSquad(userClubObj, 12, storedProspects)
+      : storedProspects;
     set({
       saveId: rec.id,
       season: rec.season,
@@ -716,6 +761,35 @@ export const createCareerSaveSlice: StateCreator<GameState, [], [], SlicePick> =
           : { league: 7.0, cup: 8.0, international: 14.0 }),
       wageAllocationPct: rec.wageAllocationPct ?? 40,
       autoRenewConfig: rec.autoRenewConfig ?? { ...DEFAULT_AUTO_RENEW_CONFIG },
+      matchBonusConfig: rec.matchBonusConfig ?? { ...DEFAULT_MATCH_BONUS_CONFIG },
+      constructionProjects: Array.isArray(rec.constructionProjects) ? rec.constructionProjects : [],
+      positionTrainingPrograms: Array.isArray(rec.positionTrainingPrograms)
+        ? rec.positionTrainingPrograms
+        : [],
+      clubStaff: rec.clubStaff ?? {},
+      availableStaff:
+        Array.isArray(rec.availableStaff) && rec.availableStaff.length > 0
+          ? rec.availableStaff
+          : generateAvailableStaffPool(
+              rec.season,
+              userClubObj ? getCountryByLeagueId(userClubObj.leagueId).fifaCode : undefined
+            ),
+      staffAutomation: rec.staffAutomation ?? { ...DEFAULT_STAFF_AUTOMATION },
+      youthLeague: (() => {
+        if (rec.youthLeague && rec.youthLeague.season === rec.season) return rec.youthLeague;
+        const recClubs = rec.clubs ?? [];
+        const recLeagues = rec.leagues ?? [];
+        const uc = recClubs.find((c) => c.id === rec.clubId);
+        const ul = recLeagues.find((l) => l.id === uc?.leagueId);
+        return ul
+          ? generateYouthLeagueForUserLeague(
+              ul,
+              recClubs.filter((c) => c.leagueId === ul.id),
+              rec.season
+            )
+          : null;
+      })(),
+      u21AssignedPlayerIds: Array.isArray(rec.u21AssignedPlayerIds) ? rec.u21AssignedPlayerIds : [],
       friendlyMatches: rec.friendlyMatches ?? [],
       clubSpendBySeason: pruneClubSpendBySeason(rec.clubSpendBySeason ?? {}, 6),
       sponsorTier: rec.sponsorTier ?? 'BALANCED',

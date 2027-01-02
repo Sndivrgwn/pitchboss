@@ -1,16 +1,18 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Dumbbell, History, Landmark } from 'lucide-react';
+import { AlertTriangle, Building2, Dumbbell, History, Landmark } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { ClubFinanceTab } from '@/components/club/ClubFinanceTab';
 import { ClubHistoryTab } from '@/components/club/ClubHistoryTab';
 import { ClubKpiStrip } from '@/components/club/ClubKpiStrip';
 import { ClubOperationsTab } from '@/components/club/ClubOperationsTab';
+import { ClubStadiumUpgradesTab } from '@/components/club/ClubStadiumUpgradesTab';
 import { computeAfcCoefficientRankings } from '@/lib/competition/afcCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import {
   estimateMatchAttendance,
+  getClubStaffEffects,
   getWeeklyBroadcastIncome,
   getWeeklyClubOperationsCost,
   getWeeklyFacilityUpkeep,
@@ -25,6 +27,7 @@ export function ClubManagementView() {
     language,
     currency,
     season,
+    currentMatchday,
     userClubId,
     leagues,
     clubs,
@@ -34,6 +37,14 @@ export function ClubManagementView() {
     youthProspects,
     ticketPrices,
     wageAllocationPct,
+    matchBonusConfig,
+    constructionProjects,
+    positionTrainingPrograms,
+    clubStaff,
+    availableStaff,
+    staffAutomation,
+    youthLeague,
+    u21AssignedPlayerIds,
     sponsorContracts,
     bankLoans,
     financeLedger,
@@ -45,7 +56,16 @@ export function ClubManagementView() {
     hiredScouts,
     consecutiveDeficitSeasons,
     setTrainingFocus,
-    upgradeFacility,
+    upgradeStadiumSector,
+    upgradeCampusBuilding,
+    upgradePitch,
+    startPositionTraining,
+    cancelPositionTraining,
+    hireStaff,
+    fireStaff,
+    setStaffAutomation,
+    togglePlayerU21Assignment,
+    setMatchBonusConfig,
     promoteYouthProspect,
     releaseYouthProspect,
     setTicketPriceForComp,
@@ -59,6 +79,7 @@ export function ClubManagementView() {
       language: s.language,
       currency: s.currency,
       season: s.season,
+      currentMatchday: s.currentMatchday,
       userClubId: s.userClubId,
       leagues: s.leagues,
       clubs: s.clubs,
@@ -68,6 +89,14 @@ export function ClubManagementView() {
       youthProspects: s.youthProspects,
       ticketPrices: s.ticketPrices,
       wageAllocationPct: s.wageAllocationPct,
+      matchBonusConfig: s.matchBonusConfig,
+      constructionProjects: s.constructionProjects,
+      positionTrainingPrograms: s.positionTrainingPrograms,
+      clubStaff: s.clubStaff,
+      availableStaff: s.availableStaff,
+      staffAutomation: s.staffAutomation,
+      youthLeague: s.youthLeague,
+      u21AssignedPlayerIds: s.u21AssignedPlayerIds,
       sponsorContracts: s.sponsorContracts,
       bankLoans: s.bankLoans,
       financeLedger: s.financeLedger,
@@ -79,7 +108,16 @@ export function ClubManagementView() {
       hiredScouts: s.hiredScouts,
       consecutiveDeficitSeasons: s.consecutiveDeficitSeasons,
       setTrainingFocus: s.setTrainingFocus,
-      upgradeFacility: s.upgradeFacility,
+      upgradeStadiumSector: s.upgradeStadiumSector,
+      upgradeCampusBuilding: s.upgradeCampusBuilding,
+      upgradePitch: s.upgradePitch,
+      startPositionTraining: s.startPositionTraining,
+      cancelPositionTraining: s.cancelPositionTraining,
+      hireStaff: s.hireStaff,
+      fireStaff: s.fireStaff,
+      setStaffAutomation: s.setStaffAutomation,
+      togglePlayerU21Assignment: s.togglePlayerU21Assignment,
+      setMatchBonusConfig: s.setMatchBonusConfig,
       promoteYouthProspect: s.promoteYouthProspect,
       releaseYouthProspect: s.releaseYouthProspect,
       setTicketPriceForComp: s.setTicketPriceForComp,
@@ -92,7 +130,8 @@ export function ClubManagementView() {
   );
 
   const cl = getT(language).club;
-  const [tab, setTab] = useState<'finance' | 'operations' | 'history'>('finance');
+  const isEn = language === 'en';
+  const [tab, setTab] = useState<'finance' | 'stadium' | 'operations' | 'history'>('finance');
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
   const userClub = clubs.find((c) => c.id === userClubId);
@@ -160,27 +199,39 @@ export function ClubManagementView() {
 
   const weeklyBroadcast = getWeeklyBroadcastIncome(userClub, seasonNumber, afcRank, avgLeagueRep);
   const weeklyMerchandise = getWeeklyMerchandiseIncome(userClub, squad, trophyCount);
-  const weeklyScoutWages = hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0);
+  const staffEffects = getClubStaffEffects(clubStaff);
+  const weeklyScoutWages =
+    hiredScouts.reduce((s, sc) => s + sc.weeklyWageEur, 0) +
+    staffEffects.totalWeeklyStaffWagesEur;
+  const totalMatchdays = Math.max(
+    28,
+    fixtures
+      .filter((f) => f.leagueId === userClub.leagueId)
+      .reduce((m, f) => Math.max(m, f.matchday), 34)
+  );
   const attendance = estimateMatchAttendance(
     userClub,
     ticketPrices.league,
     recentForm,
     trophyCount,
-    'LEAGUE'
+    'LEAGUE',
+    constructionProjects
   );
   const cupAttendance = estimateMatchAttendance(
     userClub,
     ticketPrices.cup,
     recentForm,
     trophyCount,
-    'CUP'
+    'CUP',
+    constructionProjects
   );
   const intlAttendance = estimateMatchAttendance(
     userClub,
     ticketPrices.international,
     recentForm,
     trophyCount,
-    'INTERNATIONAL'
+    'INTERNATIONAL',
+    constructionProjects
   );
   const avgWeeklyTicketEst = Math.round(attendance.ticketRevenueEur * 0.5);
   const estWeeklyIncome =
@@ -216,10 +267,11 @@ export function ClubManagementView() {
         </div>
       )}
 
-      {/* 4 Non-Duplicate KPI Cards */}
+      {/* 4 Non-Duplicate KPI Cards (with Prominent Club Cash Balance) */}
       <ClubKpiStrip
         language={language}
         currency={currency}
+        clubBudget={userClub.budget}
         estWeeklyNet={estWeeklyNet}
         estWeeklyIncome={estWeeklyIncome}
         estWeeklyExpense={estWeeklyExpense}
@@ -230,13 +282,22 @@ export function ClubManagementView() {
         ticketRevenueEur={attendance.ticketRevenueEur}
       />
 
-      {/* Sub Tabs */}
+      {/* Sub Tabs (4 focused tabs: Finance, Stadium & Upgrades, Training & Academy, History) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E2E8F0] dark:border-zinc-800 pb-2.5">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {(
             [
               { id: 'finance', label: cl.tabFinance, icon: Landmark },
-              { id: 'operations', label: cl.tabOperations, icon: Dumbbell },
+              {
+                id: 'stadium',
+                label: isEn ? 'Stadium & Upgrades' : 'Stadion & Upgrade',
+                icon: Building2,
+              },
+              {
+                id: 'operations',
+                label: isEn ? 'Training, U-21 & Staff' : 'Latihan, U-21 & Staf',
+                icon: Dumbbell,
+              },
               { id: 'history', label: `${cl.tabHistory} (${seasonHistory.length})`, icon: History },
             ] as const
           ).map((item) => {
@@ -299,6 +360,7 @@ export function ClubManagementView() {
           estWeeklyNet={estWeeklyNet}
           wageAllocationPct={wageAllocationPct}
           wageUsagePct={wageUsagePct}
+          matchBonusConfig={matchBonusConfig}
           ticketPrices={ticketPrices}
           attendance={attendance}
           cupAttendance={cupAttendance}
@@ -308,6 +370,7 @@ export function ClubManagementView() {
           financeLedger={financeLedger}
           ledgerTotals={ledgerTotals}
           onSetWageAllocationPct={setWageAllocationPct}
+          onSetMatchBonusConfig={setMatchBonusConfig}
           onSetTicketPrice={setTicketPriceForComp}
           onTakeBankLoan={(amt, wks) => flash(takeBankLoan(amt, wks).message)}
           onRepayLoanEarly={(id) => flash(repayLoanEarly(id).message)}
@@ -316,21 +379,47 @@ export function ClubManagementView() {
         />
       )}
 
-      {/* Tab 2: Training, Facilities & Youth Academy */}
+      {/* Tab 2: 4-Campus 2.5D Stadium, Training, Academy & Commercial Upgrades */}
+      {tab === 'stadium' && (
+        <ClubStadiumUpgradesTab
+          language={language}
+          currency={currency}
+          season={season}
+          currentMatchday={currentMatchday}
+          totalMatchdays={totalMatchdays}
+          userClub={userClub}
+          constructionProjects={constructionProjects}
+          onUpgradeStadiumSector={(sec) => flash(upgradeStadiumSector(sec).message)}
+          onUpgradeCampusBuilding={(bid) => flash(upgradeCampusBuilding(bid).message)}
+          onUpgradePitch={() => flash(upgradePitch().message)}
+        />
+      )}
+
+      {/* Tab 3: Training, Position Retraining, U-21 Youth League & Club Staff */}
       {tab === 'operations' && (
         <ClubOperationsTab
           language={language}
           currency={currency}
-          season={season}
           userClub={userClub}
+          clubs={clubs}
+          squad={squad}
           trainingFocus={trainingFocus}
           youthProspects={youthProspects}
-          expectedFans={attendance.expectedFans}
-          weeklyMerchandise={weeklyMerchandise}
+          youthLeague={youthLeague}
+          u21AssignedPlayerIds={u21AssignedPlayerIds}
+          positionTrainingPrograms={positionTrainingPrograms}
+          clubStaff={clubStaff}
+          availableStaff={availableStaff}
+          staffAutomation={staffAutomation}
           onSetTrainingFocus={setTrainingFocus}
-          onUpgradeFacility={(key) => flash(upgradeFacility(key).message)}
+          onStartPositionTraining={(pid, pos) => flash(startPositionTraining(pid, pos).message)}
+          onCancelPositionTraining={cancelPositionTraining}
           onPromoteYouth={promoteYouthProspect}
           onReleaseYouth={releaseYouthProspect}
+          onToggleU21Assign={togglePlayerU21Assignment}
+          onHireStaff={(sid) => flash(hireStaff(sid).message)}
+          onFireStaff={fireStaff}
+          onSetStaffAutomation={setStaffAutomation}
         />
       )}
 

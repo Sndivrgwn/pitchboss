@@ -7,6 +7,8 @@ import { createEmptyCustomDbPatch } from '@/lib/db/customDbPatch';
 import {
   DEFAULT_AUTO_RENEW_CONFIG,
   DEFAULT_AUTO_TRANSFER_LIST_CONFIG,
+  DEFAULT_MATCH_BONUS_CONFIG,
+  DEFAULT_STAFF_AUTOMATION,
 } from '@/lib/engine/managementEngine';
 import {
   DEFAULT_MANAGER,
@@ -75,6 +77,14 @@ export const useGameStore = create<GameState>((...a) => ({
   ticketPriceEur: 7.0,
   ticketPrices: { league: 7.0, cup: 8.0, international: 14.0 },
   wageAllocationPct: 40,
+  matchBonusConfig: { ...DEFAULT_MATCH_BONUS_CONFIG },
+  constructionProjects: [],
+  positionTrainingPrograms: [],
+  clubStaff: {},
+  availableStaff: [],
+  staffAutomation: { ...DEFAULT_STAFF_AUTOMATION },
+  youthLeague: null,
+  u21AssignedPlayerIds: [],
   autoRenewConfig: { ...DEFAULT_AUTO_RENEW_CONFIG },
   autoTransferListConfig: { ...DEFAULT_AUTO_TRANSFER_LIST_CONFIG },
   friendlyMatches: [],
