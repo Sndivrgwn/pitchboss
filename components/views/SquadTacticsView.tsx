@@ -66,6 +66,36 @@ const AUTO_PICK_OPTIONS: { id: AutoPickMode; label: string; short: string }[] = 
   { id: 'BALANCED', label: 'Seimbang', short: 'Seimbang' },
 ];
 
+function SquadSortHeader({
+  label,
+  k,
+  activeSortKey,
+  onToggleSort,
+  align = 'right',
+  extraCls = '',
+}: {
+  label: string;
+  k: SortKey;
+  activeSortKey: SortKey;
+  onToggleSort: (key: SortKey) => void;
+  align?: 'left' | 'right';
+  extraCls?: string;
+}) {
+  return (
+    <th className={`py-2 px-1.5 ${align === 'left' ? 'text-left' : 'text-right'} ${extraCls}`}>
+      <button
+        onClick={() => onToggleSort(k)}
+        className={`inline-flex items-center gap-0.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer ${
+          activeSortKey === k ? 'text-zinc-950 dark:text-emerald-400 font-black' : ''
+        }`}
+      >
+        {label}
+        <ArrowUpDown className="w-2.5 h-2.5 opacity-60" />
+      </button>
+    </th>
+  );
+}
+
 export function SquadTacticsView() {
   const {
     language,
@@ -134,51 +164,23 @@ export function SquadTacticsView() {
     [squad]
   );
 
-  if (!userClub) return null;
+  const activeFormation: FormationId = userClub?.tactics.formation ?? '4-3-3';
+  const formDef = FORMATIONS[activeFormation];
+  const lineup = useMemo(() => userClub?.tactics.lineup ?? {}, [userClub]);
+  const benchSet = useMemo(() => new Set(userClub?.tactics.bench ?? []), [userClub]);
 
-  const formDef = FORMATIONS[userClub.tactics.formation];
-  const lineup = userClub.tactics.lineup;
-  const benchSet = new Set(userClub.tactics.bench);
-
-  const starterSlotOrder = new Map<string, number>();
-  const starterSlotByPlayerId = new Map<string, string>();
-  formDef.slots.forEach((slot, idx) => {
-    const pid = lineup[slot.slotKey];
-    if (pid) {
-      starterSlotByPlayerId.set(pid, slot.slotKey);
-      starterSlotOrder.set(pid, idx);
-    }
-  });
-
-  // Compute Starting XI OVR & pre-match penalty warnings
-  const xiStats = (() => {
-    let ovrSum = 0;
-    let effSum = 0;
-    let stamSum = 0;
-    let outOfPos = 0;
-    let count = 0;
-    for (const slot of formDef.slots) {
+  const { starterSlotOrder, starterSlotByPlayerId } = useMemo(() => {
+    const order = new Map<string, number>();
+    const slotByPid = new Map<string, string>();
+    formDef.slots.forEach((slot, idx) => {
       const pid = lineup[slot.slotKey];
-      const p = pid ? playersById.get(pid) : undefined;
-      if (!p) continue;
-      count += 1;
-      ovrSum += p.overall;
-      effSum += getEffectiveSlotRating(p, slot.position);
-      stamSum += p.stamina;
-      const fit = getPositionFit(p, slot.position);
-      if (fit.fit === 'OUT_OF_POSITION' || fit.fit === 'EMERGENCY_GK') outOfPos += 1;
-    }
-    return {
-      xiOvr: count ? Math.round(ovrSum / count) : 0,
-      xiEff: count ? Math.round(effSum / count) : 0,
-      avgStamina: count ? Math.round(stamSum / count) : 0,
-      outOfPos,
-    };
-  })();
-
-  const selectedSlotDef = selectedSlotKey
-    ? formDef.slots.find((s) => s.slotKey === selectedSlotKey)
-    : undefined;
+      if (pid) {
+        slotByPid.set(pid, slot.slotKey);
+        order.set(pid, idx);
+      }
+    });
+    return { starterSlotOrder: order, starterSlotByPlayerId: slotByPid };
+  }, [formDef, lineup]);
 
   const handleToggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -247,6 +249,52 @@ export function SquadTacticsView() {
     return sorted;
   }, [squad, posFilter, sortKey, sortDir, starterSlotOrder, benchSet]);
 
+  const isNextMatchAfc = useMemo(
+    () =>
+      Boolean(userClubId) &&
+      afcTournaments.some((tr) =>
+        tr.matches.some(
+          (m) =>
+            !m.played &&
+            m.matchdayTrigger === currentMatchday &&
+            (m.homeClubId === userClubId || m.awayClubId === userClubId)
+        )
+      ),
+    [afcTournaments, currentMatchday, userClubId]
+  );
+
+  if (!userClub) return null;
+
+  // Compute Starting XI OVR & pre-match penalty warnings
+  const xiStats = (() => {
+    let ovrSum = 0;
+    let effSum = 0;
+    let stamSum = 0;
+    let outOfPos = 0;
+    let count = 0;
+    for (const slot of formDef.slots) {
+      const pid = lineup[slot.slotKey];
+      const p = pid ? playersById.get(pid) : undefined;
+      if (!p) continue;
+      count += 1;
+      ovrSum += p.overall;
+      effSum += getEffectiveSlotRating(p, slot.position);
+      stamSum += p.stamina;
+      const fit = getPositionFit(p, slot.position);
+      if (fit.fit === 'OUT_OF_POSITION' || fit.fit === 'EMERGENCY_GK') outOfPos += 1;
+    }
+    return {
+      xiOvr: count ? Math.round(ovrSum / count) : 0,
+      xiEff: count ? Math.round(effSum / count) : 0,
+      avgStamina: count ? Math.round(stamSum / count) : 0,
+      outOfPos,
+    };
+  })();
+
+  const selectedSlotDef = selectedSlotKey
+    ? formDef.slots.find((s) => s.slotKey === selectedSlotKey)
+    : undefined;
+
   const handleAssign = (playerId: string) => {
     if (!selectedSlotKey) return;
     assignPlayerToSlot(selectedSlotKey, playerId);
@@ -258,19 +306,6 @@ export function SquadTacticsView() {
     e.dataTransfer.setData('text/plain', playerId);
     e.dataTransfer.effectAllowed = 'move';
   };
-
-  const isNextMatchAfc = useMemo(
-    () =>
-      afcTournaments.some((tr) =>
-        tr.matches.some(
-          (m) =>
-            !m.played &&
-            m.matchdayTrigger === currentMatchday &&
-            (m.homeClubId === userClub.id || m.awayClubId === userClub.id)
-        )
-      ),
-    [afcTournaments, currentMatchday, userClub.id]
-  );
 
   const regForeignSet = new Set(registeredForeignIds);
   const windowOpen = isTransferWindowOpen(currentMatchday);
@@ -305,30 +340,6 @@ export function SquadTacticsView() {
     { id: 'BAL', label: t.squad.mentalityBal },
     { id: 'ATT', label: t.squad.mentalityAtt },
   ];
-
-  const SortHeader = ({
-    label,
-    k,
-    align = 'right',
-    extraCls = '',
-  }: {
-    label: string;
-    k: SortKey;
-    align?: 'left' | 'right';
-    extraCls?: string;
-  }) => (
-    <th className={`py-2 px-1.5 ${align === 'left' ? 'text-left' : 'text-right'} ${extraCls}`}>
-      <button
-        onClick={() => handleToggleSort(k)}
-        className={`inline-flex items-center gap-0.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer ${
-          sortKey === k ? 'text-zinc-950 dark:text-emerald-400 font-black' : ''
-        }`}
-      >
-        {label}
-        <ArrowUpDown className="w-2.5 h-2.5 opacity-60" />
-      </button>
-    </th>
-  );
 
   const expiringCount = squad.filter((p) => p.contractYears <= 1).length;
   const squadBelowMin = squad.length < MIN_SQUAD_SIZE;
@@ -993,15 +1004,15 @@ export function SquadTacticsView() {
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
-                  <SortHeader label={t.squad.player} k="name" align="left" extraCls="pl-3" />
-                  <SortHeader label={t.squad.pos} k="position" align="left" />
+                  <SquadSortHeader label={t.squad.player} k="name" activeSortKey={sortKey} onToggleSort={handleToggleSort} align="left" extraCls="pl-3" />
+                  <SquadSortHeader label={t.squad.pos} k="position" activeSortKey={sortKey} onToggleSort={handleToggleSort} align="left" />
                   <th className="py-2 px-1.5 text-left hidden xl:table-cell">{t.squad.secPos}</th>
-                  <SortHeader label={t.squad.ovr} k="overall" />
-                  <SortHeader label={t.squad.stamina} k="stamina" />
-                  <SortHeader label="Main" k="appearances" />
-                  <SortHeader label="Kontrak" k="contractYears" />
-                  <SortHeader label={t.squad.value} k="marketValue" extraCls="hidden sm:table-cell" />
-                  <SortHeader label="Rtg" k="rating" extraCls="hidden md:table-cell" />
+                  <SquadSortHeader label={t.squad.ovr} k="overall" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
+                  <SquadSortHeader label={t.squad.stamina} k="stamina" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
+                  <SquadSortHeader label={language === 'en' ? 'Apps' : 'Main'} k="appearances" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
+                  <SquadSortHeader label={language === 'en' ? 'Contract' : 'Kontrak'} k="contractYears" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
+                  <SquadSortHeader label={t.squad.value} k="marketValue" activeSortKey={sortKey} onToggleSort={handleToggleSort} extraCls="hidden sm:table-cell" />
+                  <SquadSortHeader label="Rtg" k="rating" activeSortKey={sortKey} onToggleSort={handleToggleSort} extraCls="hidden md:table-cell" />
                   <th className="py-2 pl-1.5 pr-3 text-right">{t.squad.status}</th>
                 </tr>
               </thead>

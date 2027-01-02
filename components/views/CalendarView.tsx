@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import {
+  useMemo,
+  useState,
+} from 'react';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -107,12 +110,18 @@ export function CalendarView() {
     return idx >= 0 ? idx : 0;
   }, [months, currentDate]);
 
-  const [monthIdx, setMonthIdx] = useState<number>(initialMonthIdx);
-
-  // Keep selected month synced when season or active matchday changes
-  useEffect(() => {
-    setMonthIdx(initialMonthIdx);
-  }, [initialMonthIdx]);
+  const [monthSel, setMonthSel] = useState<{ base: number; idx: number }>({
+    base: initialMonthIdx,
+    idx: initialMonthIdx,
+  });
+  const monthIdx = monthSel.base === initialMonthIdx ? monthSel.idx : initialMonthIdx;
+  const setMonthIdx = (updater: number | ((prev: number) => number)) => {
+    setMonthSel((prev) => {
+      const cur = prev.base === initialMonthIdx ? prev.idx : initialMonthIdx;
+      const next = typeof updater === 'function' ? updater(cur) : updater;
+      return { base: initialMonthIdx, idx: next };
+    });
+  };
 
   const setInspectClubId = (cid: string | null) => {
     if (cid) openClubProfile(cid);

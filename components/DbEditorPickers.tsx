@@ -14,11 +14,13 @@ import {
   getCountryConfederation,
   type AfcZone,
 } from '@/lib/constants/countries';
+import { useGameStore } from '@/lib/store/useGameStore';
 import type { Club, League } from '@/lib/types/game';
 import { getAllWorldCountries, getCountryName } from '@/lib/utils/flags';
 
 /**
- * PES / EA FC Edit Mode–style visual Country Picker (AFC + UEFA nations with confederation/zone pills + search + flags).
+ * PES / EA FC Edit Mode–style visual Country Picker.
+ * Fully data-driven across ALL confederations & zones in ALL_COUNTRIES (AFC, UEFA, and future OFC/CAF/CONMEBOL/CONCACAF).
  */
 export function AfcCountryPicker({
   value,
@@ -29,31 +31,52 @@ export function AfcCountryPicker({
   onChange: (code: string) => void;
   availableCountryCodes?: Set<string>;
 }) {
+  const isEn = useGameStore((s) => s.language) === 'en';
   const [open, setOpen] = useState(false);
-  const [confFilter, setConfFilter] = useState<'ALL' | 'AFC' | 'UEFA'>('ALL');
-  const [zone, setZone] = useState<AfcZone | 'ALL'>('ALL');
+  const [confFilter, setConfFilter] = useState<string>('ALL');
+  const [zone, setZone] = useState<string>('ALL');
   const [query, setQuery] = useState('');
 
   const pool = useMemo(
     () =>
-      availableCountryCodes
+      availableCountryCodes && availableCountryCodes.size > 0
         ? ALL_COUNTRIES.filter((c) => availableCountryCodes.has(c.code))
         : ALL_COUNTRIES,
     [availableCountryCodes]
   );
-  const hasUefa = useMemo(
-    () => pool.some((c) => getCountryConfederation(c) === 'UEFA'),
-    [pool]
-  );
+  const availableConfs = useMemo(() => {
+    const set = new Set<string>();
+    for (const c of pool) set.add(getCountryConfederation(c));
+    return Array.from(set).sort();
+  }, [pool]);
+  const availableZones = useMemo(() => {
+    const confPool =
+      confFilter === 'ALL'
+        ? pool
+        : pool.filter((c) => getCountryConfederation(c) === confFilter);
+    const set = new Set<string>();
+    for (const c of confPool) {
+      if (c.zone) set.add(c.zone);
+    }
+    const ordered: string[] = [];
+    for (const z of AFC_ZONES_ORDER) {
+      if (set.has(z)) ordered.push(z);
+    }
+    for (const z of Array.from(set).sort()) {
+      if (!ordered.includes(z)) ordered.push(z);
+    }
+    return ordered;
+  }, [pool, confFilter]);
   const selected =
     pool.find((c) => c.code === value) ??
     ALL_COUNTRIES.find((c) => c.code === value) ??
+    pool[0] ??
     AFC_COUNTRIES[0];
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return pool
       .filter((c) => (confFilter === 'ALL' ? true : getCountryConfederation(c) === confFilter))
-      .filter((c) => (confFilter === 'UEFA' || zone === 'ALL' ? true : c.zone === zone))
+      .filter((c) => (zone === 'ALL' ? true : c.zone === zone))
       .filter(
         (c) => !q || c.name.toLowerCase().includes(q) || c.fifaCode.toLowerCase().includes(q)
       );
@@ -81,7 +104,9 @@ export function AfcCountryPicker({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <span className="text-sm font-black tracking-tight">Pilih Negara</span>
+              <span className="text-sm font-black tracking-tight">
+                {isEn ? 'Select Country' : 'Pilih Negara'}
+              </span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -99,19 +124,19 @@ export function AfcCountryPicker({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari negara..."
+                  placeholder={isEn ? 'Search country...' : 'Cari negara...'}
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
-              {hasUefa && (
+              {availableConfs.length > 1 && (
                 <div className="flex flex-wrap gap-1">
-                  {(['ALL', 'UEFA', 'AFC'] as const).map((cf) => (
+                  {['ALL', ...availableConfs].map((cf) => (
                     <button
                       key={cf}
                       type="button"
                       onClick={() => {
                         setConfFilter(cf);
-                        if (cf === 'UEFA') setZone('ALL');
+                        setZone('ALL');
                       }}
                       className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
                         confFilter === cf
@@ -119,14 +144,14 @@ export function AfcCountryPicker({
                           : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      {cf === 'ALL' ? 'Semua Konfederasi' : cf}
+                      {cf === 'ALL' ? (isEn ? 'All Confederations' : 'Semua Konfederasi') : cf}
                     </button>
                   ))}
                 </div>
               )}
-              {confFilter !== 'UEFA' && (
+              {availableZones.length > 1 && (
                 <div className="flex flex-wrap gap-1">
-                  {(['ALL', ...AFC_ZONES_ORDER] as const).map((z) => (
+                  {['ALL', ...availableZones].map((z) => (
                     <button
                       key={z}
                       type="button"
@@ -137,7 +162,7 @@ export function AfcCountryPicker({
                           : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      {z === 'ALL' ? 'Semua Zona' : z}
+                      {z === 'ALL' ? (isEn ? 'All Zones' : 'Semua Zona') : z}
                     </button>
                   ))}
                 </div>
@@ -183,11 +208,11 @@ export function WorldNationalityPicker({
   value,
   onChange,
   allowAll = false,
-  allLabel = 'Semua Negara',
+  allLabel,
   allowLocalForeign = false,
   localFifaCode,
   options,
-  title = 'Pilih Negara',
+  title,
 }: {
   value: string;
   onChange: (code: string) => void;
@@ -198,6 +223,9 @@ export function WorldNationalityPicker({
   options?: { code: string; name: string; count?: number }[];
   title?: string;
 }) {
+  const isEn = useGameStore((s) => s.language) === 'en';
+  const resolvedAllLabel = allLabel ?? (isEn ? 'All Countries' : 'Semua Negara');
+  const resolvedTitle = title ?? (isEn ? 'Select Nationality' : 'Pilih Negara');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -230,17 +258,23 @@ export function WorldNationalityPicker({
           {value === 'ALL' && allowAll ? (
             <>
               <Globe2 className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <span className="truncate">{allLabel}</span>
+              <span className="truncate">{resolvedAllLabel}</span>
             </>
           ) : value === 'LOCAL' && allowLocalForeign ? (
             <>
               {localFifaCode && <CountryFlag code={localFifaCode} size="xs" />}
-              <span className="truncate">Pemain Lokal ({localFifaCode ?? 'Lokal'})</span>
+              <span className="truncate">
+                {isEn
+                  ? `Local Players (${localFifaCode ?? 'Local'})`
+                  : `Pemain Lokal (${localFifaCode ?? 'Lokal'})`}
+              </span>
             </>
           ) : value === 'FOREIGN' && allowLocalForeign ? (
             <>
               <Globe2 className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              <span className="truncate">Semua Pemain Asing</span>
+              <span className="truncate">
+                {isEn ? 'All Foreign Players' : 'Semua Pemain Asing'}
+              </span>
             </>
           ) : (
             <>
@@ -262,7 +296,7 @@ export function WorldNationalityPicker({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <span className="text-sm font-black tracking-tight">{title}</span>
+              <span className="text-sm font-black tracking-tight">{resolvedTitle}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -279,7 +313,11 @@ export function WorldNationalityPicker({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari nama negara atau kode (mis. Jepang, JPN, Brasil)..."
+                  placeholder={
+                    isEn
+                      ? 'Search country name or code (e.g. Japan, JPN, Brazil)...'
+                      : 'Cari nama negara atau kode (mis. Jepang, JPN, Brasil)...'
+                  }
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
@@ -299,7 +337,7 @@ export function WorldNationalityPicker({
                           : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      {allLabel}
+                      {resolvedAllLabel}
                     </button>
                   )}
                   {allowLocalForeign && (
@@ -318,7 +356,7 @@ export function WorldNationalityPicker({
                         }`}
                       >
                         {localFifaCode && <CountryFlag code={localFifaCode} size="xs" />}
-                        <span>Pemain Lokal</span>
+                        <span>{isEn ? 'Local Players' : 'Pemain Lokal'}</span>
                       </button>
                       <button
                         type="button"
@@ -333,7 +371,7 @@ export function WorldNationalityPicker({
                             : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                         }`}
                       >
-                        Semua Pemain Asing
+                        {isEn ? 'All Foreign Players' : 'Semua Pemain Asing'}
                       </button>
                     </>
                   )}
@@ -390,9 +428,9 @@ export function VisualLeaguePicker({
   value,
   onChange,
   allowAll = true,
-  allLabel = 'Semua Liga',
+  allLabel,
   allowFreeAgent = false,
-  title = 'Pilih Liga / Kompetisi',
+  title,
 }: {
   leagues: League[];
   value: string;
@@ -402,6 +440,9 @@ export function VisualLeaguePicker({
   allowFreeAgent?: boolean;
   title?: string;
 }) {
+  const isEn = useGameStore((s) => s.language) === 'en';
+  const resolvedAllLabel = allLabel ?? (isEn ? 'All Leagues' : 'Semua Liga');
+  const resolvedTitle = title ?? (isEn ? 'Select League / Competition' : 'Pilih Liga / Kompetisi');
   const [open, setOpen] = useState(false);
   const [zone, setZone] = useState<AfcZone | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
@@ -445,12 +486,14 @@ export function VisualLeaguePicker({
           ) : value === 'FREE' && allowFreeAgent ? (
             <>
               <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate">Free Agent (Tanpa Klub)</span>
+              <span className="truncate">
+                {isEn ? 'Free Agent (Unattached)' : 'Free Agent (Tanpa Klub)'}
+              </span>
             </>
           ) : (
             <>
               <Trophy className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <span className="truncate">{allLabel}</span>
+              <span className="truncate">{resolvedAllLabel}</span>
             </>
           )}
         </span>
@@ -467,7 +510,7 @@ export function VisualLeaguePicker({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <span className="text-sm font-black tracking-tight">{title}</span>
+              <span className="text-sm font-black tracking-tight">{resolvedTitle}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -485,7 +528,11 @@ export function VisualLeaguePicker({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari nama liga atau negara (mis. J2, Liga 1, Jepang)..."
+                  placeholder={
+                    isEn
+                      ? 'Search league or country (e.g. J2, Premier League, Japan)...'
+                      : 'Cari nama liga atau negara (mis. J2, Liga 1, Jepang)...'
+                  }
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
@@ -505,7 +552,7 @@ export function VisualLeaguePicker({
                         : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {allLabel}
+                    {resolvedAllLabel}
                   </button>
                 )}
                 {allowFreeAgent && (
@@ -537,7 +584,7 @@ export function VisualLeaguePicker({
                         : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                     }`}
                   >
-                    {z === 'ALL' ? 'Semua Zona' : AFC_ZONE_LABELS[z].split(' ')[0]}
+                    {z === 'ALL' ? (isEn ? 'All Zones' : 'Semua Zona') : AFC_ZONE_LABELS[z].split(' ')[0]}
                   </button>
                 ))}
               </div>
@@ -579,7 +626,7 @@ export function VisualLeaguePicker({
               })}
               {filtered.length === 0 && (
                 <div className="col-span-full py-6 text-center text-xs text-zinc-400">
-                  Tidak ada liga yang cocok dengan pencarian.
+                  {isEn ? 'No leagues match your search.' : 'Tidak ada liga yang cocok dengan pencarian.'}
                 </div>
               )}
             </div>
@@ -598,9 +645,9 @@ export function VisualClubPicker({
   value,
   onChange,
   allowAll = false,
-  allLabel = 'Semua Klub',
+  allLabel,
   allowFreeAgent = false,
-  title = 'Pilih Klub',
+  title,
 }: {
   clubs: Club[];
   value: string;
@@ -610,6 +657,9 @@ export function VisualClubPicker({
   allowFreeAgent?: boolean;
   title?: string;
 }) {
+  const isEn = useGameStore((s) => s.language) === 'en';
+  const resolvedAllLabel = allLabel ?? (isEn ? 'All Clubs' : 'Semua Klub');
+  const resolvedTitle = title ?? (isEn ? 'Select Club' : 'Pilih Klub');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
@@ -644,7 +694,7 @@ export function VisualClubPicker({
           ) : value === 'ALL' && allowAll ? (
             <>
               <Users className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-              <span className="truncate">{allLabel}</span>
+              <span className="truncate">{resolvedAllLabel}</span>
             </>
           ) : (
             <span className="truncate text-zinc-500">Free Agent</span>
@@ -663,7 +713,7 @@ export function VisualClubPicker({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between">
-              <span className="text-sm font-black tracking-tight">{title}</span>
+              <span className="text-sm font-black tracking-tight">{resolvedTitle}</span>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -681,7 +731,7 @@ export function VisualClubPicker({
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari nama klub atau kota..."
+                  placeholder={isEn ? 'Search club name or city...' : 'Cari nama klub atau kota...'}
                   className="w-full pl-8 pr-3 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                 />
               </div>
@@ -701,7 +751,7 @@ export function VisualClubPicker({
                           : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      {allLabel}
+                      {resolvedAllLabel}
                     </button>
                   )}
                   {allowFreeAgent && (

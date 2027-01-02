@@ -89,16 +89,31 @@ export function getDefaultDomesticCups(countryCode: string): DomesticCupConfig[]
   ];
 }
 
+function dedupeCupConfigs(configs: DomesticCupConfig[]): DomesticCupConfig[] {
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const out: DomesticCupConfig[] = [];
+  for (const cfg of configs) {
+    const idKey = cfg.id.trim().toLowerCase();
+    const nameKey = cfg.name.trim().toLowerCase();
+    if (seenIds.has(idKey) || seenNames.has(nameKey)) continue;
+    seenIds.add(idKey);
+    seenNames.add(nameKey);
+    out.push(cfg);
+  }
+  return out.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
+}
+
 export function getEffectiveDomesticCups(
   countryCode: string,
   patch?: CustomDbPatch | null,
   savedConfigs?: Record<string, DomesticCupConfig[]>
 ): DomesticCupConfig[] {
   const fromSaved = savedConfigs?.[countryCode];
-  if (fromSaved !== undefined) return fromSaved.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
+  if (fromSaved !== undefined) return dedupeCupConfigs(fromSaved);
   const fromPatch = patch?.cupConfigs?.[countryCode];
-  if (fromPatch !== undefined) return fromPatch.slice(0, MAX_DOMESTIC_CUPS_PER_COUNTRY);
-  return getDefaultDomesticCups(countryCode);
+  if (fromPatch !== undefined) return dedupeCupConfigs(fromPatch);
+  return dedupeCupConfigs(getDefaultDomesticCups(countryCode));
 }
 
 /**
@@ -156,7 +171,7 @@ export function applySafeDbPatchToActiveCareer(
   };
   let cupsUpdated = 0;
   for (const [countryCode, cups] of Object.entries(patch.cupConfigs ?? {})) {
-    const ct = AFC_COUNTRIES.find((c) => c.code === countryCode);
+    const ct = ALL_COUNTRIES.find((c) => c.code === countryCode);
     const defaultPrize = ct?.cupPrizeEur ?? 150_000;
     const prevById = new Map((current.domesticCupConfigs[countryCode] ?? []).map((c) => [c.id, c]));
     domesticCupConfigs[countryCode] = cups

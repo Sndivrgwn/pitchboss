@@ -50,7 +50,8 @@ export async function simulateFixturesOffThread(
   fixtures: Fixture[],
   clubsById: Map<string, Club>,
   squadsByClubId: Map<string, Player[]>,
-  detailedLeagueIds?: Set<string>
+  detailedLeagueIds?: Set<string>,
+  firstLegAggregateByFixtureId?: Record<string, { home: number; away: number }>
 ): Promise<WorkerFixtureOutcome[]> {
   if (fixtures.length === 0) return [];
 
@@ -98,6 +99,7 @@ export async function simulateFixturesOffThread(
           clubsById: clubsObj,
           squadsByClubId: squadsObj,
           detailedLeagueIds: detailedArr,
+          firstLegAggregateByFixtureId,
         };
         worker.postMessage(payload);
       });
@@ -125,7 +127,12 @@ export async function simulateFixturesOffThread(
         awayClub,
         squadsByClubId.get(homeClub.id) ?? [],
         squadsByClubId.get(awayClub.id) ?? [],
-        { neutralVenue: isNeutralVenue, allowPenalties: allowPens, skipPlayerDeltas }
+        {
+          neutralVenue: isNeutralVenue,
+          allowPenalties: allowPens,
+          firstLegAggregate: firstLegAggregateByFixtureId?.[f.id],
+          skipPlayerDeltas,
+        }
       );
       return {
         fixtureId: f.id,

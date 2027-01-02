@@ -66,7 +66,7 @@ export interface CompetitionFormatSpec {
   penaltyKicks?: 3 | 5;
 }
 
-export type Confederation = 'AFC' | 'UEFA';
+export type Confederation = 'AFC' | 'UEFA' | 'CAF' | 'CONCACAF' | 'CONMEBOL' | 'OFC';
 
 export type PlayoffFormat =
   | 'NONE'

@@ -12,7 +12,17 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Static packs, logos, service worker, and Python data scripts/caches:
+    "public/**",
+    "scripts/.cache/**",
+    "scripts/__pycache__/**",
   ]),
+  {
+    rules: {
+      // Allow intentional modal/guard lifecycle synchronization while keeping Rules of Hooks strict
+      "react-hooks/set-state-in-effect": "warn",
+    },
+  },
 ]);
 
 export default eslintConfig;

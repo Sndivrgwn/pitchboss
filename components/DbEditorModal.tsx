@@ -12,7 +12,6 @@ import {
   Save,
   Search,
   Shield,
-  Trash2,
   Trophy,
   Upload,
   Users,
@@ -28,7 +27,11 @@ import {
   WorldNationalityPicker,
 } from '@/components/DbEditorPickers';
 import { getEffectiveContinentalConfigs } from '@/lib/competition/continentalConfig';
-import { AFC_COUNTRIES, getCountryByLeagueId } from '@/lib/constants/countries';
+import {
+  ALL_COUNTRIES,
+  getCountryByLeagueId,
+  getCountryLeagueIds,
+} from '@/lib/constants/countries';
 import {
   applyCustomDbPatch,
   compressImageToDataUrl,
@@ -58,11 +61,8 @@ import {
   POSITIONS,
   type AfcCompetitionId,
   type Club,
-  type ContinentalFormatType,
   type ContinentalTournamentConfig,
   type DomesticCupConfig,
-  type DomesticCupEligibility,
-  type DomesticCupFormat,
   type GrowthRate,
   type League,
   type PitchBossDatabase,
@@ -79,18 +79,6 @@ interface DbEditorModalProps {
 
 type EditorTab = 'leagues' | 'clubs' | 'players' | 'patch';
 
-const CUP_FORMAT_LABELS: Record<DomesticCupFormat, string> = {
-  KNOCKOUT_SINGLE: 'Sistem Gugur 1 Leg',
-  KNOCKOUT_TWO_LEGS: 'Sistem Gugur 2 Leg (Home-Away) + Final 1 Leg',
-  GROUP_KNOCKOUT: 'Fase Grup (4/grup) + Gugur',
-};
-
-const CUP_ELIGIBILITY_LABELS: Record<DomesticCupEligibility, string> = {
-  ALL_TIERS: 'Semua Divisi',
-  TIER_1_ONLY: 'Khusus Divisi 1 (Tier 1)',
-  TIER_2_ONLY: 'Khusus Divisi 2 (Tier 2)',
-};
-
 export function DbEditorModal(props: DbEditorModalProps) {
   return (
     <AnimatePresence>
@@ -102,6 +90,7 @@ export function DbEditorModal(props: DbEditorModalProps) {
 function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalProps) {
   const isCareerMode = mode === 'career';
   const {
+    language,
     rawBaseDb,
     loadingBaseDb,
     customDbPatch,
@@ -119,6 +108,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     applyDbPatchToActiveCareer,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       rawBaseDb: s.rawBaseDb,
       loadingBaseDb: s.loadingBaseDb,
       customDbPatch: s.customDbPatch,
@@ -144,6 +134,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     }
   }, [isCareerMode, open, rawBaseDb, loadingBaseDb, ensureBaseDbLoaded]);
 
+  const isEn = language === 'en';
   const [draft, setDraft] = useState<CustomDbPatch>(() =>
     isCareerMode
       ? {
@@ -258,29 +249,40 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     setDirty(true);
   };
 
+  const availableCountryCodes = useMemo(() => {
+    if (!previewDb) return undefined;
+    const codes = new Set<string>();
+    for (const lg of previewDb.leagues) {
+      codes.add(getCountryByLeagueId(lg.id).code);
+    }
+    return codes.size > 0 ? codes : undefined;
+  }, [previewDb]);
+
   const selectedCountry = useMemo(
-    () => AFC_COUNTRIES.find((c) => c.code === countryCode) ?? AFC_COUNTRIES[0],
+    () => ALL_COUNTRIES.find((c) => c.code === countryCode) ?? ALL_COUNTRIES[0],
     [countryCode]
+  );
+
+  const countryLeagueIdSet = useMemo(
+    () => new Set(getCountryLeagueIds(selectedCountry)),
+    [selectedCountry]
   );
 
   const countryLeagues = useMemo(() => {
     if (!previewDb) return [];
-    return previewDb.leagues.filter(
-      (l) => l.id === selectedCountry.tier1LeagueId || l.id === selectedCountry.tier2LeagueId
-    );
-  }, [previewDb, selectedCountry]);
+    return previewDb.leagues
+      .filter((l) => countryLeagueIdSet.has(l.id))
+      .sort((a, b) => a.tier - b.tier);
+  }, [previewDb, countryLeagueIdSet]);
 
   const nonLeagueId = getNonLeagueId(selectedCountry.code);
 
   const countryClubs = useMemo(() => {
     if (!previewDb) return [];
     return previewDb.clubs.filter(
-      (c) =>
-        c.leagueId === selectedCountry.tier1LeagueId ||
-        c.leagueId === selectedCountry.tier2LeagueId ||
-        c.leagueId === nonLeagueId
+      (c) => countryLeagueIdSet.has(c.leagueId) || c.leagueId === nonLeagueId
     );
-  }, [previewDb, selectedCountry, nonLeagueId]);
+  }, [previewDb, countryLeagueIdSet, nonLeagueId]);
 
   const filteredClubs = useMemo(() => {
     const q = clubQuery.trim().toLowerCase();
@@ -364,13 +366,13 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
             <div className="h-full w-10 bg-emerald-600 dark:bg-emerald-400 animate-broadcast-scan" />
           </div>
           <p className="text-[11px] font-mono uppercase tracking-wider text-zinc-500">
-            Memuat Database AFC...
+            {isEn ? 'Loading World Database...' : 'Memuat Database Dunia...'}
           </p>
           <button
             onClick={onClose}
             className="text-[11px] font-mono underline text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 cursor-pointer"
           >
-            Batal
+            {isEn ? 'Cancel' : 'Batal'}
           </button>
         </div>
       </div>
@@ -391,17 +393,28 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     }
     await saveGlobalDbPatch(draft);
     setDirty(false);
-    flash('Global Custom DB Patch tersimpan! Berlaku untuk semua Karier Baru.');
+    flash(
+      isEn
+        ? 'Global Custom DB Patch saved! Applies to all New Careers.'
+        : 'Global Custom DB Patch tersimpan! Berlaku untuk semua Karier Baru.'
+    );
   };
 
   const handleResetAll = async () => {
-    if (!confirm('Reset seluruh editan DB Editor kembali ke database bawaan?')) return;
+    if (
+      !confirm(
+        isEn
+          ? 'Reset all DB Editor changes back to the default database?'
+          : 'Reset seluruh editan DB Editor kembali ke database bawaan?'
+      )
+    )
+      return;
     await resetGlobalDbPatch();
     setDraft(createEmptyCustomDbPatch());
     setDirty(false);
     setSelectedClubId(null);
     setSelectedPlayerId(null);
-    flash('Database berhasil direset ke bawaan.');
+    flash(isEn ? 'Database reset to default.' : 'Database berhasil direset ke bawaan.');
   };
 
   const handleExportPatch = () => {
@@ -412,7 +425,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     a.download = `pitchboss-db-patch-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    flash('File DB Patch JSON berhasil diunduh!');
+    flash(isEn ? 'DB Patch JSON file downloaded!' : 'File DB Patch JSON berhasil diunduh!');
   };
 
   const handleImportPatch = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -421,7 +434,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     try {
       const parsed = JSON.parse(await file.text()) as CustomDbPatch;
       if (!parsed || typeof parsed !== 'object' || !('leagueOverrides' in parsed)) {
-        flash('Format file patch tidak valid.');
+        flash(isEn ? 'Invalid patch file format.' : 'Format file patch tidak valid.');
         return;
       }
       const normalized: CustomDbPatch = {
@@ -430,9 +443,13 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
       };
       setDraft(normalized);
       setDirty(true);
-      flash('Patch JSON dimuat! Klik "Simpan Patch" untuk menerapkan.');
+      flash(
+        isEn
+          ? 'Patch JSON loaded! Click "Save Global Patch" to apply.'
+          : 'Patch JSON dimuat! Klik "Simpan Patch" untuk menerapkan.'
+      );
     } catch {
-      flash('Gagal membaca file JSON.');
+      flash(isEn ? 'Failed to read JSON file.' : 'Gagal membaca file JSON.');
     } finally {
       if (importFileRef.current) importFileRef.current.value = '';
     }
@@ -448,11 +465,17 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     });
   };
 
+  const getNextLowerLeagueId = (leagueId: string): string => {
+    const idx = countryLeagues.findIndex((l) => l.id === leagueId);
+    if (idx >= 0 && idx + 1 < countryLeagues.length) {
+      return countryLeagues[idx + 1].id;
+    }
+    return nonLeagueId;
+  };
+
   const handleAutoFillSlot = (leagueId: string) => {
-    // Pull highest-reputation club from lower division or Non-League pool
-    const isTier1 = leagueId === selectedCountry.tier1LeagueId;
-    const sourceLeagueId =
-      isTier1 && selectedCountry.hasTier2 ? selectedCountry.tier2LeagueId : nonLeagueId;
+    // Pull highest-reputation club from the next lower tier or Non-League pool (works for 1..N tiers!)
+    const sourceLeagueId = getNextLowerLeagueId(leagueId);
     const candidates = countryClubs
       .filter((c) => c.leagueId === sourceLeagueId)
       .sort((a, b) => b.reputation - a.reputation);
@@ -462,7 +485,11 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
         .filter((c) => c.leagueId === nonLeagueId)
         .sort((a, b) => b.reputation - a.reputation)[0];
     if (!pick) {
-      flash('Tidak ada klub di divisi bawah / Non-League. Gunakan "Generate Klub Baru".');
+      flash(
+        isEn
+          ? 'No clubs available in lower division / Non-League. Use "Generate Club".'
+          : 'Tidak ada klub di divisi bawah / Non-League. Gunakan "Generate Klub Baru".'
+      );
       return;
     }
     updateDraft((d) => {
@@ -472,7 +499,12 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
         groupId: undefined,
       };
     });
-    flash(`${pick.name} dinaikkan ke ${previewDb.leagues.find((l) => l.id === leagueId)?.name}!`);
+    const targetLeagueName = previewDb.leagues.find((l) => l.id === leagueId)?.name;
+    flash(
+      isEn
+        ? `${pick.name} promoted to ${targetLeagueName}!`
+        : `${pick.name} dinaikkan ke ${targetLeagueName}!`
+    );
   };
 
   const handleGenerateClubIntoLeague = (leagueId: string) => {
@@ -502,16 +534,20 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
       d.addedClubs.push(newClub);
       d.addedPlayers.push(...starterPlayers);
     });
-    flash(`Klub baru "${newClub.name}" (+23 pemain) ditambahkan ke ${lg?.name ?? leagueId}!`);
+    flash(
+      isEn
+        ? `New club "${newClub.name}" (+23 players) added to ${lg?.name ?? leagueId}!`
+        : `Klub baru "${newClub.name}" (+23 pemain) ditambahkan ke ${lg?.name ?? leagueId}!`
+    );
   };
 
   const handleConfirmShrinkLeague = () => {
     if (!shrinkLeagueId || !shrinkClubId) return;
-    const targetLower =
-      shrinkLeagueId === selectedCountry.tier1LeagueId && selectedCountry.hasTier2
-        ? selectedCountry.tier2LeagueId
-        : nonLeagueId;
-    const clubName = previewDb.clubs.find((c) => c.id === shrinkClubId)?.name ?? 'Klub';
+    const targetLower = getNextLowerLeagueId(shrinkLeagueId);
+    const targetLowerName =
+      previewDb.leagues.find((l) => l.id === targetLower)?.name ??
+      (isEn ? 'Non-League Pool' : 'Pool Non-League');
+    const clubName = previewDb.clubs.find((c) => c.id === shrinkClubId)?.name ?? (isEn ? 'Club' : 'Klub');
     updateDraft((d) => {
       d.clubOverrides[shrinkClubId] = {
         ...(d.clubOverrides[shrinkClubId] ?? {}),
@@ -521,8 +557,13 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     });
     setShrinkLeagueId(null);
     setShrinkClubId('');
+    const destLabel = isNonLeagueId(targetLower)
+      ? isEn
+        ? 'Non-League Pool'
+        : 'Pool Non-League'
+      : targetLowerName;
     flash(
-      `${clubName} dipindahkan ke ${isNonLeagueId(targetLower) ? 'Pool Non-League' : 'Divisi 2'}.`
+      isEn ? `${clubName} moved to ${destLabel}.` : `${clubName} dipindahkan ke ${destLabel}.`
     );
   };
 
@@ -544,7 +585,11 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
       prizeEur: Math.round(selectedCountry.cupPrizeEur * 0.75),
     };
     saveCupsForCountry([...effectiveCups, secondCup]);
-    flash(`Piala kedua "${secondCup.name}" ditambahkan!`);
+    flash(
+      isEn
+        ? `Second cup "${secondCup.name}" added!`
+        : `Piala kedua "${secondCup.name}" ditambahkan!`
+    );
   };
 
   // --- Club Helpers ---
@@ -560,7 +605,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
   const handleCreateNewClub = () => {
     const name = newClubForm.name.trim();
     if (!name) {
-      flash('Nama klub wajib diisi.');
+      flash(isEn ? 'Club name is required.' : 'Nama klub wajib diisi.');
       return;
     }
     const targetLeagueId =
@@ -602,9 +647,13 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     setAddingClub(false);
     setSelectedClubId(id);
     flash(
-      `Klub "${name}" (+23 pemain) dibuat!${
-        newClubForm.displaceClubId ? ' Klub yang digantikan masuk ke Pool Non-League.' : ''
-      }`
+      isEn
+        ? `Club "${name}" (+23 players) created!${
+            newClubForm.displaceClubId ? ' Displaced club moved to Non-League Pool.' : ''
+          }`
+        : `Klub "${name}" (+23 pemain) dibuat!${
+            newClubForm.displaceClubId ? ' Klub yang digantikan masuk ke Pool Non-League.' : ''
+          }`
     );
   };
 
@@ -647,7 +696,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
   const handleCreateNewPlayer = () => {
     const name = newPlayerForm.name.trim();
     if (!name) {
-      flash('Nama pemain wajib diisi.');
+      flash(isEn ? 'Player name is required.' : 'Nama pemain wajib diisi.');
       return;
     }
     const ovr = Math.max(30, Math.min(99, Number(newPlayerForm.overall) || 65));
@@ -692,7 +741,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     });
     setAddingPlayer(false);
     setSelectedPlayerId(id);
-    flash(`Pemain "${name}" berhasil ditambahkan!`);
+    flash(isEn ? `Player "${name}" added!` : `Pemain "${name}" berhasil ditambahkan!`);
   };
 
   const handleUploadLogo = async (
@@ -703,9 +752,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
     try {
       const dataUrl = await compressImageToDataUrl(file, 128);
       onDone(dataUrl);
-      flash('Logo berhasil diunggah & dikompres!');
+      flash(isEn ? 'Logo uploaded & compressed!' : 'Logo berhasil diunggah & dikompres!');
     } catch {
-      flash('Gagal memproses file gambar.');
+      flash(isEn ? 'Failed to process image file.' : 'Gagal memproses file gambar.');
     }
   };
 
@@ -731,10 +780,18 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
             </div>
             <div className="min-w-0">
               <div className="text-sm font-black tracking-tight flex items-center gap-2">
-                <span>{isCareerMode ? 'Edit Database Karier' : 'Edit Database (Global)'}</span>
+                <span>
+                  {isCareerMode
+                    ? isEn
+                      ? 'Career Database Editor'
+                      : 'Edit Database Karier'
+                    : isEn
+                    ? 'Database Editor (Global)'
+                    : 'Edit Database (Global)'}
+                </span>
                 {isCareerMode ? (
                   <span className="text-[10px] font-mono px-1.5 py-0.5 bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300">
-                    KARIER • {careerSeason}
+                    {isEn ? 'CAREER' : 'KARIER'} • {careerSeason}
                   </span>
                 ) : (
                   isPatchNonEmpty(draft) && (
@@ -766,16 +823,24 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
               {dirty ? <Save className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
               {isCareerMode
                 ? dirty
-                  ? 'Simpan ke Karier'
+                  ? isEn
+                    ? 'Save to Career'
+                    : 'Simpan ke Karier'
+                  : isEn
+                  ? 'Saved'
                   : 'Tersimpan'
                 : dirty
-                ? 'Simpan Patch Global'
+                ? isEn
+                  ? 'Save Global Patch'
+                  : 'Simpan Patch Global'
+                : isEn
+                ? 'Saved'
                 : 'Tersimpan'}
             </button>
             <button
               onClick={onClose}
               className="p-1.5 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-              title="Tutup DB Editor"
+              title={isEn ? 'Close DB Editor' : 'Tutup DB Editor'}
             >
               <X className="w-4 h-4" />
             </button>
@@ -793,10 +858,10 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
           <div className="flex gap-1 overflow-x-auto">
             {(
               [
-                { id: 'leagues', label: 'Kompetisi', icon: Trophy },
-                { id: 'clubs', label: 'Klub', icon: Shield },
-                { id: 'players', label: 'Pemain', icon: Users },
-                { id: 'patch', label: 'Patch & Backup', icon: Database },
+                { id: 'leagues', label: isEn ? 'Competitions' : 'Kompetisi', icon: Trophy },
+                { id: 'clubs', label: isEn ? 'Clubs' : 'Klub', icon: Shield },
+                { id: 'players', label: isEn ? 'Players' : 'Pemain', icon: Users },
+                { id: 'patch', label: isEn ? 'Patch & Backup' : 'Patch & Backup', icon: Database },
               ] as { id: EditorTab; label: string; icon: typeof Trophy }[]
             ).map((tItem) => {
               const Icon = tItem.icon;
@@ -807,7 +872,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                   disabled={disabledTab}
                   title={
                     disabledTab
-                      ? 'Patch & Backup Global hanya tersedia di DB Editor Global (Menu Utama)'
+                      ? isEn
+                        ? 'Global Patch & Backup is only available in Global DB Editor (Main Menu)'
+                        : 'Patch & Backup Global hanya tersedia di DB Editor Global (Menu Utama)'
                       : undefined
                   }
                   onClick={() => !disabledTab && setTab(tItem.id)}
@@ -829,6 +896,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
           {tab !== 'patch' && !(tab === 'leagues' && compScope === 'continental') && (
             <AfcCountryPicker
               value={countryCode}
+              availableCountryCodes={availableCountryCodes}
               onChange={(nextCode) => {
                 setCountryCode(nextCode);
                 setClubLeagueFilter('ALL');
@@ -882,19 +950,29 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     onChange={(e) => setClubLeagueFilter(e.target.value)}
                     className="flex-1 px-2 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs font-semibold"
                   >
-                    <option value="ALL">Semua Liga ({countryClubs.length})</option>
+                    <option value="ALL">
+                      {isEn ? `All Leagues (${countryClubs.length})` : `Semua Liga (${countryClubs.length})`}
+                    </option>
                     {countryLeagues.map((l) => (
                       <option key={l.id} value={l.id}>
                         {l.name}
                       </option>
                     ))}
                     <option value={nonLeagueId}>
-                      Pool Non-League ({nonLeagueClubsCount})
+                      {isEn
+                        ? `Non-League Pool (${nonLeagueClubsCount})`
+                        : `Pool Non-League (${nonLeagueClubsCount})`}
                     </option>
                   </select>
                   <button
                     disabled={isCareerMode}
-                    title={isCareerMode ? 'Tambah klub baru hanya tersedia di DB Editor Global' : undefined}
+                    title={
+                      isCareerMode
+                        ? isEn
+                          ? 'Adding new clubs is only available in Global DB Editor'
+                          : 'Tambah klub baru hanya tersedia di DB Editor Global'
+                        : undefined
+                    }
                     onClick={() => {
                       if (isCareerMode) return;
                       const defaultLeague = selectedCountry.hasTier2
@@ -921,7 +999,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     }}
                     className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {isCareerMode ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />} Klub Baru
+                    {isCareerMode ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}{' '}
+                    {isEn ? 'New Club' : 'Klub Baru'}
                   </button>
                 </div>
 
@@ -931,7 +1010,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     type="text"
                     value={clubQuery}
                     onChange={(e) => setClubQuery(e.target.value)}
-                    placeholder="Cari nama klub atau kota..."
+                    placeholder={isEn ? 'Search club name or city...' : 'Cari nama klub atau kota...'}
                     className="w-full pl-8 pr-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                   />
                 </div>
@@ -956,7 +1035,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           <div className="truncate font-semibold">{c.name}</div>
                           <div className="text-[10px] font-mono text-zinc-400 truncate">
                             {isNonLeagueId(c.leagueId)
-                              ? 'Pool Non-League'
+                              ? isEn
+                                ? 'Non-League Pool'
+                                : 'Pool Non-League'
                               : previewDb.leagues.find((l) => l.id === c.leagueId)?.name ??
                                 c.leagueId}
                           </div>
@@ -977,7 +1058,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-2">
                       <h3 className="font-bold text-sm flex items-center gap-1.5">
                         <Building2 className="w-4 h-4 text-emerald-600" />
-                        Tambah Klub Baru ({selectedCountry.name})
+                        {isEn
+                          ? `Add New Club (${selectedCountry.name})`
+                          : `Tambah Klub Baru (${selectedCountry.name})`}
                       </h3>
                       <button
                         onClick={() => setAddingClub(false)}
@@ -990,19 +1073,19 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Klub *
+                          {isEn ? 'Club Name *' : 'Nama Klub *'}
                         </span>
                         <input
                           type="text"
                           value={newClubForm.name}
                           onChange={(e) => setNewClubForm({ ...newClubForm, name: e.target.value })}
-                          placeholder="Contoh: Nusantara FC"
+                          placeholder={isEn ? 'e.g. Nusantara FC' : 'Contoh: Nusantara FC'}
                           className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
                         />
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Short Code (3–5 huruf)
+                          {isEn ? 'Short Code (3–5 chars)' : 'Short Code (3–5 huruf)'}
                         </span>
                         <input
                           type="text"
@@ -1020,7 +1103,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Kota
+                          {isEn ? 'City' : 'Kota'}
                         </span>
                         <input
                           type="text"
@@ -1031,7 +1114,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Stadion
+                          {isEn ? 'Stadium Name' : 'Nama Stadion'}
                         </span>
                         <input
                           type="text"
@@ -1044,7 +1127,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Reputasi (40–95)
+                          {isEn ? 'Reputation (40–95)' : 'Reputasi (40–95)'}
                         </span>
                         <input
                           type="number"
@@ -1062,7 +1145,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          <Lock className="w-3 h-3 text-zinc-400" /> Anggaran
+                          <Lock className="w-3 h-3 text-zinc-400" /> {isEn ? 'Budget' : 'Anggaran'}
                         </span>
                         <div className="px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono font-bold text-zinc-500">
                           {formatMoney(
@@ -1076,7 +1159,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </div>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Liga Tujuan
+                          {isEn ? 'Target League' : 'Liga Tujuan'}
                         </span>
                         <select
                           value={newClubForm.targetLeagueId}
@@ -1099,7 +1182,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                             </option>
                           ))}
                           <option value={nonLeagueId}>
-                            Pool Non-League (Naik saat Promosi Akhir Musim)
+                            {isEn
+                              ? 'Non-League Pool (Promotes at Season End)'
+                              : 'Pool Non-League (Naik saat Promosi Akhir Musim)'}
                           </option>
                         </select>
                       </label>
@@ -1107,7 +1192,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       {!isNonLeagueId(newClubForm.targetLeagueId) && (
                         <label className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Klub yang Digeser ke Non-League
+                            {isEn
+                              ? 'Club Displaced to Non-League'
+                              : 'Klub yang Digeser ke Non-League'}
                           </span>
                           <select
                             value={newClubForm.displaceClubId}
@@ -1116,7 +1203,11 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                             }
                             className="w-full px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
                           >
-                            <option value="">(Tidak geser — tambah slot liga)</option>
+                            <option value="">
+                              {isEn
+                                ? '(Do not displace — add league slot)'
+                                : '(Tidak geser — tambah slot liga)'}
+                            </option>
                             {countryClubs
                               .filter((c) => c.leagueId === newClubForm.targetLeagueId)
                               .sort((a, b) => a.reputation - b.reputation)
@@ -1132,7 +1223,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       <div className="sm:col-span-2 flex items-center gap-3">
                         <label className="flex items-center gap-1.5">
                           <span className="text-[10px] font-mono uppercase text-zinc-500">
-                            Warna 1
+                            {isEn ? 'Color 1' : 'Warna 1'}
                           </span>
                           <input
                             type="color"
@@ -1144,7 +1235,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                         </label>
                         <label className="flex items-center gap-1.5">
                           <span className="text-[10px] font-mono uppercase text-zinc-500">
-                            Warna 2
+                            {isEn ? 'Color 2' : 'Warna 2'}
                           </span>
                           <input
                             type="color"
@@ -1155,7 +1246,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           />
                         </label>
                         <label className="px-2.5 py-1 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer flex items-center gap-1.5 text-[11px] font-semibold">
-                          <Upload className="w-3.5 h-3.5" /> Upload Logo
+                          <Upload className="w-3.5 h-3.5" /> {isEn ? 'Upload Logo' : 'Upload Logo'}
                           <input
                             type="file"
                             accept="image/*"
@@ -1174,7 +1265,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       onClick={handleCreateNewClub}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
                     >
-                      Buat Klub &amp; Generate 23 Pemain Awal
+                      {isEn
+                        ? 'Create Club & Generate 23 Starter Players'
+                        : 'Buat Klub & Generate 23 Pemain Awal'}
                     </button>
                   </div>
                 ) : selectedClub ? (
@@ -1198,7 +1291,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           }
                           className="text-[11px] font-mono text-zinc-400 hover:text-red-500 flex items-center gap-1 cursor-pointer"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" /> Reset Klub
+                          <RotateCcw className="w-3.5 h-3.5" /> {isEn ? 'Reset Club' : 'Reset Klub'}
                         </button>
                       )}
                     </div>
@@ -1206,7 +1299,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Klub
+                          {isEn ? 'Club Name' : 'Nama Klub'}
                         </span>
                         <input
                           type="text"
@@ -1233,7 +1326,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Kota
+                          {isEn ? 'City' : 'Kota'}
                         </span>
                         <input
                           type="text"
@@ -1244,7 +1337,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Liga / Divisi
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                          {isEn ? 'League / Division' : 'Liga / Divisi'}
                         </span>
                         <select
                           disabled={isCareerMode}
@@ -1262,12 +1356,14 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                               {l.name}
                             </option>
                           ))}
-                          <option value={nonLeagueId}>Pool Non-League</option>
+                          <option value={nonLeagueId}>
+                            {isEn ? 'Non-League Pool' : 'Pool Non-League'}
+                          </option>
                         </select>
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Stadion
+                          {isEn ? 'Stadium Name' : 'Nama Stadion'}
                         </span>
                         <input
                           type="text"
@@ -1280,7 +1376,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Kapasitas Stadion
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                          {isEn ? 'Stadium Capacity' : 'Kapasitas Stadion'}
                         </span>
                         <input
                           type="number"
@@ -1299,7 +1396,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Reputasi (1–100)
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                          {isEn ? 'Reputation (1–100)' : 'Reputasi (1–100)'}
                         </span>
                         <input
                           type="number"
@@ -1319,7 +1417,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       {/* Read-only Budget */}
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          <Lock className="w-3 h-3 text-zinc-400" /> Anggaran
+                          <Lock className="w-3 h-3 text-zinc-400" /> {isEn ? 'Budget' : 'Anggaran'}
                         </span>
                         <div className="px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono font-bold text-zinc-500">
                           {formatMoney(selectedClub.budget, currency)}
@@ -1335,7 +1433,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           <input
                             type="text"
                             value={selectedClub.logoUrl ?? ''}
-                            placeholder="/logos/... atau https://..."
+                            placeholder={isEn ? '/logos/... or https://...' : '/logos/... atau https://...'}
                             onChange={(e) =>
                               setClubField(selectedClub.id, {
                                 logoUrl: e.target.value || undefined,
@@ -1363,7 +1461,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       <div className="sm:col-span-2 grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                         <label className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Warna 1
+                            {isEn ? 'Color 1' : 'Warna 1'}
                           </span>
                           <input
                             type="color"
@@ -1376,7 +1474,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                         </label>
                         <label className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Warna 2
+                            {isEn ? 'Color 2' : 'Warna 2'}
                           </span>
                           <input
                             type="color"
@@ -1391,7 +1489,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           <label key={fk} className="space-y-1">
                             <span className="text-[10px] font-mono uppercase text-zinc-500 block">
                               {fk === 'stadium'
-                                ? 'Stadion Lv'
+                                ? isEn
+                                  ? 'Stadium Lv'
+                                  : 'Stadion Lv'
                                 : fk === 'training'
                                 ? 'Training Lv'
                                 : 'Academy Lv'}
@@ -1418,7 +1518,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                   </div>
                 ) : (
                   <div className="h-full flex items-center justify-center text-zinc-400 py-16">
-                    Pilih klub di sebelah kiri untuk mengedit, atau klik &ldquo;+ Klub Baru&rdquo;.
+                    {isEn
+                      ? 'Select a club on the left to edit, or click "+ New Club".'
+                      : 'Pilih klub di sebelah kiri untuk mengedit, atau klik "+ Klub Baru".'}
                   </div>
                 )}
               </div>
@@ -1437,9 +1539,17 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       value={playerClubFilter}
                       onChange={setPlayerClubFilter}
                       allowAll
-                      allLabel={`Semua Klub ${selectedCountry.name}`}
+                      allLabel={
+                        isEn
+                          ? `All ${selectedCountry.name} Clubs`
+                          : `Semua Klub ${selectedCountry.name}`
+                      }
                       allowFreeAgent
-                      title={`Filter Klub (${selectedCountry.name})`}
+                      title={
+                        isEn
+                          ? `Filter Club (${selectedCountry.name})`
+                          : `Filter Klub (${selectedCountry.name})`
+                      }
                     />
                   </div>
                   <button
@@ -1464,7 +1574,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     }}
                     className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Pemain Baru
+                    <Plus className="w-3.5 h-3.5" /> {isEn ? 'New Player' : 'Pemain Baru'}
                   </button>
                 </div>
 
@@ -1474,7 +1584,11 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     type="text"
                     value={playerQuery}
                     onChange={(e) => setPlayerQuery(e.target.value)}
-                    placeholder="Cari nama, posisi, atau negara..."
+                    placeholder={
+                      isEn
+                        ? 'Search name, position, or country...'
+                        : 'Cari nama, posisi, atau negara...'
+                    }
                     className="w-full pl-8 pr-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 text-xs"
                   />
                 </div>
@@ -1500,7 +1614,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           <div className="min-w-0">
                             <div className="truncate font-semibold">{p.name}</div>
                             <div className="text-[10px] font-mono text-zinc-400 truncate">
-                              {p.position} • {p.age}th • {c?.name ?? 'Free Agent'}
+                              {p.position} • {p.age}
+                              {isEn ? 'yo' : 'th'} • {c?.name ?? 'Free Agent'}
                             </div>
                           </div>
                         </div>
@@ -1518,7 +1633,9 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                 {addingPlayer ? (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-2">
-                      <h3 className="font-bold text-sm">Buat Pemain Baru</h3>
+                      <h3 className="font-bold text-sm">
+                        {isEn ? 'Create New Player' : 'Buat Pemain Baru'}
+                      </h3>
                       <button
                         onClick={() => setAddingPlayer(false)}
                         className="text-zinc-400 hover:text-zinc-700 cursor-pointer"
@@ -1530,7 +1647,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Pemain *
+                          {isEn ? 'Player Name *' : 'Nama Pemain *'}
                         </span>
                         <input
                           type="text"
@@ -1543,19 +1660,19 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Klub
+                          {isEn ? 'Club' : 'Klub'}
                         </span>
                         <VisualClubPicker
                           clubs={countryClubs}
                           value={newPlayerForm.clubId}
                           onChange={(cid) => setNewPlayerForm({ ...newPlayerForm, clubId: cid })}
                           allowFreeAgent
-                          title="Pilih Klub"
+                          title={isEn ? 'Select Club' : 'Pilih Klub'}
                         />
                       </div>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Posisi
+                          {isEn ? 'Position' : 'Posisi'}
                         </span>
                         <select
                           value={newPlayerForm.position}
@@ -1576,7 +1693,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Negara
+                          {isEn ? 'Nationality' : 'Negara'}
                         </span>
                         <WorldNationalityPicker
                           value={newPlayerForm.nationality}
@@ -1587,7 +1704,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </div>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Usia
+                          {isEn ? 'Age' : 'Usia'}
                         </span>
                         <input
                           type="number"
@@ -1623,7 +1740,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Potensial
+                          {isEn ? 'Potential' : 'Potensial'}
                         </span>
                         <input
                           type="number"
@@ -1641,7 +1758,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       </label>
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nilai Pasar
+                          {isEn ? 'Market Value' : 'Nilai Pasar'}
                         </span>
                         <input
                           type="number"
@@ -1668,7 +1785,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
 
                     <div className="p-2.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 flex items-center justify-between font-mono text-[11px]">
                       <span className="flex items-center gap-1 text-zinc-500">
-                        <Lock className="w-3 h-3 text-zinc-400" /> Gaji / Minggu
+                        <Lock className="w-3 h-3 text-zinc-400" /> {isEn ? 'Wage / Week' : 'Gaji / Minggu'}
                       </span>
                       <span className="font-bold">
                         {formatMoney(
@@ -1682,7 +1799,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           ),
                           currency
                         )}
-                        /mgg
+                        {isEn ? '/wk' : '/mgg'}
                       </span>
                     </div>
 
@@ -1690,7 +1807,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       onClick={handleCreateNewPlayer}
                       className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
                     >
-                      Tambahkan Pemain
+                      {isEn ? 'Add Player' : 'Tambahkan Pemain'}
                     </button>
                   </div>
                 ) : selectedPlayer ? (
@@ -1715,7 +1832,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                           }
                           className="text-[11px] font-mono text-zinc-400 hover:text-red-500 flex items-center gap-1 cursor-pointer"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" /> Reset Pemain
+                          <RotateCcw className="w-3.5 h-3.5" /> {isEn ? 'Reset Player' : 'Reset Pemain'}
                         </button>
                       )}
                     </div>
@@ -1723,7 +1840,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Nama Pemain
+                          {isEn ? 'Player Name' : 'Nama Pemain'}
                         </span>
                         <input
                           type="text"
@@ -1738,11 +1855,21 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
                           {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}
-                          {isCareerMode ? 'Klub (Transfer Terkunci)' : 'Klub'}
+                          {isCareerMode
+                            ? isEn
+                              ? 'Club (Transfers Locked)'
+                              : 'Klub (Transfer Terkunci)'
+                            : isEn
+                            ? 'Club'
+                            : 'Klub'}
                         </span>
                         {isCareerMode ? (
                           <div
-                            title="Transfer / pindah klub lewat DB Editor dinonaktifkan selama karier berlangsung"
+                            title={
+                              isEn
+                                ? 'Club transfers via DB Editor are disabled during an active career'
+                                : 'Transfer / pindah klub lewat DB Editor dinonaktifkan selama karier berlangsung'
+                            }
                             className="px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 text-zinc-500 font-semibold opacity-70 cursor-not-allowed truncate"
                           >
                             {selectedPlayer.clubId
@@ -1758,14 +1885,14 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                               updatePlayerAndSync(selectedPlayer, { clubId: cid || null })
                             }
                             allowFreeAgent
-                            title="Transfer ke Klub"
+                            title={isEn ? 'Transfer to Club' : 'Transfer ke Klub'}
                           />
                         )}
                       </div>
 
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                          Posisi
+                          {isEn ? 'Position' : 'Posisi'}
                         </span>
                         <select
                           value={selectedPlayer.position}
@@ -1787,7 +1914,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       <div className="grid grid-cols-2 gap-2">
                         <label className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Usia
+                            {isEn ? 'Age' : 'Usia'}
                           </span>
                           <input
                             type="number"
@@ -1804,7 +1931,7 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                         </label>
                         <div className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                            Negara
+                            {isEn ? 'Nationality' : 'Negara'}
                           </span>
                           <WorldNationalityPicker
                             value={selectedPlayer.nationality}
@@ -1839,7 +1966,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       <div className="grid grid-cols-2 gap-2">
                         <label className="space-y-1">
                           <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                            {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Potensial
+                            {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                            {isEn ? 'Potential' : 'Potensial'}
                           </span>
                           <input
                             type="number"
@@ -1912,7 +2040,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                       {/* Market Value (editable in Global, LOCKED in Career) + Wage (LOCKED) */}
                       <label className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Nilai Pasar
+                          {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                          {isEn ? 'Market Value' : 'Nilai Pasar'}
                         </span>
                         <input
                           type="number"
@@ -1931,18 +2060,21 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
 
                       <div className="space-y-1">
                         <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                          <Lock className="w-3 h-3 text-zinc-400" /> Gaji / Minggu
+                          <Lock className="w-3 h-3 text-zinc-400" />{' '}
+                          {isEn ? 'Wage / Week' : 'Gaji / Minggu'}
                         </span>
                         <div className="px-2.5 py-1.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 font-mono font-bold text-zinc-500">
-                          {formatMoney(selectedPlayer.wage, currency)}/mgg
+                          {formatMoney(selectedPlayer.wage, currency)}
+                          {isEn ? '/wk' : '/mgg'}
                         </div>
                       </div>
                     </div>
                   </div>
                 ) : (
                   <div className="h-full flex items-center justify-center text-zinc-400 py-16">
-                    Pilih pemain di sebelah kiri untuk mengedit, atau klik &ldquo;+ Pemain
-                    Baru&rdquo;.
+                    {isEn
+                      ? 'Select a player on the left to edit, or click "+ New Player".'
+                      : 'Pilih pemain di sebelah kiri untuk mengedit, atau klik "+ Pemain Baru".'}
                   </div>
                 )}
               </div>
@@ -1953,32 +2085,44 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
           {tab === 'patch' && (
             <div className="max-w-2xl space-y-4">
               <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-                <h3 className="text-sm font-bold">Ringkasan Global Custom DB Patch</h3>
+                <h3 className="text-sm font-bold">
+                  {isEn ? 'Global Custom DB Patch Summary' : 'Ringkasan Global Custom DB Patch'}
+                </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs font-mono">
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
-                    <div className="text-zinc-500 text-[10px]">LIGA DIEDIT</div>
+                    <div className="text-zinc-500 text-[10px]">
+                      {isEn ? 'EDITED LEAGUES' : 'LIGA DIEDIT'}
+                    </div>
                     <div className="text-xl font-black">
                       {Object.keys(draft.leagueOverrides).length}
                     </div>
                   </div>
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
-                    <div className="text-zinc-500 text-[10px]">NEGARA CUSTOM PIALA</div>
+                    <div className="text-zinc-500 text-[10px]">
+                      {isEn ? 'CUSTOM CUP NATIONS' : 'NEGARA CUSTOM PIALA'}
+                    </div>
                     <div className="text-xl font-black">{Object.keys(draft.cupConfigs).length}</div>
                   </div>
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
-                    <div className="text-zinc-500 text-[10px]">KONTINENTAL DIEDIT</div>
+                    <div className="text-zinc-500 text-[10px]">
+                      {isEn ? 'EDITED CONTINENTAL' : 'KONTINENTAL DIEDIT'}
+                    </div>
                     <div className="text-xl font-black">
                       {Object.keys(draft.continentalConfigs ?? {}).length}
                     </div>
                   </div>
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
-                    <div className="text-zinc-500 text-[10px]">KLUB DIEDIT / BARU</div>
+                    <div className="text-zinc-500 text-[10px]">
+                      {isEn ? 'CLUBS EDITED / NEW' : 'KLUB DIEDIT / BARU'}
+                    </div>
                     <div className="text-xl font-black">
                       {Object.keys(draft.clubOverrides).length} / {draft.addedClubs.length}
                     </div>
                   </div>
                   <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800">
-                    <div className="text-zinc-500 text-[10px]">PEMAIN DIEDIT / BARU</div>
+                    <div className="text-zinc-500 text-[10px]">
+                      {isEn ? 'PLAYERS EDITED / NEW' : 'PEMAIN DIEDIT / BARU'}
+                    </div>
                     <div className="text-xl font-black">
                       {Object.keys(draft.playerOverrides).length} / {draft.addedPlayers.length}
                     </div>
@@ -2009,7 +2153,8 @@ function DbEditorModalContent({ open, mode = 'global', onClose }: DbEditorModalP
                     onClick={handleResetAll}
                     className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 ml-auto cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" /> Reset Semua ke Default
+                    <RotateCcw className="w-3.5 h-3.5" />{' '}
+                    {isEn ? 'Reset All to Default' : 'Reset Semua ke Default'}
                   </button>
                 </div>
               </div>

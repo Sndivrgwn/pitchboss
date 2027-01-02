@@ -6,7 +6,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { m } from 'motion/react';
 import { AppShell } from '@/components/AppShell';
 import { getT } from '@/lib/i18n/translations';
-import { VIEW_TRANSITION } from '@/lib/motion';
 import {
   getLastActiveSaveId,
   getTabFromPathname,
@@ -157,9 +156,9 @@ export function GameGuard({ children }: { children: ReactNode }) {
         <AppShell>
           <m.div
             key={pathname}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={VIEW_TRANSITION}
+            initial={{ opacity: 0.85 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.08, ease: 'easeOut' }}
           >
             {children}
           </m.div>

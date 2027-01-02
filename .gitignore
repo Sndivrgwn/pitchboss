@@ -36,8 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
-# typescript
+# typescript & eslint cache
 *.tsbuildinfo
+.eslintcache
 next-env.d.ts
 
 # local data caches & python bytecode

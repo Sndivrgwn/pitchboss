@@ -24,6 +24,7 @@ import {
   MIN_SQUAD_SIZE,
   type TicketCompetitionType,
 } from '@/lib/engine/managementEngine';
+import { resolveActiveUserMatch } from '@/lib/competition/activeMatchResolver';
 import {
   applySubstitution,
   applyTacticChange,
@@ -58,6 +59,7 @@ export function MatchdayView() {
   const {
     language,
     currency,
+    season,
     currentMatchday,
     userClubId,
     leagues,
@@ -80,6 +82,7 @@ export function MatchdayView() {
     useShallow((s) => ({
       language: s.language,
       currency: s.currency,
+      season: s.season,
       currentMatchday: s.currentMatchday,
       userClubId: s.userClubId,
       leagues: s.leagues,
@@ -102,116 +105,39 @@ export function MatchdayView() {
   );
   const t = getT(language);
 
-  // Unified active match resolver:
-  // Priority 0 = Pre-Season Friendly (MD 1), Priority 1 = AFC, Priority 2 = Domestic Cup, Priority 3 = League
-  const activeMatch = useMemo(() => {
-    if (!userClubId) return null;
-    if (currentMatchday === 1) {
-      const fm = friendlyMatches.find((m) => !m.played);
-      if (fm) {
-        return {
-          kind: 'FRIENDLY' as const,
-          id: fm.id,
-          homeClubId: fm.homeClubId,
-          awayClubId: fm.awayClubId,
-          stageLabel: `Uji Coba • ${fm.roundName}`,
-          neutralVenue: false,
-          allowPenalties: false,
-        };
-      }
-    }
-    for (const tourn of afcTournaments) {
-      const am = tourn.matches.find(
-        (m) =>
-          !m.played &&
-          m.matchdayTrigger === currentMatchday &&
-          (m.homeClubId === userClubId || m.awayClubId === userClubId)
-      );
-      if (am) {
-        const isGroupOrLeague = am.stage === 'GROUP' || am.stage === 'LEAGUE';
-        const isSingleLegKO = !isGroupOrLeague && !am.leg;
-        return {
-          kind: 'AFC' as const,
-          id: am.id,
-          tournamentId: tourn.id,
-          homeClubId: am.homeClubId,
-          awayClubId: am.awayClubId,
-          stageLabel: `${tourn.shortName} • ${am.roundName}`,
-          neutralVenue: Boolean(am.neutralVenue),
-          allowPenalties: isSingleLegKO,
-        };
-      }
-    }
-    for (const tourn of uefaTournaments) {
-      const um = tourn.matches.find(
-        (m) =>
-          !m.played &&
-          m.matchdayTrigger === currentMatchday &&
-          (m.homeClubId === userClubId || m.awayClubId === userClubId)
-      );
-      if (um) {
-        const isSingleLegKO = um.stage !== 'LEAGUE_PHASE' && !um.leg;
-        return {
-          kind: 'UEFA' as const,
-          id: um.id,
-          tournamentId: tourn.id,
-          homeClubId: um.homeClubId,
-          awayClubId: um.awayClubId,
-          stageLabel: `${tourn.shortName} • ${um.roundName}`,
-          neutralVenue: Boolean(um.neutralVenue),
-          allowPenalties: isSingleLegKO,
-        };
-      }
-    }
-    const cm = cupMatches.find(
-      (m) =>
-        !m.played &&
-        m.matchdayTrigger === currentMatchday &&
-        (m.homeClubId === userClubId || m.awayClubId === userClubId)
-    );
-    if (cm) {
-      return {
-        kind: 'CUP' as const,
-        id: cm.id,
-        homeClubId: cm.homeClubId,
-        awayClubId: cm.awayClubId,
-        stageLabel: `Piala Domestik • ${cm.roundName}`,
-        neutralVenue: cm.roundIndex === 5,
-        allowPenalties: true,
-      };
-    }
-    const lf = fixtures.find(
-      (f) =>
-        !f.played &&
-        f.matchday === currentMatchday &&
-        (f.homeClubId === userClubId || f.awayClubId === userClubId)
-    );
-    if (lf) {
-      const isPlayoffStage =
-        lf.stage === 'FINAL' ||
-        lf.stage === 'PROMOTION_PLAYOFF' ||
-        lf.stage === 'RELEGATION_PLAYOFF';
-      const isTwoLeg = lf.leg === 1 || lf.leg === 2;
-      const neutralVenue = lf.neutralVenue ?? (isPlayoffStage && !isTwoLeg && lf.stage === 'FINAL');
-      const allowPenalties = isPlayoffStage && lf.leg !== 1;
-      return {
-        kind: 'LEAGUE' as const,
-        id: lf.id,
-        homeClubId: lf.homeClubId,
-        awayClubId: lf.awayClubId,
-        stageLabel: lf.roundLabel ?? lf.stage,
-        neutralVenue,
-        allowPenalties,
-      };
-    }
-    return null;
-  }, [friendlyMatches, afcTournaments, uefaTournaments, cupMatches, fixtures, currentMatchday, userClubId]);
+  const activeMatch = useMemo(
+    () =>
+      resolveActiveUserMatch({
+        userClubId,
+        season,
+        currentMatchday,
+        language,
+        friendlyMatches,
+        afcTournaments,
+        uefaTournaments,
+        cupMatches,
+        fixtures,
+      }),
+    [
+      userClubId,
+      season,
+      currentMatchday,
+      language,
+      friendlyMatches,
+      afcTournaments,
+      uefaTournaments,
+      cupMatches,
+      fixtures,
+    ]
+  );
 
   const homeClub = clubs.find((c) => c.id === activeMatch?.homeClubId);
   const awayClub = clubs.find((c) => c.id === activeMatch?.awayClubId);
   const userSide: MatchSide = activeMatch?.homeClubId === userClubId ? 'HOME' : 'AWAY';
   const isPlayoff = activeMatch?.allowPenalties ?? false;
   const isNeutral = activeMatch?.neutralVenue ?? false;
+  const firstLegAggregate =
+    activeMatch && 'firstLegAggregate' in activeMatch ? activeMatch.firstLegAggregate : undefined;
 
   const [matchState, setMatchState] = useState<LiveMatchState | null>(null);
   const [running, setRunning] = useState(false);
@@ -238,7 +164,10 @@ export function MatchdayView() {
   const fixtureIdRef = useRef<string | null>(null);
   const matchStateRef = useRef<LiveMatchState | null>(null);
   const alertTimerRef = useRef<number | null>(null);
-  matchStateRef.current = matchState;
+
+  useEffect(() => {
+    matchStateRef.current = matchState;
+  }, [matchState]);
 
   useEffect(() => {
     return () => {
@@ -276,7 +205,9 @@ export function MatchdayView() {
     const initial = createLiveMatch(effHomeClub, effAwayClub, homeSquad, awaySquad, {
       neutralVenue: isNeutral,
       allowPenalties: isPlayoff,
+      firstLegAggregate,
       unlimitedForeign: isUnlimitedForeign,
+      language,
     });
 
     setMatchState(initial);
@@ -305,8 +236,10 @@ export function MatchdayView() {
       stepMatchMinute(clone, {
         neutralVenue: isNeutral,
         allowPenalties: isPlayoff,
+        firstLegAggregate,
         aiAutoSubsHome: userSide !== 'HOME',
         aiAutoSubsAway: userSide !== 'AWAY',
+        language,
       });
       matchStateRef.current = clone;
       setMatchState(clone);
@@ -346,7 +279,7 @@ export function MatchdayView() {
     }, SPEED_MS[speed]);
 
     return () => window.clearInterval(timer);
-  }, [running, speed, isNeutral, isPlayoff, userSide]);
+  }, [running, speed, isNeutral, isPlayoff, firstLegAggregate, userSide, language]);
 
   // Keyboard shortcut: Spacebar to pause/resume live match
   useEffect(() => {
@@ -377,8 +310,10 @@ export function MatchdayView() {
       stepMatchMinute(clone, {
         neutralVenue: isNeutral,
         allowPenalties: isPlayoff,
+        firstLegAggregate,
         aiAutoSubsHome: true,
         aiAutoSubsAway: true,
+        language,
       });
     }
     setMatchState(clone);
@@ -386,16 +321,19 @@ export function MatchdayView() {
 
   const handleLiveTacticChange = (formation: FormationId, mentality: Mentality) => {
     if (!matchState || matchState.finished) return;
-    const clone: LiveMatchState = structuredClone(matchState);
+    const clone = cloneLiveMatchShallow(matchState);
+    clone.language = language;
     applyTacticChange(clone, userSide, formation, mentality);
     setMatchState(clone);
   };
 
   const handleMakeSub = () => {
     if (!matchState || matchState.finished || !subOutId || !subInId) return;
-    const outName = userTeam.playersById[subOutId]?.name ?? 'Pemain';
-    const inName = userTeam.playersById[subInId]?.name ?? 'Pemain';
-    const clone: LiveMatchState = structuredClone(matchState);
+    const fallbackName = t.squad.player;
+    const outName = userTeam.playersById[subOutId]?.name ?? fallbackName;
+    const inName = userTeam.playersById[subInId]?.name ?? fallbackName;
+    const clone = cloneLiveMatchShallow(matchState);
+    clone.language = language;
     const ok = applySubstitution(clone, userSide, subOutId, subInId);
     if (ok) {
       setMatchState(clone);
@@ -403,8 +341,8 @@ export function MatchdayView() {
       setSubInId('');
       setSubError(null);
       showBroadcastToast({
-        title: 'Substitusi',
-        message: `Masuk: ${inName} • Keluar: ${outName}`,
+        title: t.matchday.subToastTitle,
+        message: `${t.matchday.subInLabel}: ${inName} • ${t.matchday.subOutLabel}: ${outName}`,
         tone: 'info',
         accentColor: userTeam.club.primaryColor,
       });
@@ -413,7 +351,7 @@ export function MatchdayView() {
         userSide === 'HOME' ? matchState.home.club.leagueId : matchState.away.club.leagueId
       );
       setSubError(
-        `Gagal mengganti pemain: batas maksimal ${rules.maxOnPitch} pemain asing bersamaan di lapangan.`
+        t.matchday.subForeignLimitError.replace('{max}', String(rules.maxOnPitch))
       );
       setTimeout(() => setSubError(null), 3200);
     }
@@ -499,24 +437,26 @@ export function MatchdayView() {
     return (
       <section className="max-w-xl mx-auto bg-white dark:bg-[#13161B] border-2 border-red-600 p-8 text-center space-y-4">
         <div className="text-xs font-mono uppercase tracking-wider text-red-600 font-bold">
-          Skuad Tidak Memenuhi Syarat ({userSquadCount} / Min. {MIN_SQUAD_SIZE} Pemain)
+          {t.matchday.squadIneligibleBadge
+            .replace('{current}', String(userSquadCount))
+            .replace('{min}', String(MIN_SQUAD_SIZE))}
         </div>
-        <h2 className="text-lg font-bold">Tidak Dapat Memulai Pertandingan</h2>
+        <h2 className="text-lg font-bold">{t.matchday.squadIneligibleTitle}</h2>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          Regulasi kompetisi mewajibkan minimal {MIN_SQUAD_SIZE} pemain di dalam skuad. Rekrut pemain Free Agent di Bursa Transfer atau promosikan pemain muda dari Akademi terlebih dahulu.
+          {t.matchday.squadIneligibleDesc.replace('{min}', String(MIN_SQUAD_SIZE))}
         </p>
         <div className="flex justify-center gap-2">
           <button
             onClick={() => setActiveTab('transfers')}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
           >
-            Buka Bursa Transfer
+            {t.matchday.openTransferMarket}
           </button>
           <button
             onClick={() => setActiveTab('club')}
             className="px-4 py-2 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
           >
-            Buka Akademi Klub
+            {t.matchday.openClubAcademy}
           </button>
         </div>
       </section>
@@ -709,6 +649,12 @@ export function MatchdayView() {
                 </AnimatePresence>
               </span>
             </div>
+            {firstLegAggregate && (
+              <div className="text-[10px] sm:text-[11px] font-mono text-emerald-400 mt-0.5 whitespace-nowrap">
+                {language === 'en' ? 'AGG' : 'AGR'} {matchState.home.goals + firstLegAggregate.home}–
+                {matchState.away.goals + firstLegAggregate.away}
+              </div>
+            )}
             {matchState.penalties && (
               <div className="text-[10px] sm:text-[11px] font-mono text-amber-400 mt-0.5 whitespace-nowrap">
                 PEN {matchState.penalties.home}–{matchState.penalties.away}
@@ -751,7 +697,7 @@ export function MatchdayView() {
               ))}
             </div>
             <div className="col-span-2 text-center text-[10px] text-zinc-500 uppercase self-center">
-              Gol
+              {language === 'en' ? 'Goals' : 'Gol'}
             </div>
             <div className="col-span-5 text-left space-y-0.5">
               {awayGoalEvents.map((g, idx) => (
@@ -786,8 +732,14 @@ export function MatchdayView() {
                 >
                   {broadcastAlert.type === 'GOAL'
                     ? broadcastAlert.isPenalty
-                      ? 'GOL PENALTI!'
+                      ? language === 'en'
+                        ? 'PENALTY GOAL!'
+                        : 'GOL PENALTI!'
+                      : language === 'en'
+                      ? 'GOAL!'
                       : 'GOL!'
+                    : language === 'en'
+                    ? 'RED CARD!'
                     : 'KARTU MERAH!'}
                 </span>
                 <span className="text-xs sm:text-sm font-black tracking-tight truncate">
@@ -823,7 +775,9 @@ export function MatchdayView() {
                     : matchState.minute === 0
                     ? t.matchday.kickoff
                     : pausedAtHalftime
-                    ? 'Lanjut Babak 2'
+                    ? language === 'en'
+                      ? 'Start 2nd Half'
+                      : 'Lanjut Babak 2'
                     : t.matchday.resume}
                 </button>
 

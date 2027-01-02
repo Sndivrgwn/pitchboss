@@ -6,6 +6,7 @@ import {
   describeFormatSpec,
   getDefaultFormatSpecForType,
 } from '@/lib/competition/universalCompetitionEngine';
+import { useGameStore } from '@/lib/store/useGameStore';
 import type {
   CompetitionFormatSpec,
   UniversalCompetitionFormat,
@@ -22,28 +23,38 @@ interface CompetitionFormatBuilderProps {
 
 const FORMAT_CARDS: {
   id: UniversalCompetitionFormat;
-  title: string;
-  desc: string;
+  titleId: string;
+  titleEn: string;
+  descId: string;
+  descEn: string;
 }[] = [
   {
     id: 'KNOCKOUT',
-    title: 'KNOCKOUT',
-    desc: 'Bagan fase gugur modular 4–48 tim, 1 atau 2 Leg, otomatis BYE.',
+    titleId: 'KNOCKOUT',
+    titleEn: 'KNOCKOUT',
+    descId: 'Bagan fase gugur modular 4–48 tim, 1 atau 2 Leg, otomatis BYE.',
+    descEn: 'Modular knockout bracket for 4–48 teams, 1 or 2 legs, automatic BYEs.',
   },
   {
     id: 'GROUP_KNOCKOUT',
-    title: 'FASE GRUP + GUGUR',
-    desc: 'Ala ACL2 / Piala Dunia: 2–12 grup, Top 1–2 + Peringkat 3 Terbaik → Bracket.',
+    titleId: 'FASE GRUP + GUGUR',
+    titleEn: 'GROUP + KNOCKOUT',
+    descId: 'Ala ACL2 / Piala Dunia: 2–12 grup, Top 1–2 + Peringkat 3 Terbaik → Bracket.',
+    descEn: 'World Cup / ACL2 style: 2–12 groups, Top 1–2 + Best 3rd-place → Bracket.',
   },
   {
     id: 'LEAGUE_ROUND_ROBIN',
-    title: 'LIGA PENUH',
-    desc: 'Ala Liga 1 / Premier League: klasemen round-robin penuh (1 atau 2 putaran).',
+    titleId: 'LIGA PENUH',
+    titleEn: 'FULL LEAGUE',
+    descId: 'Ala Liga 1 / Premier League: klasemen round-robin penuh (1 atau 2 putaran).',
+    descEn: 'Premier League / Liga 1 style: full round-robin table (1 or 2 rounds).',
   },
   {
     id: 'SWISS_LEAGUE_STAGE',
-    title: 'SWISS / LEAGUE STAGE',
-    desc: 'Ala UCL 36 / ACLE 24: klasemen liga 6–8 laga lalu fase gugur.',
+    titleId: 'SWISS / LEAGUE STAGE',
+    titleEn: 'SWISS / LEAGUE STAGE',
+    descId: 'Ala UCL 36 / ACLE 24: klasemen liga 6–8 laga lalu fase gugur.',
+    descEn: 'UCL 36 / ACLE 24 style: single league table (6–8 matches) into knockouts.',
   },
 ];
 
@@ -56,6 +67,7 @@ export function CompetitionFormatBuilder({
   disabled = false,
   lockTeamCount = false,
 }: CompetitionFormatBuilderProps) {
+  const isEn = useGameStore((s) => s.language) === 'en';
   const desc = describeFormatSpec(value);
   const presets = COMPETITION_PRESETS.filter(
     (p) => p.category === category || category === 'CONTINENTAL'
@@ -73,7 +85,7 @@ export function CompetitionFormatBuilder({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[10px] font-mono uppercase text-zinc-500 font-bold flex items-center gap-1">
           {disabled && <Lock className="w-3 h-3 text-zinc-400" />}
-          Format &amp; Aturan Turnamen Modular
+          {isEn ? 'Modular Tournament Format & Rules' : 'Format & Aturan Turnamen Modular'}
         </span>
         <select
           disabled={disabled}
@@ -89,7 +101,9 @@ export function CompetitionFormatBuilder({
           }}
           className="px-2 py-1 text-[11px] font-mono bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          <option value="">Terapkan Preset (AFC / Eropa)...</option>
+          <option value="">
+            {isEn ? 'Apply Preset (AFC / Europe)...' : 'Terapkan Preset (AFC / Eropa)...'}
+          </option>
           {presets.map((p) => (
             <option key={p.id} value={p.id}>
               [{p.regionTag}] {p.label}
@@ -121,9 +135,11 @@ export function CompetitionFormatBuilder({
                   : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#0B0D10] hover:border-zinc-400'
               } ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}
             >
-              <div className="font-mono font-black text-[11px] tracking-tight">{card.title}</div>
+              <div className="font-mono font-black text-[11px] tracking-tight">
+                {isEn ? card.titleEn : card.titleId}
+              </div>
               <div className="text-[10px] text-zinc-500 dark:text-zinc-400 mt-1 leading-snug">
-                {card.desc}
+                {isEn ? card.descEn : card.descId}
               </div>
             </button>
           );
@@ -136,10 +152,12 @@ export function CompetitionFormatBuilder({
         <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase text-zinc-500 font-bold">
-              Jumlah Tim (Maks 48)
+              {isEn ? 'Team Count (Max 48)' : 'Jumlah Tim (Maks 48)'}
             </span>
             {lockTeamCount && (
-              <span className="text-[10px] font-mono text-zinc-400">Sesuai Kontestan Liga</span>
+              <span className="text-[10px] font-mono text-zinc-400">
+                {isEn ? 'Synced with League Roster' : 'Sesuai Kontestan Liga'}
+              </span>
             )}
           </div>
 
@@ -214,14 +232,14 @@ export function CompetitionFormatBuilder({
         {/* Right: Format Leg, Group, & Tie-Breaker Rules */}
         <div className="p-3 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-800 space-y-2.5">
           <span className="text-[10px] font-mono uppercase text-zinc-500 font-bold block">
-            Format Leg, Grup &amp; Penentuan
+            {isEn ? 'Legs, Groups & Tie-Breakers' : 'Format Leg, Grup & Penentuan'}
           </span>
 
           {value.format === 'GROUP_KNOCKOUT' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-                  Jumlah Grup (2–12)
+                  {isEn ? 'Groups (2–12)' : 'Jumlah Grup (2–12)'}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -235,7 +253,7 @@ export function CompetitionFormatBuilder({
                     −
                   </button>
                   <span className="px-2 font-mono font-bold min-w-[60px] text-center">
-                    {value.groupCount ?? 4} GRUP
+                    {value.groupCount ?? 4} {isEn ? 'GROUPS' : 'GRUP'}
                   </span>
                   <button
                     type="button"
@@ -252,7 +270,7 @@ export function CompetitionFormatBuilder({
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-                  Lolos Otomatis / Grup
+                  {isEn ? 'Auto-Qualify / Group' : 'Lolos Otomatis / Grup'}
                 </span>
                 <div className="inline-flex border border-zinc-300 dark:border-zinc-700">
                   {([1, 2] as const).map((q) => (
@@ -267,7 +285,7 @@ export function CompetitionFormatBuilder({
                           : 'bg-white dark:bg-[#13161B] text-zinc-500'
                       } ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`}
                     >
-                      {q === 1 ? 'POS 1' : 'TOP 2'}
+                      {q === 1 ? (isEn ? '1ST ONLY' : 'POS 1') : 'TOP 2'}
                     </button>
                   ))}
                 </div>
@@ -275,7 +293,7 @@ export function CompetitionFormatBuilder({
 
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
-                  Peringkat 3 Terbaik
+                  {isEn ? 'Best 3rd-Place' : 'Peringkat 3 Terbaik'}
                 </span>
                 <div className="flex items-center gap-1">
                   <button
@@ -289,7 +307,7 @@ export function CompetitionFormatBuilder({
                     −
                   </button>
                   <span className="px-2 font-mono font-bold min-w-[60px] text-center">
-                    {value.bestThirdCount ?? 0} TIM
+                    {value.bestThirdCount ?? 0} {isEn ? 'TEAMS' : 'TIM'}
                   </span>
                   <button
                     type="button"
@@ -315,7 +333,7 @@ export function CompetitionFormatBuilder({
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Laga / Tim
+                  {isEn ? 'Matches / Team' : 'Laga / Tim'}
                 </span>
                 <select
                   disabled={disabled}
@@ -325,14 +343,14 @@ export function CompetitionFormatBuilder({
                 >
                   {[4, 6, 8, 10].map((m) => (
                     <option key={m} value={m}>
-                      {m} Laga
+                      {m} {isEn ? 'Matches' : 'Laga'}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Lolos Gugur
+                  {isEn ? 'Knockout Qualifiers' : 'Lolos Gugur'}
                 </span>
                 <select
                   disabled={disabled}
@@ -342,7 +360,7 @@ export function CompetitionFormatBuilder({
                 >
                   {[8, 16, 24].map((q) => (
                     <option key={q} value={q}>
-                      Top {q} Tim
+                      Top {q} {isEn ? 'Teams' : 'Tim'}
                     </option>
                   ))}
                 </select>
@@ -361,7 +379,11 @@ export function CompetitionFormatBuilder({
                   onChange={(e) => patch({ knockoutTwoLegs: e.target.checked })}
                   className="accent-amber-500"
                 />
-                <span>KNOCKOUT 2 LEG (HOME &amp; AWAY + AGREGAT)</span>
+                <span>
+                  {isEn
+                    ? '2-LEG KNOCKOUT (HOME & AWAY + AGGREGATE)'
+                    : 'KNOCKOUT 2 LEG (HOME & AWAY + AGREGAT)'}
+                </span>
               </label>
             )}
 
@@ -374,7 +396,7 @@ export function CompetitionFormatBuilder({
                   onChange={(e) => patch({ rounds: e.target.checked ? 2 : 1 })}
                   className="accent-amber-500"
                 />
-                <span>2 PUTARAN (HOME &amp; AWAY)</span>
+                <span>{isEn ? '2 ROUNDS (HOME & AWAY)' : '2 PUTARAN (HOME & AWAY)'}</span>
               </label>
             )}
 
@@ -388,7 +410,11 @@ export function CompetitionFormatBuilder({
                     onChange={(e) => patch({ extraTime: e.target.checked })}
                     className="accent-amber-500"
                   />
-                  <span>EXTRA TIME (15&apos;+15&apos;) SEBELUM ADU PENALTI</span>
+                  <span>
+                    {isEn
+                      ? "EXTRA TIME (15'+15') BEFORE PENALTIES"
+                      : "EXTRA TIME (15'+15') SEBELUM ADU PENALTI"}
+                  </span>
                 </label>
                 <label className="flex items-center gap-2 font-mono text-[11px] cursor-pointer">
                   <input
@@ -398,12 +424,14 @@ export function CompetitionFormatBuilder({
                     onChange={(e) => patch({ thirdPlaceMatch: e.target.checked })}
                     className="accent-amber-500"
                   />
-                  <span>PEREBUTAN JUARA 3 (3RD PLACE)</span>
+                  <span>
+                    {isEn ? '3RD PLACE PLAYOFF MATCH' : 'PEREBUTAN JUARA 3 (3RD PLACE)'}
+                  </span>
                 </label>
 
                 <div className="flex items-center justify-between pt-1">
                   <span className="text-[10px] font-mono uppercase text-zinc-500">
-                    Tendangan Penalti Reguler
+                    {isEn ? 'Regular Penalty Kicks' : 'Tendangan Penalti Reguler'}
                   </span>
                   <div className="inline-flex border border-zinc-300 dark:border-zinc-700">
                     {([3, 5] as const).map((k) => (

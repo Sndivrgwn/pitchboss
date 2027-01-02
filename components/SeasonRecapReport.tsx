@@ -41,7 +41,10 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
     }))
   );
 
-  const userClub = clubs.find((c) => c.id === userClubId);
+  const userClub = useMemo(
+    () => clubs.find((c) => c.id === userClubId),
+    [clubs, userClubId]
+  );
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
   const domesticCupName = userCountry?.domesticCupName ?? 'Piala Domestik';
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);

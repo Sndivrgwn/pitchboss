@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --cache",
+    "test": "tsx scripts/test_all.ts",
+    "test:soak": "tsx scripts/test_multi_season_invariants.ts",
     "test:afc": "tsx scripts/test_afc_phase3.ts"
   },
   "dependencies": {

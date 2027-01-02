@@ -11,6 +11,7 @@ import {
   MAX_DOMESTIC_CUPS_PER_COUNTRY,
   type CustomDbPatch,
 } from '@/lib/db/customDbPatch';
+import { useGameStore } from '@/lib/store/useGameStore';
 import type {
   AfcCompetitionId,
   Club,
@@ -23,10 +24,10 @@ import type {
 } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
 
-const CUP_ELIGIBILITY_LABELS: Record<DomesticCupEligibility, string> = {
-  ALL_TIERS: 'Semua Divisi',
-  TIER_1_ONLY: 'Khusus Divisi 1 (Tier 1)',
-  TIER_2_ONLY: 'Khusus Divisi 2 (Tier 2)',
+const CUP_ELIGIBILITY_LABELS: Record<DomesticCupEligibility, { id: string; en: string }> = {
+  ALL_TIERS: { id: 'Semua Divisi', en: 'All Divisions' },
+  TIER_1_ONLY: { id: 'Khusus Divisi 1 (Tier 1)', en: 'Tier 1 Only' },
+  TIER_2_ONLY: { id: 'Khusus Divisi 2 (Tier 2)', en: 'Tier 2 Only' },
 };
 
 function EurMoneyInput({
@@ -134,6 +135,7 @@ export function DbEditorCompetitionTab({
   setShrinkClubId,
   handleConfirmShrinkLeague,
 }: DbEditorCompetitionTabProps) {
+  const isEn = useGameStore((s) => s.language) === 'en';
   const [selectedDomesticKey, setSelectedDomesticKey] = useState<string>('');
   const [selectedContinentalId, setSelectedContinentalId] = useState<AfcCompetitionId>('ACLE');
 
@@ -171,7 +173,7 @@ export function DbEditorCompetitionTab({
               }`}
             >
               <Trophy className="w-3.5 h-3.5" />
-              Domestik ({selectedCountry.name})
+              {isEn ? `Domestic (${selectedCountry.name})` : `Domestik (${selectedCountry.name})`}
             </button>
             <button
               type="button"
@@ -183,13 +185,17 @@ export function DbEditorCompetitionTab({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              Kontinental (AFC)
+              {isEn ? 'Continental (AFC)' : 'Kontinental (AFC)'}
             </button>
           </div>
 
           <span className="text-[11px] font-mono text-zinc-500">
             {compScope === 'domestic'
-              ? `${countryLeagues.length} Liga • ${effectiveCups.length} Piala • ${nonLeagueClubsCount} Non-League`
+              ? isEn
+                ? `${countryLeagues.length} Leagues • ${effectiveCups.length} Cups • ${nonLeagueClubsCount} Non-League`
+                : `${countryLeagues.length} Liga • ${effectiveCups.length} Piala • ${nonLeagueClubsCount} Non-League`
+              : isEn
+              ? `${CONTINENTAL_COMPETITION_IDS.length} Continental Tournaments • Prize Base: EUR (€)`
               : `${CONTINENTAL_COMPETITION_IDS.length} Turnamen Kontinental • Base Hadiah: EUR (€)`}
           </span>
         </div>
@@ -216,7 +222,9 @@ export function DbEditorCompetitionTab({
                   <div>
                     <div className="font-bold leading-tight">{lg.name}</div>
                     <div className="text-[10px] font-mono text-zinc-500">
-                      Liga Tier {lg.tier} • {lgCount} Klub
+                      {isEn
+                        ? `Tier ${lg.tier} League • ${lgCount} Clubs`
+                        : `Liga Tier ${lg.tier} • ${lgCount} Klub`}
                     </div>
                   </div>
                 </button>
@@ -241,7 +249,7 @@ export function DbEditorCompetitionTab({
                   <div>
                     <div className="font-bold leading-tight">{cup.name}</div>
                     <div className="text-[10px] font-mono text-zinc-500">
-                      Piala #{idx + 1} • {formatMoney(cup.prizeEur, 'EUR')}
+                      {isEn ? `Cup #${idx + 1}` : `Piala #${idx + 1}`} • {formatMoney(cup.prizeEur, 'EUR')}
                     </div>
                   </div>
                 </button>
@@ -254,7 +262,7 @@ export function DbEditorCompetitionTab({
                 onClick={handleAddSecondCup}
                 className="px-3 py-2 border border-dashed border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" /> Tambah Piala Kedua
+                <Plus className="w-3.5 h-3.5" /> {isEn ? 'Add Second Cup' : 'Tambah Piala Kedua'}
               </button>
             )}
           </div>
@@ -285,7 +293,7 @@ export function DbEditorCompetitionTab({
                       )}
                     </div>
                     <div className="text-[10px] font-mono text-zinc-500 truncate max-w-[180px]">
-                      Tier {cfg.tier} • Juara {formatMoney(cfg.prizeChampionEur, 'EUR')}
+                      Tier {cfg.tier} • {isEn ? 'Winner' : 'Juara'} {formatMoney(cfg.prizeChampionEur, 'EUR')}
                     </div>
                   </div>
                 </button>
@@ -307,7 +315,9 @@ export function DbEditorCompetitionTab({
                 <div>
                   <div className="font-black text-base">{lg.name}</div>
                   <div className="text-[11px] font-mono text-zinc-500">
-                    Liga Tier {lg.tier} • {lgClubs.length} Kontestan • {lg.id}
+                    {isEn
+                      ? `Tier ${lg.tier} League • ${lgClubs.length} Teams • ${lg.id}`
+                      : `Liga Tier ${lg.tier} • ${lgClubs.length} Kontestan • ${lg.id}`}
                   </div>
                 </div>
               </div>
@@ -321,7 +331,7 @@ export function DbEditorCompetitionTab({
                   }
                   className="text-[11px] font-mono text-zinc-400 hover:text-red-500 flex items-center gap-1 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" /> Reset Liga
+                  <RotateCcw className="w-3.5 h-3.5" /> {isEn ? 'Reset League' : 'Reset Liga'}
                 </button>
               )}
             </div>
@@ -330,7 +340,7 @@ export function DbEditorCompetitionTab({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <label className="space-y-1 sm:col-span-2">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Nama Liga
+                  {isEn ? 'League Name' : 'Nama Liga'}
                 </span>
                 <input
                   type="text"
@@ -342,13 +352,17 @@ export function DbEditorCompetitionTab({
 
               <div className="space-y-1 sm:col-span-2">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Logo Liga
+                  {isEn ? 'League Logo' : 'Logo Liga'}
                 </span>
                 <div className="flex gap-1.5">
                   <input
                     type="text"
                     value={lg.logoUrl ?? ''}
-                    placeholder="/logos/competitions/... atau https://..."
+                    placeholder={
+                      isEn
+                        ? '/logos/competitions/... or https://...'
+                        : '/logos/competitions/... atau https://...'
+                    }
                     onChange={(e) =>
                       setLeagueField(lg.id, 'logoUrl', e.target.value || undefined)
                     }
@@ -371,7 +385,7 @@ export function DbEditorCompetitionTab({
               </div>
 
               <EurMoneyInput
-                label="Hadiah Juara (EUR)"
+                label={isEn ? 'Champion Prize (EUR)' : 'Hadiah Juara (EUR)'}
                 value={lg.championPrizeEur ?? (lg.tier === 1 ? 400_000 : 150_000)}
                 disabled={isCareerMode}
                 locked={isCareerMode}
@@ -380,7 +394,7 @@ export function DbEditorCompetitionTab({
 
               {lg.tier > 1 && (
                 <EurMoneyInput
-                  label="Bonus Promosi (EUR)"
+                  label={isEn ? 'Promotion Bonus (EUR)' : 'Bonus Promosi (EUR)'}
                   value={lg.promotionBonusEur ?? 250_000}
                   disabled={isCareerMode}
                   locked={isCareerMode}
@@ -390,7 +404,7 @@ export function DbEditorCompetitionTab({
 
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Slot Promosi
+                  {isEn ? 'Promotion Spots' : 'Slot Promosi'}
                 </span>
                 <input
                   type="number"
@@ -410,7 +424,7 @@ export function DbEditorCompetitionTab({
 
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Slot Degradasi
+                  {isEn ? 'Relegation Spots' : 'Slot Degradasi'}
                 </span>
                 <input
                   type="number"
@@ -433,7 +447,8 @@ export function DbEditorCompetitionTab({
             <div className="grid grid-cols-3 gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Poin Menang
+                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                  {isEn ? 'Points / Win' : 'Poin Menang'}
                 </span>
                 <input
                   type="number"
@@ -453,7 +468,8 @@ export function DbEditorCompetitionTab({
               </label>
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Poin Seri
+                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                  {isEn ? 'Points / Draw' : 'Poin Seri'}
                 </span>
                 <input
                   type="number"
@@ -473,13 +489,14 @@ export function DbEditorCompetitionTab({
               </label>
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 flex items-center gap-1">
-                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />} Kuota Asing
+                  {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}{' '}
+                  {isEn ? 'Foreign Quota' : 'Kuota Asing'}
                 </span>
                 <input
                   type="number"
                   min={0}
                   max={15}
-                  placeholder="Default negara"
+                  placeholder={isEn ? 'Country default' : 'Default negara'}
                   disabled={isCareerMode}
                   value={lg.foreignPlayerLimit ?? ''}
                   onChange={(e) =>
@@ -539,32 +556,52 @@ export function DbEditorCompetitionTab({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 font-bold flex items-center gap-1">
                   {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}
-                  Jumlah Kontestan: {lgClubs.length} Klub
+                  {isEn
+                    ? `League Teams: ${lgClubs.length} Clubs`
+                    : `Jumlah Kontestan: ${lgClubs.length} Klub`}
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     disabled={isCareerMode}
-                    title={isCareerMode ? 'Struktur peserta liga dikunci selama karier berlangsung' : undefined}
+                    title={
+                      isCareerMode
+                        ? isEn
+                          ? 'League participant structure is locked during an active career'
+                          : 'Struktur peserta liga dikunci selama karier berlangsung'
+                        : undefined
+                    }
                     onClick={() => !isCareerMode && handleAutoFillSlot(lg.id)}
                     className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    + Isi dari Divisi Bawah
+                    {isEn ? '+ Fill from Lower Tier' : '+ Isi dari Divisi Bawah'}
                   </button>
                   <button
                     type="button"
                     disabled={isCareerMode}
-                    title={isCareerMode ? 'Struktur peserta liga dikunci selama karier berlangsung' : undefined}
+                    title={
+                      isCareerMode
+                        ? isEn
+                          ? 'League participant structure is locked during an active career'
+                          : 'Struktur peserta liga dikunci selama karier berlangsung'
+                        : undefined
+                    }
                     onClick={() => !isCareerMode && handleGenerateClubIntoLeague(lg.id)}
                     className="px-2.5 py-1 bg-zinc-900 dark:bg-zinc-700 hover:bg-zinc-800 text-white text-[10px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    + Generate Klub
+                    {isEn ? '+ Generate Club' : '+ Generate Klub'}
                   </button>
                   {lgClubs.length > 6 && (
                     <button
                       type="button"
                       disabled={isCareerMode}
-                      title={isCareerMode ? 'Struktur peserta liga dikunci selama karier berlangsung' : undefined}
+                      title={
+                        isCareerMode
+                          ? isEn
+                            ? 'League participant structure is locked during an active career'
+                            : 'Struktur peserta liga dikunci selama karier berlangsung'
+                          : undefined
+                      }
                       onClick={() => {
                         if (isCareerMode) return;
                         const lowest = [...lgClubs].sort((a, b) => a.reputation - b.reputation)[0];
@@ -573,18 +610,26 @@ export function DbEditorCompetitionTab({
                       }}
                       className="px-2.5 py-1 border border-red-300 dark:border-red-800 text-red-600 dark:text-red-400 text-[10px] font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
-                      − Kurangi 1 Klub
+                      {isEn ? '− Remove 1 Club' : '− Kurangi 1 Klub'}
                     </button>
                   )}
                 </div>
               </div>
 
-              {shrinkLeagueId === lg.id && (
+              {shrinkLeagueId === lg.id && (() => {
+                const lgIdx = countryLeagues.findIndex((x) => x.id === lg.id);
+                const lowerTierLeague =
+                  lgIdx >= 0 && lgIdx + 1 < countryLeagues.length
+                    ? countryLeagues[lgIdx + 1]
+                    : undefined;
+                return (
                 <div className="p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 space-y-2">
                   <div className="text-[11px] font-bold text-red-700 dark:text-red-300">
-                    Pilih klub yang diturunkan ke{' '}
-                    {lg.id === selectedCountry.tier1LeagueId && selectedCountry.hasTier2
-                      ? 'Divisi 2'
+                    {isEn ? 'Select club to demote to ' : 'Pilih klub yang diturunkan ke '}
+                    {lowerTierLeague
+                      ? lowerTierLeague.name
+                      : isEn
+                      ? 'Non-League Pool'
                       : 'Pool Non-League'}
                     :
                   </div>
@@ -607,18 +652,19 @@ export function DbEditorCompetitionTab({
                       onClick={handleConfirmShrinkLeague}
                       className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
                     >
-                      Konfirmasi
+                      {isEn ? 'Confirm' : 'Konfirmasi'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShrinkLeagueId(null)}
                       className="px-2.5 py-1 border border-zinc-300 dark:border-zinc-700 text-xs cursor-pointer"
                     >
-                      Batal
+                      {isEn ? 'Cancel' : 'Batal'}
                     </button>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
         );
@@ -631,7 +677,7 @@ export function DbEditorCompetitionTab({
             <div className="font-black text-base flex items-center gap-2">
               <Trophy className="w-5 h-5 text-amber-500" />
               <span>
-                Piala #{selectedCupIdx + 1}: {selectedCup.name}
+                {isEn ? `Cup #${selectedCupIdx + 1}` : `Piala #${selectedCupIdx + 1}`}: {selectedCup.name}
               </span>
             </div>
             {selectedCupIdx > 0 && (
@@ -643,7 +689,7 @@ export function DbEditorCompetitionTab({
                 }}
                 className="text-red-500 hover:text-red-600 text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Hapus Piala
+                <Trash2 className="w-3.5 h-3.5" /> {isEn ? 'Delete Cup' : 'Hapus Piala'}
               </button>
             )}
           </div>
@@ -651,7 +697,7 @@ export function DbEditorCompetitionTab({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="space-y-1">
               <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                Nama Piala
+                {isEn ? 'Cup Name' : 'Nama Piala'}
               </span>
               <input
                 type="text"
@@ -667,7 +713,7 @@ export function DbEditorCompetitionTab({
 
             <label className="space-y-1">
               <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                Peserta Piala
+                {isEn ? 'Eligible Teams' : 'Peserta Piala'}
               </span>
               <select
                 value={selectedCup.eligibility}
@@ -683,14 +729,14 @@ export function DbEditorCompetitionTab({
               >
                 {(Object.keys(CUP_ELIGIBILITY_LABELS) as DomesticCupEligibility[]).map((el) => (
                   <option key={el} value={el}>
-                    {CUP_ELIGIBILITY_LABELS[el]}
+                    {isEn ? CUP_ELIGIBILITY_LABELS[el].en : CUP_ELIGIBILITY_LABELS[el].id}
                   </option>
                 ))}
               </select>
             </label>
 
             <EurMoneyInput
-              label="Hadiah Juara (EUR)"
+              label={isEn ? 'Winner Prize (EUR)' : 'Hadiah Juara (EUR)'}
               value={selectedCup.prizeEur}
               disabled={isCareerMode}
               locked={isCareerMode}
@@ -764,7 +810,7 @@ export function DbEditorCompetitionTab({
                     </span>
                     {!cfg.enabled && (
                       <span className="text-[10px] font-mono px-1.5 py-0.5 bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400">
-                        NONAKTIF
+                        {isEn ? 'DISABLED' : 'NONAKTIF'}
                       </span>
                     )}
                   </div>
@@ -778,7 +824,9 @@ export function DbEditorCompetitionTab({
                 <label
                   title={
                     isCareerMode
-                      ? 'Status aktif turnamen kontinental hanya dapat diubah di DB Editor Global'
+                      ? isEn
+                        ? 'Continental tournament status can only be toggled in Global DB Editor'
+                        : 'Status aktif turnamen kontinental hanya dapat diubah di DB Editor Global'
                       : undefined
                   }
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-zinc-200 dark:border-zinc-700 text-[11px] font-mono font-bold ${
@@ -795,7 +843,7 @@ export function DbEditorCompetitionTab({
                     onChange={(e) => setContinentalField(cid, 'enabled', e.target.checked)}
                     className="accent-emerald-600"
                   />
-                  <span>Aktif</span>
+                  <span>{isEn ? 'Enabled' : 'Aktif'}</span>
                 </label>
                 {hasOverride && (
                   <button
@@ -817,7 +865,7 @@ export function DbEditorCompetitionTab({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1 sm:col-span-2">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Nama Turnamen
+                  {isEn ? 'Tournament Name' : 'Nama Turnamen'}
                 </span>
                 <input
                   type="text"
@@ -828,7 +876,7 @@ export function DbEditorCompetitionTab({
               </label>
               <label className="space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Singkatan
+                  {isEn ? 'Short Name' : 'Singkatan'}
                 </span>
                 <input
                   type="text"
@@ -843,13 +891,17 @@ export function DbEditorCompetitionTab({
 
               <div className="sm:col-span-3 space-y-1">
                 <span className="text-[10px] font-mono uppercase text-zinc-500 block">
-                  Logo Kompetisi
+                  {isEn ? 'Competition Logo' : 'Logo Kompetisi'}
                 </span>
                 <div className="flex gap-1.5">
                   <input
                     type="text"
                     value={cfg.logoUrl ?? ''}
-                    placeholder="/logos/competitions/... atau https://..."
+                    placeholder={
+                      isEn
+                        ? '/logos/competitions/... or https://...'
+                        : '/logos/competitions/... atau https://...'
+                    }
                     onChange={(e) => setContinentalField(cid, 'logoUrl', e.target.value)}
                     className="flex-1 px-2.5 py-1.5 bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 font-mono text-[11px]"
                   />
@@ -922,19 +974,19 @@ export function DbEditorCompetitionTab({
             <div className="pt-3 border-t border-zinc-200 dark:border-zinc-800 space-y-2.5">
               <div className="text-[10px] font-mono uppercase text-zinc-500 font-bold flex items-center gap-1">
                 {isCareerMode && <Lock className="w-3 h-3 text-zinc-400" />}
-                Struktur Hadiah — Base Euro (€)
+                {isEn ? 'Prize Structure — Euro Base (€)' : 'Struktur Hadiah — Base Euro (€)'}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {(
                   [
-                    ['prizeParticipationEur', 'Partisipasi'],
-                    ['travelSubsidyEur', 'Subsidi Travel'],
-                    ['prizeGroupWinEur', 'Menang Grup'],
-                    ['prizeR16Eur', '16 Besar'],
-                    ['prizeQfEur', 'Perempat Final'],
-                    ['prizeSfEur', 'Semifinal'],
+                    ['prizeParticipationEur', isEn ? 'Participation' : 'Partisipasi'],
+                    ['travelSubsidyEur', isEn ? 'Travel Subsidy' : 'Subsidi Travel'],
+                    ['prizeGroupWinEur', isEn ? 'Group Win' : 'Menang Grup'],
+                    ['prizeR16Eur', isEn ? 'Round of 16' : '16 Besar'],
+                    ['prizeQfEur', isEn ? 'Quarter-Final' : 'Perempat Final'],
+                    ['prizeSfEur', isEn ? 'Semi-Final' : 'Semifinal'],
                     ['prizeRunnerUpEur', 'Runner-Up'],
-                    ['prizeChampionEur', 'Juara'],
+                    ['prizeChampionEur', isEn ? 'Champion' : 'Juara'],
                   ] as const
                 ).map(([field, label]) => (
                   <EurMoneyInput

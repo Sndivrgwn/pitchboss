@@ -26,31 +26,21 @@ import {
   type IncomingTransferOffer,
   type NewsCategory,
 } from '@/lib/engine/managementEngine';
+import { getT } from '@/lib/i18n/translations';
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { formatMoney } from '@/lib/utils/currency';
 
-const CATEGORY_META: Record<NewsCategory, { label: string; badgeCls: string }> = {
-  OFFER: {
-    label: 'Tawaran',
-    badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
-  },
-  TRANSFER: {
-    label: 'Transfer',
-    badgeCls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
-  },
-  CLUB: {
-    label: 'Klub',
-    badgeCls: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
-  },
-  MATCH: {
-    label: 'Laga',
-    badgeCls: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
-  },
+const CATEGORY_BADGE_CLS: Record<NewsCategory, string> = {
+  OFFER: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+  TRANSFER: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
+  CLUB: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+  MATCH: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
 };
 
 export function NewsInboxView() {
   const {
+    language,
     currency,
     currentMatchday,
     clubs,
@@ -67,6 +57,7 @@ export function NewsInboxView() {
     openClubProfile,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       currency: s.currency,
       currentMatchday: s.currentMatchday,
       clubs: s.clubs,
@@ -84,6 +75,13 @@ export function NewsInboxView() {
     }))
   );
 
+  const t = getT(language);
+  const categoryLabels: Record<NewsCategory, string> = {
+    OFFER: t.inbox.catOffer,
+    TRANSFER: t.inbox.catTransfer,
+    CLUB: t.inbox.catClub,
+    MATCH: t.inbox.catMatch,
+  };
   const pendingOffers = useMemo(
     () => incomingOffers.filter((o) => o.status === 'PENDING'),
     [incomingOffers]
@@ -124,9 +122,9 @@ export function NewsInboxView() {
             <Newspaper className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-base sm:text-lg font-black tracking-tight">Berita &amp; Info Klub</h1>
+            <h1 className="text-base sm:text-lg font-black tracking-tight">{t.inbox.title}</h1>
             <p className="text-[11px] font-mono text-zinc-500">
-              {windowOpen ? 'Bursa Transfer BUKA' : 'Bursa Transfer TUTUP'}
+              {windowOpen ? t.inbox.windowOpen : t.inbox.windowClosed}
             </p>
           </div>
         </div>
@@ -137,7 +135,7 @@ export function NewsInboxView() {
             className="px-3 py-1.5 rounded-lg sm:rounded-none border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCheck className="w-3.5 h-3.5" />
-            Tandai Semua Dibaca ({unreadCount})
+            {t.inbox.markAllRead} ({unreadCount})
           </button>
         )}
       </section>
@@ -153,7 +151,7 @@ export function NewsInboxView() {
           }`}
         >
           <Bell className="w-3.5 h-3.5" />
-          Berita
+          {t.inbox.tabNews}
           {unreadCount > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-mono">
               {unreadCount}
@@ -170,7 +168,7 @@ export function NewsInboxView() {
           }`}
         >
           <Inbox className="w-3.5 h-3.5" />
-          Tawaran
+          {t.inbox.tabOffers}
           {pendingOffers.length > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-mono font-black">
               {pendingOffers.length}
@@ -187,7 +185,7 @@ export function NewsInboxView() {
           }`}
         >
           <Briefcase className="w-3.5 h-3.5" />
-          Job Offer
+          {t.inbox.tabJobs}
           {jobOffers.length > 0 && (
             <span className="px-1.5 py-0.5 rounded-full bg-sky-500 text-white text-[10px] font-mono font-black">
               {jobOffers.length}
@@ -203,11 +201,11 @@ export function NewsInboxView() {
           <div className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             {(
               [
-                { id: 'ALL', label: 'Semua' },
-                { id: 'OFFER', label: 'Tawaran' },
-                { id: 'TRANSFER', label: 'Transfer' },
-                { id: 'CLUB', label: 'Klub' },
-                { id: 'MATCH', label: 'Laga' },
+                { id: 'ALL', label: t.inbox.catAll },
+                { id: 'OFFER', label: t.inbox.catOffer },
+                { id: 'TRANSFER', label: t.inbox.catTransfer },
+                { id: 'CLUB', label: t.inbox.catClub },
+                { id: 'MATCH', label: t.inbox.catMatch },
               ] as const
             ).map((c) => (
               <button
@@ -227,12 +225,13 @@ export function NewsInboxView() {
           {filteredNews.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <Sparkles className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada berita.</div>
+              <div className="text-xs font-bold">{t.inbox.emptyNews}</div>
             </div>
           ) : (
             <div className="space-y-2.5">
               {filteredNews.map((item, idx) => {
-                const meta = CATEGORY_META[item.category];
+                const badgeCls = CATEGORY_BADGE_CLS[item.category];
+                const catLabel = categoryLabels[item.category];
                 const linkedOffer = item.relatedOfferId
                   ? incomingOffers.find((o) => o.id === item.relatedOfferId)
                   : undefined;
@@ -253,9 +252,9 @@ export function NewsInboxView() {
                           <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                         )}
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${meta.badgeCls}`}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase ${badgeCls}`}
                         >
-                          {meta.label}
+                          {catLabel}
                         </span>
                         {item.isBreaking && (
                           <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-mono font-black inline-flex items-center gap-0.5">
@@ -264,7 +263,7 @@ export function NewsInboxView() {
                         )}
                       </div>
                       <span className="text-[10px] font-mono text-zinc-400">
-                        {item.season} • Pekan {item.matchday}
+                        {item.season} • {t.common.matchday} {item.matchday}
                       </span>
                     </div>
 
@@ -283,7 +282,7 @@ export function NewsInboxView() {
                           }}
                           className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-black cursor-pointer"
                         >
-                          Buka Negosiasi ({formatMoney(linkedOffer.offerFeeEur, currency)})
+                          {t.inbox.openNegotiation} ({formatMoney(linkedOffer.offerFeeEur, currency)})
                         </button>
                       )}
                       {item.relatedPlayerId && (
@@ -295,7 +294,7 @@ export function NewsInboxView() {
                           }}
                           className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                         >
-                          Lihat Profil Pemain
+                          {t.inbox.viewPlayer}
                         </button>
                       )}
                       {item.relatedClubId && (
@@ -307,7 +306,7 @@ export function NewsInboxView() {
                           }}
                           className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[11px] font-semibold hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
                         >
-                          Lihat Klub
+                          {t.inbox.viewClub}
                         </button>
                       )}
                     </div>
@@ -325,7 +324,7 @@ export function NewsInboxView() {
           {incomingOffers.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <ArrowLeftRight className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada tawaran masuk.</div>
+              <div className="text-xs font-bold">{t.inbox.emptyOffers}</div>
             </div>
           ) : (
             incomingOffers.map((offer) => {
@@ -358,7 +357,7 @@ export function NewsInboxView() {
                           <span className="text-sm font-black truncate">{offer.fromClubName}</span>
                           {offer.offerType === 'LOAN' && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-                              PINJAMAN 1 MUSIM • GAJI {offer.wageSharePct ?? 70}%
+                              {t.inbox.loanBadgePrefix} {offer.wageSharePct ?? 70}%
                             </span>
                           )}
                           <span
@@ -371,12 +370,12 @@ export function NewsInboxView() {
                             }`}
                           >
                             {offer.status === 'PENDING'
-                              ? `AKTIF (s/d Pekan ${offer.expiresMatchday})`
+                              ? t.inbox.offerActiveUntil.replace('{md}', String(offer.expiresMatchday))
                               : offer.status === 'ACCEPTED'
-                              ? 'DISETUJUI'
+                              ? t.inbox.offerAccepted
                               : offer.status === 'REJECTED'
-                              ? 'DITOLAK'
-                              : 'KEDALUWARSA'}
+                              ? t.inbox.offerRejected
+                              : t.inbox.offerExpired}
                           </span>
                         </div>
                         <div className="text-[11px] text-zinc-500">{offer.fromLeagueName}</div>
@@ -385,7 +384,7 @@ export function NewsInboxView() {
 
                     <div className="text-right">
                       <div className="text-[10px] font-mono uppercase text-zinc-500">
-                        {offer.offerType === 'LOAN' ? 'Tawaran Biaya Pinjam' : 'Tawaran Biaya'}
+                        {offer.offerType === 'LOAN' ? t.inbox.loanFeeOffer : t.inbox.transferFeeOffer}
                       </div>
                       <div className="text-base sm:text-lg font-mono font-black text-emerald-600 dark:text-emerald-400">
                         {formatMoney(offer.offerFeeEur, currency)}
@@ -413,7 +412,7 @@ export function NewsInboxView() {
                         {offer.playerName}
                       </button>
                       <span className="text-[11px] font-mono text-zinc-500">
-                        {offer.playerPosition} • {offer.playerAge} th
+                        {offer.playerPosition} • {offer.playerAge} {t.inbox.ageSuffix}
                       </span>
                     </div>
                     <span className="text-[11px] text-zinc-500">{offer.message}</span>
@@ -426,13 +425,13 @@ export function NewsInboxView() {
                         className="py-2.5 rounded-xl sm:rounded-none bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Trophy className="w-3.5 h-3.5" />
-                        Negosiasi / Terima
+                        {t.inbox.negotiateAccept}
                       </button>
                       <button
                         onClick={() => rejectIncomingOffer(offer.id)}
                         className="py-2.5 rounded-xl sm:rounded-none border border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-bold cursor-pointer"
                       >
-                        Tolak Tawaran
+                        {t.inbox.rejectOffer}
                       </button>
                     </div>
                   )}
@@ -454,7 +453,7 @@ export function NewsInboxView() {
           {jobOffers.length === 0 ? (
             <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-8 text-center space-y-2">
               <Briefcase className="w-6 h-6 mx-auto text-zinc-400" />
-              <div className="text-xs font-bold">Belum ada tawaran melatih.</div>
+              <div className="text-xs font-bold">{t.inbox.emptyJobs}</div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -500,15 +499,17 @@ export function NewsInboxView() {
 
                       <div className="grid grid-cols-2 gap-2 text-xs bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 p-2.5 font-mono">
                         <div>
-                          <div className="text-[10px] text-zinc-400 uppercase">Kas Klub</div>
+                          <div className="text-[10px] text-zinc-400 uppercase">{t.inbox.clubCash}</div>
                           <div className="font-black text-emerald-600 dark:text-emerald-400">
                             {formatMoney(job.budgetEur, currency)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-[10px] text-zinc-400 uppercase">Waktu Pindah</div>
+                          <div className="text-[10px] text-zinc-400 uppercase">{t.inbox.moveTiming}</div>
                           <div className="font-bold">
-                            {lastSeasonResolution ? 'Musim Baru' : `Langsung (P${currentMatchday})`}
+                            {lastSeasonResolution
+                              ? t.inbox.newSeason
+                              : t.inbox.immediateMove.replace('{md}', String(currentMatchday))}
                           </div>
                         </div>
                       </div>
@@ -519,7 +520,7 @@ export function NewsInboxView() {
                         onClick={() => openClubProfile(job.clubId)}
                         className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-bold cursor-pointer"
                       >
-                        Lihat Klub
+                        {t.inbox.viewClub}
                       </button>
                       <button
                         onClick={async () => {
@@ -533,8 +534,8 @@ export function NewsInboxView() {
                         className="flex-1 py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer"
                       >
                         {lastSeasonResolution
-                          ? 'Terima & Mulai Musim Baru'
-                          : 'Terima Tawaran & Pindah Sekarang'}
+                          ? t.inbox.acceptNewSeason
+                          : t.inbox.acceptImmediate}
                       </button>
                     </div>
                   </div>

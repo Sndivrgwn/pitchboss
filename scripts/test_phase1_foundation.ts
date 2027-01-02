@@ -113,12 +113,16 @@ const midweekCount = champCal.filter((s) => s.isMidweek).length;
 assert.equal(midweekCount, 7, '46-matchday EFL/National League must schedule 7 midweek rounds');
 assert.equal(champCal[45].date.getMonth(), 4, 'Matchday 46 must finish in May (month index 4)');
 
+const plAugWindow = getTransferWindowStatusForLeague('2025/2026', 1, 38, 'eng-liga-1');
+assert.equal(plAugWindow.open, true, 'Summer transfer window must be open in Aug (MD 1)');
+assert.equal(plAugWindow.status, 'SUMMER');
 const plOctWindow = getTransferWindowStatusForLeague('2025/2026', 10, 38, 'eng-liga-1');
-assert.equal(plOctWindow.open, false, 'Premier League transfer window must be closed in Oct');
-const nlOctWindow = getTransferWindowStatusForLeague('2025/2026', 10, 46, 'eng-liga-5');
-assert.equal(nlOctWindow.open, true, 'National League (Tier 5) window must remain open in Oct');
-assert.equal(nlOctWindow.status, 'OPEN_NON_LEAGUE');
-console.log('[OK] 2. Aug-May midweek calendar & tiered transfer windows verified');
+assert.equal(plOctWindow.open, false, 'Transfer window must be closed in Oct');
+assert.equal(plOctWindow.status, 'CLOSED');
+const plJanWindow = getTransferWindowStatusForLeague('2025/2026', 23, 38, 'eng-liga-1');
+assert.equal(plJanWindow.open, true, 'Winter transfer window must be open in Jan (MD 23)');
+assert.equal(plJanWindow.status, 'WINTER');
+console.log('[OK] 2. Aug-May midweek calendar & calendar transfer windows (Summer/Winter) verified');
 
 // 3. Youth Rating Global Hierarchy (Monte Carlo 2000 rolls)
 let eng87Plus = 0;

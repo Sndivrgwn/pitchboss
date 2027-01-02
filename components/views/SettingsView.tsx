@@ -29,6 +29,7 @@ export function SettingsView() {
     setTheme,
     persistCurrentCareer,
     exportActiveSaveJson,
+    exportActiveSaveCompressed,
     importSaveJson,
     loadCareer,
     deleteCareer,
@@ -50,6 +51,7 @@ export function SettingsView() {
       setTheme: s.setTheme,
       persistCurrentCareer: s.persistCurrentCareer,
       exportActiveSaveJson: s.exportActiveSaveJson,
+      exportActiveSaveCompressed: s.exportActiveSaveCompressed,
       importSaveJson: s.importSaveJson,
       loadCareer: s.loadCareer,
       deleteCareer: s.deleteCareer,
@@ -57,6 +59,7 @@ export function SettingsView() {
     }))
   );
   const t = getT(language);
+  const dateLocale = language === 'en' ? 'en-GB' : 'id-ID';
   const [justSaved, setJustSaved] = useState(false);
   const [ioMsg, setIoMsg] = useState<string | null>(null);
   const [dbEditorOpen, setDbEditorOpen] = useState(false);
@@ -70,6 +73,23 @@ export function SettingsView() {
     setTimeout(() => setJustSaved(false), 1800);
   };
 
+  const handleExportGzip = async () => {
+    const gzBytes = await exportActiveSaveCompressed();
+    if (!gzBytes) return;
+    const club = clubs.find((c) => c.id === userClubId);
+    const copy = new Uint8Array(gzBytes.byteLength);
+    copy.set(gzBytes);
+    const blob = new Blob([copy], { type: 'application/gzip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pitchboss-${club?.id ?? 'save'}-${season.replace('/', '-')}-md${currentMatchday}.json.gz`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setIoMsg(t.settings.exportGzipDone);
+    setTimeout(() => setIoMsg(null), 2600);
+  };
+
   const handleExport = () => {
     const json = exportActiveSaveJson();
     if (!json) return;
@@ -81,15 +101,15 @@ export function SettingsView() {
     a.download = `pitchboss-${club?.id ?? 'save'}-${season.replace('/', '-')}-md${currentMatchday}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setIoMsg('File backup JSON berhasil diunduh!');
+    setIoMsg(t.settings.exportJsonDone);
     setTimeout(() => setIoMsg(null), 2600);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const res = await importSaveJson(text);
+    const buf = await file.arrayBuffer();
+    const res = await importSaveJson(buf);
     setIoMsg(res.message);
     setTimeout(() => setIoMsg(null), 3200);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -196,7 +216,7 @@ export function SettingsView() {
             <h3 className="text-sm font-bold">{t.settings.savesTitle}</h3>
             {lastSavedAt && (
               <p className="text-[11px] font-mono text-zinc-500">
-                Terakhir disimpan: {new Date(lastSavedAt).toLocaleString('id-ID')}
+                {t.settings.lastSavedPrefix} {new Date(lastSavedAt).toLocaleString(dateLocale)}
               </p>
             )}
           </div>
@@ -209,23 +229,30 @@ export function SettingsView() {
               {justSaved ? t.common.saved : t.settings.manualSave}
             </button>
             <button
+              onClick={handleExportGzip}
+              className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {t.settings.exportGzip}
+            </button>
+            <button
               onClick={handleExport}
               className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
-              Export JSON
+              {t.settings.exportJson}
             </button>
             <button
               onClick={() => fileInputRef.current?.click()}
               className="px-3 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5" />
-              Import JSON
+              {t.settings.importSave}
             </button>
             <input
               ref={fileInputRef}
               type="file"
-              accept="application/json,.json"
+              accept="application/json,application/gzip,.json,.gz"
               onChange={handleImportFile}
               className="hidden"
             />
@@ -245,7 +272,7 @@ export function SettingsView() {
                   {slot.clubName}
                   {slot.id === saveId && (
                     <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      AKTIF
+                      {t.common.activeBadge}
                     </span>
                   )}
                   {slot.isCustomDb && (
@@ -256,7 +283,7 @@ export function SettingsView() {
                 </div>
                 <div className="text-[11px] font-mono text-zinc-500">
                   {slot.season} • {t.common.matchday} {slot.matchday} •{' '}
-                  {new Date(slot.updatedAt).toLocaleString('id-ID')}
+                  {new Date(slot.updatedAt).toLocaleString(dateLocale)}
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
@@ -266,7 +293,7 @@ export function SettingsView() {
                     className="px-2.5 py-1 border border-zinc-200 dark:border-zinc-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
                   >
                     <Play className="w-3 h-3" />
-                    Muat
+                    {t.common.load}
                   </button>
                 )}
                 <button
@@ -288,13 +315,13 @@ export function SettingsView() {
           <div>
             <div className="text-sm font-bold flex items-center gap-2">
               <Database className="w-4 h-4 text-emerald-600" />
-              <span>DB Editor Karier Aktif</span>
+              <span>{t.settings.careerDbTitle}</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-                KARIER
+                {t.settings.careerDbBadge}
               </span>
             </div>
             <p className="text-xs text-zinc-500 mt-0.5">
-              Edit nama, logo, identitas klub &amp; pemain (OVR/stats dikunci).
+              {t.settings.careerDbDesc}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -303,27 +330,27 @@ export function SettingsView() {
               className="px-3 py-1.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Database className="w-3.5 h-3.5" />
-              Buka DB Editor Karier
+              {t.settings.openCareerDb}
             </button>
             <button
               disabled
-              title="DB Editor Global (edit OVR, Potensi, Transfer, Patch & Backup) hanya dapat diakses dari Menu Utama sebelum masuk karier"
+              title={t.settings.globalDbLockedHint}
               className="px-3 py-1.5 border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900/60 text-zinc-400 dark:text-zinc-500 text-xs font-bold flex items-center gap-1.5 opacity-65 cursor-not-allowed"
             >
               <Lock className="w-3.5 h-3.5" />
-              DB Editor Global (Menu Utama)
+              {t.settings.globalDbLockedBtn}
             </button>
           </div>
         </div>
         <div className="flex flex-wrap gap-1.5 pt-1 text-[10px] font-mono text-zinc-400">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <Lock className="w-2.5 h-2.5" /> Edit OVR &amp; Potensi: Nonaktif
+            <Lock className="w-2.5 h-2.5" /> {t.settings.lockOvr}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <Lock className="w-2.5 h-2.5" /> Transfer Pemain: Nonaktif
+            <Lock className="w-2.5 h-2.5" /> {t.settings.lockTransfer}
           </span>
           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-zinc-100 dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800">
-            <Lock className="w-2.5 h-2.5" /> Edit Reputasi &amp; Hadiah: Nonaktif
+            <Lock className="w-2.5 h-2.5" /> {t.settings.lockRep}
           </span>
         </div>
       </section>
@@ -347,9 +374,9 @@ export function SettingsView() {
                 <AlertTriangle className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h3 className="font-bold text-sm">Hapus Karier Tersimpan?</h3>
+                <h3 className="font-bold text-sm">{t.settings.deleteModalTitle}</h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                  Karier <strong className="text-zinc-900 dark:text-white">{pendingDeleteSlot.clubName}</strong> ({pendingDeleteSlot.season} • {t.common.matchday} {pendingDeleteSlot.matchday}) akan dihapus permanen dan tidak bisa dikembalikan.
+                  {t.settings.deleteModalDescPrefix} <strong className="text-zinc-900 dark:text-white">{pendingDeleteSlot.clubName}</strong> ({pendingDeleteSlot.season} • {t.common.matchday} {pendingDeleteSlot.matchday}) {t.settings.deleteModalDescSuffix}
                 </p>
               </div>
             </div>
@@ -358,7 +385,7 @@ export function SettingsView() {
                 onClick={() => setPendingDeleteSlotId(null)}
                 className="px-3.5 py-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-xs font-semibold cursor-pointer"
               >
-                Batal
+                {t.common.cancel}
               </button>
               <button
                 onClick={async () => {
@@ -368,7 +395,7 @@ export function SettingsView() {
                 }}
                 className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
               >
-                Ya, Hapus
+                {t.settings.confirmDelete}
               </button>
             </div>
           </div>

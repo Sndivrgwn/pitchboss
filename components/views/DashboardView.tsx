@@ -1,6 +1,9 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import {
+  useMemo,
+  useState,
+} from 'react';
 import dynamic from 'next/dynamic';
 import {
   Activity,
@@ -23,34 +26,48 @@ const NegotiationModal = dynamic(
   { ssr: false }
 );
 import { SeasonRecapReport } from '@/components/SeasonRecapReport';
+import { resolveActiveUserMatch } from '@/lib/competition/activeMatchResolver';
 import {
   buildDynamicSlotsByLeague,
   computeAfcCoefficientRankings,
 } from '@/lib/competition/afcCoefficientEngine';
 import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
-import { computeStandings, type CountrySeasonResolution } from '@/lib/competition/competitionEngine';
+import {
+  computeStandings,
+  type CountrySeasonResolution,
+} from '@/lib/competition/competitionEngine';
 import { resolveCountryMultiTierSeason } from '@/lib/competition/europeanPlayoffEngine';
-import { getLeagueZoneSpec, getZoneForRank } from '@/lib/competition/leagueZones';
+import {
+  getLeagueZoneSpec,
+  getZoneForRank,
+} from '@/lib/competition/leagueZones';
 import { computeUefaCoefficientRankings } from '@/lib/competition/uefaCoefficientEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
 import { FORMATIONS } from '@/lib/constants/formations';
-import { MIN_SQUAD_SIZE, type AutoPickMode } from '@/lib/engine/managementEngine';
+import {
+  MIN_SQUAD_SIZE,
+  type AutoPickMode,
+} from '@/lib/engine/managementEngine';
 import { simulateMatchInstant } from '@/lib/engine/matchEngine';
 import { getT } from '@/lib/i18n/translations';
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
-import type { Club, Player } from '@/lib/types/game';
+import type {
+  Club,
+  Player,
+} from '@/lib/types/game';
 import {
   formatMatchDateLabel,
   formatShortDateId,
   getAfcMatchDate,
-  getCupMatchDate,
   getFriendlyMatchDate,
   getMatchdayDate,
-  getUefaMatchDate,
 } from '@/lib/utils/calendar';
 import { formatMoney } from '@/lib/utils/currency';
-import { getEffectiveSlotRating, POSITION_ZONE } from '@/lib/utils/positions';
+import {
+  getEffectiveSlotRating,
+  POSITION_ZONE,
+} from '@/lib/utils/positions';
 
 function computeClubOvrBreakdown(club: Club, clubPlayers: Player[]) {
   const pMap = new Map(clubPlayers.map((p) => [p.id, p]));
@@ -259,124 +276,36 @@ export function DashboardView() {
       afcSlots,
       uefaCoeffRankings,
     });
-  }, [userLeague, standings.length, leagues, clubs, afcCoefficients, afcTournaments, uefaCoefficients]);
+  }, [userLeague, standings, leagues, clubs, afcCoefficients, afcTournaments, uefaCoefficients]);
 
-  // Next playable match on currentMatchday:
-  // Priority 0 = Pre-Season Friendly (MD 1), Priority 1 = AFC, Priority 2 = Domestic Cup, Priority 3 = League
-  const nextMatch = useMemo(() => {
-    if (!userClubId) return null;
-    if (currentMatchday === 1) {
-      const fm = friendlyMatches.find((m) => !m.played);
-      if (fm) {
-        return {
-          kind: 'FRIENDLY' as const,
-          id: fm.id,
-          homeClubId: fm.homeClubId,
-          awayClubId: fm.awayClubId,
-          matchDate: getFriendlyMatchDate(season, fm.matchIndex),
-          badge: `Uji Coba • ${fm.roundName}`,
-          buttonLabel: `Mainkan ${fm.roundName}`,
-        };
-      }
-    }
-    for (const tourn of afcTournaments) {
-      const am = tourn.matches.find(
-        (m) =>
-          !m.played &&
-          m.matchdayTrigger === currentMatchday &&
-          (m.homeClubId === userClubId || m.awayClubId === userClubId)
-      );
-      if (am) {
-        return {
-          kind: 'AFC' as const,
-          id: am.id,
-          tournamentId: tourn.id,
-          allowPenalties: am.stage !== 'GROUP',
-          homeClubId: am.homeClubId,
-          awayClubId: am.awayClubId,
-          matchDate: getAfcMatchDate(season, currentMatchday, userLeagueTotalMatchdays),
-          badge: `${tourn.shortName} • ${am.roundName}`,
-          buttonLabel: `Mainkan Laga ${tourn.shortName}`,
-        };
-      }
-    }
-    for (const tourn of uefaTournaments) {
-      const um = tourn.matches.find(
-        (m) =>
-          !m.played &&
-          m.matchdayTrigger === currentMatchday &&
-          (m.homeClubId === userClubId || m.awayClubId === userClubId)
-      );
-      if (um) {
-        return {
-          kind: 'UEFA' as const,
-          id: um.id,
-          tournamentId: tourn.id,
-          allowPenalties: um.stage !== 'LEAGUE_PHASE' && !um.leg,
-          homeClubId: um.homeClubId,
-          awayClubId: um.awayClubId,
-          matchDate: getUefaMatchDate(
-            season,
-            currentMatchday,
-            tourn.id === 'UEFA_SUPER_CUP' ? 'UCL' : tourn.id,
-            userLeagueTotalMatchdays,
-            um.stage,
-            um.leg
-          ),
-          badge: `${tourn.shortName} • ${um.roundName}`,
-          buttonLabel: `Mainkan Laga ${tourn.shortName}`,
-        };
-      }
-    }
-    const cm = cupMatches.find(
-      (m) =>
-        !m.played &&
-        m.matchdayTrigger === currentMatchday &&
-        (m.homeClubId === userClubId || m.awayClubId === userClubId)
-    );
-    if (cm) {
-      return {
-        kind: 'CUP' as const,
-        id: cm.id,
-        allowPenalties: cm.roundIndex > 0 && cm.leg !== 1,
-        homeClubId: cm.homeClubId,
-        awayClubId: cm.awayClubId,
-        matchDate: getCupMatchDate(season, currentMatchday, userLeagueTotalMatchdays),
-        badge: `${cm.cupName ?? 'Piala Domestik'} • ${cm.roundName}`,
-        buttonLabel: 'Mainkan Laga Piala',
-      };
-    }
-    const lf = fixtures.find(
-      (f) =>
-        !f.played &&
-        f.matchday === currentMatchday &&
-        (f.homeClubId === userClubId || f.awayClubId === userClubId)
-    );
-    if (lf) {
-      return {
-        kind: 'LEAGUE' as const,
-        id: lf.id,
-        allowPenalties: lf.stage !== 'REGULAR' && lf.stage !== 'GROUP',
-        homeClubId: lf.homeClubId,
-        awayClubId: lf.awayClubId,
-        matchDate: getMatchdayDate(season, currentMatchday, userLeagueTotalMatchdays),
-        badge: lf.roundLabel ?? lf.stage,
-        buttonLabel: t.common.playMatch,
-      };
-    }
-    return null;
-  }, [
-    friendlyMatches,
-    afcTournaments,
-    uefaTournaments,
-    cupMatches,
-    fixtures,
-    currentMatchday,
-    userClubId,
-    season,
-    userLeagueTotalMatchdays,
-    t.common.playMatch,
-  ]);
+  // Next playable match on currentMatchday (unified pure resolver across Friendlies, AFC, UEFA, Cup & League)
+  const nextMatch = useMemo(
+    () =>
+      resolveActiveUserMatch({
+        userClubId,
+        season,
+        currentMatchday,
+        userLeagueTotalMatchdays,
+        language,
+        friendlyMatches,
+        afcTournaments,
+        uefaTournaments,
+        cupMatches,
+        fixtures,
+      }),
+    [
+      friendlyMatches,
+      afcTournaments,
+      uefaTournaments,
+      cupMatches,
+      fixtures,
+      currentMatchday,
+      userClubId,
+      season,
+      userLeagueTotalMatchdays,
+      language,
+    ]
+  );
 
   const injuredCount = squad.filter((p) => p.injuryWeeks > 0).length;
   const suspendedCount = squad.filter((p) => p.suspendedMatches > 0).length;
@@ -517,6 +446,7 @@ export function DashboardView() {
         const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
           userClubId,
           allowPenalties: nextMatch.allowPenalties,
+          firstLegAggregate: nextMatch.firstLegAggregate,
           unlimitedForeign: true,
         });
         await completeUserAfcMatch(nextMatch.tournamentId, nextMatch.id, res);
@@ -528,6 +458,7 @@ export function DashboardView() {
         const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
           userClubId,
           allowPenalties: nextMatch.allowPenalties,
+          firstLegAggregate: nextMatch.firstLegAggregate,
           unlimitedForeign: true,
         });
         await completeUserUefaMatch(nextMatch.tournamentId, nextMatch.id, res);
@@ -539,6 +470,7 @@ export function DashboardView() {
         const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
           userClubId,
           allowPenalties: nextMatch.allowPenalties,
+          firstLegAggregate: nextMatch.firstLegAggregate,
         });
         await completeUserCupMatch(nextMatch.id, res);
         const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';
@@ -549,6 +481,7 @@ export function DashboardView() {
         const res = simulateMatchInstant(homeClub, awayClub, hSquad, aSquad, {
           userClubId,
           allowPenalties: nextMatch.allowPenalties,
+          firstLegAggregate: nextMatch.firstLegAggregate,
         });
         await advanceMatchday(nextMatch.id, res);
         const penStr = res.penalties ? ` (Pen ${res.penalties.home}–${res.penalties.away})` : '';

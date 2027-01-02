@@ -4,6 +4,7 @@ import {
   FORMATION_IDS,
   type Club,
   type FormationId,
+  type LanguageCode,
   type MatchEvent,
   type MatchStats,
   type Mentality,
@@ -321,6 +322,8 @@ export interface LiveMatchState {
   _awayPossTicks: number;
   /** Unlimited foreign players on pitch (e.g. AFC ACLE/ACL2/ACGL international matches) */
   unlimitedForeign?: boolean;
+  /** Commentary language ('id' default or 'en') */
+  language?: LanguageCode;
   /** Seeded or Math.random RNG */
   _rngState: number;
 }
@@ -373,6 +376,13 @@ export interface MatchSimulationOptions {
   seed?: number;
   neutralVenue?: boolean;
   allowPenalties?: boolean;
+  /**
+   * For Leg 2 of a two-legged knockout tie: goals scored in Leg 1 mapped to
+   * the current Leg 2 HOME and AWAY clubs (home = Leg 2 home club's Leg 1 goals,
+   * away = Leg 2 away club's Leg 1 goals).
+   * Extra time & penalties trigger ONLY when (homeGoals + firstLegAggregate.home) === (awayGoals + firstLegAggregate.away).
+   */
+  firstLegAggregate?: { home: number; away: number };
   unlimitedForeign?: boolean;
   aiAutoSubsHome?: boolean;
   aiAutoSubsAway?: boolean;
@@ -382,6 +392,44 @@ export interface MatchSimulationOptions {
   autoPickAILineup?: boolean;
   /** When true, skips generating per-player deltas (used for foreign background leagues where only scores & standings are needed) */
   skipPlayerDeltas?: boolean;
+  /** Commentary language ('id' default or 'en') */
+  language?: LanguageCode;
+}
+
+/**
+ * Safely computes Leg 1 aggregate goals mapped to Leg 2's home and away clubs,
+ * regardless of which club hosted Leg 1.
+ */
+export function computeFirstLegAggregate(
+  leg1: { homeClubId: string; awayClubId: string; homeGoals?: number; awayGoals?: number } | undefined,
+  leg2HomeClubId: string,
+  leg2AwayClubId: string
+): { home: number; away: number } | undefined {
+  if (!leg1 || leg1.homeGoals === undefined || leg1.awayGoals === undefined) return undefined;
+  const leg2HomeLeg1Goals =
+    leg1.homeClubId === leg2HomeClubId
+      ? leg1.homeGoals
+      : leg1.awayClubId === leg2HomeClubId
+      ? leg1.awayGoals
+      : leg1.awayGoals;
+  const leg2AwayLeg1Goals =
+    leg1.homeClubId === leg2AwayClubId
+      ? leg1.homeGoals
+      : leg1.awayClubId === leg2AwayClubId
+      ? leg1.awayGoals
+      : leg1.homeGoals;
+  return { home: leg2HomeLeg1Goals, away: leg2AwayLeg1Goals };
+}
+
+export function isTieLevelOnAggregate(
+  homeGoals: number,
+  awayGoals: number,
+  firstLegAggregate?: { home: number; away: number }
+): boolean {
+  if (firstLegAggregate) {
+    return homeGoals + firstLegAggregate.home === awayGoals + firstLegAggregate.away;
+  }
+  return homeGoals === awayGoals;
 }
 
 export interface PlayerMatchDelta {
@@ -456,6 +504,9 @@ export function createLiveMatch(
   options: MatchSimulationOptions = {}
 ): LiveMatchState {
   const seed = options.seed ?? Math.floor(Math.random() * 2_000_000_000);
+  const lang: LanguageCode = options.language ?? 'id';
+  const isEn = lang === 'en';
+  const stadiumLabel = homeClub.stadiumName ?? (isEn ? 'the main stadium' : 'stadion utama');
   const state: LiveMatchState = {
     minute: 0,
     finished: false,
@@ -477,10 +528,13 @@ export function createLiveMatch(
         type: 'KICKOFF',
         team: 'NEUTRAL',
         isKeyHighlight: false,
-        commentary: `Kick-off! ${homeClub.name} menjamu ${awayClub.name} di ${homeClub.stadiumName ?? 'stadion utama'}.`,
+        commentary: isEn
+          ? `Kick-off! ${homeClub.name} host ${awayClub.name} at ${stadiumLabel}.`
+          : `Kick-off! ${homeClub.name} menjamu ${awayClub.name} di ${stadiumLabel}.`,
       },
     ],
     unlimitedForeign: Boolean(options.unlimitedForeign),
+    language: lang,
     _homePossTicks: 1,
     _awayPossTicks: 1,
     _rngState: seed,
@@ -717,6 +771,8 @@ export function applySubstitution(
   team.bench = team.bench.filter((id) => id !== inPlayerId);
   team.subsUsed += 1;
 
+  const isEn = state.language === 'en';
+  const fallbackPlayer = isEn ? 'Player' : 'Pemain';
   state.events.push({
     minute: state.minute,
     type: 'SUBSTITUTION',
@@ -726,7 +782,9 @@ export function applySubstitution(
     subOutPlayerId: outPlayerId,
     subOutPlayerName: outP?.name,
     isKeyHighlight: false,
-    commentary: `Pergantian pemain ${team.club.shortCode}: ${inP?.name ?? 'Pemain'} masuk menggantikan ${outP?.name ?? 'Pemain'}.`,
+    commentary: isEn
+      ? `Substitution (${team.club.shortCode}): ${inP?.name ?? fallbackPlayer} comes on for ${outP?.name ?? fallbackPlayer}.`
+      : `Pergantian pemain ${team.club.shortCode}: ${inP?.name ?? fallbackPlayer} masuk menggantikan ${outP?.name ?? fallbackPlayer}.`,
   });
   return true;
 }
@@ -769,13 +827,26 @@ export function applyTacticChange(
     team.lineup = newLineup;
   }
 
-  const mentalityLabel = mentality === 'ATT' ? 'Menyerang' : mentality === 'DEF' ? 'Bertahan' : 'Seimbang';
+  const isEn = state.language === 'en';
+  const mentalityLabel = isEn
+    ? mentality === 'ATT'
+      ? 'Attacking'
+      : mentality === 'DEF'
+      ? 'Defensive'
+      : 'Balanced'
+    : mentality === 'ATT'
+    ? 'Menyerang'
+    : mentality === 'DEF'
+    ? 'Bertahan'
+    : 'Seimbang';
   state.events.push({
     minute: state.minute,
     type: 'TACTIC_CHANGE',
     team: side,
     isKeyHighlight: false,
-    commentary: `Perubahan taktik ${team.club.shortCode}: formasi ${formation}, mentalitas ${mentalityLabel}.`,
+    commentary: isEn
+      ? `Tactical switch (${team.club.shortCode}): ${formation} formation, ${mentalityLabel} mentality.`
+      : `Perubahan taktik ${team.club.shortCode}: formasi ${formation}, mentalitas ${mentalityLabel}.`,
   });
 }
 
@@ -837,6 +908,8 @@ export function stepMatchMinute(
   options: MatchSimulationOptions = {}
 ): MatchEvent[] {
   if (state.finished) return [];
+  if (options.language) state.language = options.language;
+  const isEn = state.language === 'en';
   state.justHitHalftime = false;
 
   // Handle clock progression with realistic stoppage time after 45' and 90'
@@ -873,7 +946,9 @@ export function stepMatchMinute(
       type: 'CHANCE',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Ofisial keempat mengangkat papan: tambahan waktu ${stop1} menit di babak pertama.`,
+      commentary: isEn
+        ? `The fourth official holds up the board: ${stop1} minutes of first-half stoppage time.`
+        : `Ofisial keempat mengangkat papan: tambahan waktu ${stop1} menit di babak pertama.`,
     };
     state.events.push(stopEv);
     minuteEvents.push(stopEv);
@@ -893,7 +968,9 @@ export function stepMatchMinute(
       type: 'CHANCE',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Tambahan waktu ${stop2} menit di babak kedua!`,
+      commentary: isEn
+        ? `${stop2} minutes of added time signaled for the second half!`
+        : `Tambahan waktu ${stop2} menit di babak kedua!`,
     };
     state.events.push(stopEv);
     minuteEvents.push(stopEv);
@@ -905,7 +982,9 @@ export function stepMatchMinute(
       type: 'HALFTIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Akhir babak pertama perpanjangan waktu! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
+      commentary: isEn
+        ? `Half-time in extra time! Score stands at ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`
+        : `Akhir babak pertama perpanjangan waktu! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
     };
     state.events.push(etHtEv);
     minuteEvents.push(etHtEv);
@@ -1067,24 +1146,32 @@ export function stepMatchMinute(
         const isPenalty = nextRand(state) < penChance;
         const validAssister =
           !isPenalty && assister && assister.id !== shooter?.id ? assister : undefined;
+        const fallbackFwd = isEn ? 'Forward' : 'Penyerang';
+        const fallbackGk = isEn ? 'the keeper' : 'kiper lawan';
         const ev: MatchEvent = {
           minute: state.minute,
           addedMinute: eventAddedMin,
           type: 'GOAL',
           team: attackingSide,
           playerId: shooter?.id,
-          playerName: shooter?.name ?? 'Penyerang',
+          playerName: shooter?.name ?? fallbackFwd,
           assistPlayerId: validAssister?.id,
           assistPlayerName: validAssister?.name,
           isPenalty,
           isKeyHighlight: true,
           pitchOrigin: { x: originX, y: originY },
           pitchTarget: { x: targetX, y: targetY },
-          commentary: isPenalty
-            ? `GOL PENALTI! ${shooter?.name ?? 'Penyerang'} mengeksekusi penalti dengan tenang untuk ${attTeam.club.shortCode}!`
+          commentary: isEn
+            ? isPenalty
+              ? `PENALTY GOAL! ${shooter?.name ?? fallbackFwd} calmly converts from the spot for ${attTeam.club.shortCode}!`
+              : validAssister
+              ? `GOAL! ${shooter?.name ?? fallbackFwd} finishes a pinpoint pass from ${validAssister.name} for ${attTeam.club.shortCode}!`
+              : `GOAL! A thunderous strike by ${shooter?.name ?? fallbackFwd} beats ${keeper?.name ?? fallbackGk}!`
+            : isPenalty
+            ? `GOL PENALTI! ${shooter?.name ?? fallbackFwd} mengeksekusi penalti dengan tenang untuk ${attTeam.club.shortCode}!`
             : validAssister
-            ? `GOL! ${shooter?.name ?? 'Penyerang'} menuntaskan umpan matang ${validAssister.name} untuk membawa ${attTeam.club.shortCode} mencetak gol!`
-            : `GOL! Tembakan keras ${shooter?.name ?? 'Penyerang'} gagal dibendung ${keeper?.name ?? 'kiper lawan'}!`,
+            ? `GOL! ${shooter?.name ?? fallbackFwd} menuntaskan umpan matang ${validAssister.name} untuk membawa ${attTeam.club.shortCode} mencetak gol!`
+            : `GOL! Tembakan keras ${shooter?.name ?? fallbackFwd} gagal dibendung ${keeper?.name ?? fallbackGk}!`,
         };
         state.events.push(ev);
         minuteEvents.push(ev);
@@ -1099,7 +1186,9 @@ export function stepMatchMinute(
           isKeyHighlight: xg >= 0.16,
           pitchOrigin: { x: originX, y: originY },
           pitchTarget: { x: targetX, y: targetY },
-          commentary: `Penyelamatan gemilang ${keeper?.name ?? 'kiper'}! Sepakan ${shooter?.name ?? 'pemain'} masih bisa ditepis.`,
+          commentary: isEn
+            ? `Brilliant save by ${keeper?.name ?? 'the keeper'}! ${shooter?.name ?? 'The attacker'}'s effort is parried away.`
+            : `Penyelamatan gemilang ${keeper?.name ?? 'kiper'}! Sepakan ${shooter?.name ?? 'pemain'} masih bisa ditepis.`,
         };
         state.events.push(ev);
         minuteEvents.push(ev);
@@ -1115,7 +1204,9 @@ export function stepMatchMinute(
         isKeyHighlight: false,
         pitchOrigin: { x: originX, y: originY },
         pitchTarget: { x: targetX, y: targetY },
-        commentary: `Peluang emas ${attTeam.club.shortCode}! Tembakan ${shooter?.name ?? 'pemain'} melenceng tipis dari tiang gawang.`,
+        commentary: isEn
+          ? `Big chance for ${attTeam.club.shortCode}! ${shooter?.name ?? 'The forward'}'s strike flashes inches wide of the post.`
+          : `Peluang emas ${attTeam.club.shortCode}! Tembakan ${shooter?.name ?? 'pemain'} melenceng tipis dari tiang gawang.`,
       };
       state.events.push(ev);
       minuteEvents.push(ev);
@@ -1146,7 +1237,11 @@ export function stepMatchMinute(
             playerId: culprit.id,
             playerName: culprit.name,
             isKeyHighlight: true,
-            commentary: isDirectRed
+            commentary: isEn
+              ? isDirectRed
+                ? `STRAIGHT RED CARD! ${culprit.name} (${foulTeam.club.shortCode}) is sent off for a reckless challenge.`
+                : `RED CARD! ${culprit.name} (${foulTeam.club.shortCode}) picks up a second yellow and is dismissed.`
+              : isDirectRed
               ? `KARTU MERAH LANGSUNG! ${culprit.name} (${foulTeam.club.shortCode}) diusir wasit akibat pelanggaran keras.`
               : `KARTU MERAH! ${culprit.name} (${foulTeam.club.shortCode}) menerima kartu kuning kedua dan harus meninggalkan lapangan.`,
           };
@@ -1162,7 +1257,9 @@ export function stepMatchMinute(
             playerId: culprit.id,
             playerName: culprit.name,
             isKeyHighlight: false,
-            commentary: `Kartu kuning untuk ${culprit.name} (${foulTeam.club.shortCode}) setelah melakukan pelanggaran taktis.`,
+            commentary: isEn
+              ? `Yellow card shown to ${culprit.name} (${foulTeam.club.shortCode}) for a tactical foul.`
+              : `Kartu kuning untuk ${culprit.name} (${foulTeam.club.shortCode}) setelah melakukan pelanggaran taktis.`,
           };
           state.events.push(ev);
           minuteEvents.push(ev);
@@ -1187,7 +1284,9 @@ export function stepMatchMinute(
         playerId: victim.id,
         playerName: victim.name,
         isKeyHighlight: false,
-        commentary: `Cedera! ${victim.name} (${injTeam.club.shortCode}) tampak kesakitan dan perlu segera diganti.`,
+        commentary: isEn
+          ? `Injury concern! ${victim.name} (${injTeam.club.shortCode}) looks in pain and may need to come off.`
+          : `Cedera! ${victim.name} (${injTeam.club.shortCode}) tampak kesakitan dan perlu segera diganti.`,
       };
       state.events.push(ev);
       minuteEvents.push(ev);
@@ -1208,7 +1307,9 @@ export function stepMatchMinute(
       type: 'HALFTIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Turun minum! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
+      commentary: isEn
+        ? `Half-time! Score stands at ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`
+        : `Turun minum! Skor sementara ${state.home.club.shortCode} ${state.home.goals}–${state.away.goals} ${state.away.club.shortCode}.`,
     };
     state.events.push(htEvent);
     minuteEvents.push(htEvent);
@@ -1221,16 +1322,30 @@ export function stepMatchMinute(
     (state.stoppageTime2 ?? 0) > 0 &&
     (state.addedMinute ?? 0) >= (state.stoppageTime2 ?? 0);
 
-  if (finishedRegulation && options.allowPenalties && state.home.goals === state.away.goals) {
+  const tieIsLevel = isTieLevelOnAggregate(
+    state.home.goals,
+    state.away.goals,
+    options.firstLegAggregate
+  );
+
+  if (finishedRegulation && options.allowPenalties && tieIsLevel) {
     state.inExtraTime = true;
     state.addedMinute = 0;
+    const aggH = state.home.goals + (options.firstLegAggregate?.home ?? 0);
+    const aggA = state.away.goals + (options.firstLegAggregate?.away ?? 0);
     const etEvent: MatchEvent = {
       minute: 90,
       addedMinute: state.stoppageTime2,
       type: 'EXTRA_TIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Skor imbang ${state.home.goals}–${state.away.goals} di waktu normal! Pertandingan dilanjutkan ke Babak Perpanjangan Waktu (2×15 menit).`,
+      commentary: isEn
+        ? options.firstLegAggregate
+          ? `Aggregate tied at ${aggH}–${aggA} after regulation! We are heading into Extra Time (2×15 mins).`
+          : `Level at ${state.home.goals}–${state.away.goals} after 90 minutes! We are heading into Extra Time (2×15 mins).`
+        : options.firstLegAggregate
+        ? `Agregat imbang ${aggH}–${aggA} di waktu normal! Pertandingan dilanjutkan ke Babak Perpanjangan Waktu (2×15 menit).`
+        : `Skor imbang ${state.home.goals}–${state.away.goals} di waktu normal! Pertandingan dilanjutkan ke Babak Perpanjangan Waktu (2×15 menit).`,
     };
     state.events.push(etEvent);
     minuteEvents.push(etEvent);
@@ -1238,7 +1353,7 @@ export function stepMatchMinute(
   }
 
   if (finishedRegulation || (state.inExtraTime && state.minute >= 120)) {
-    if (options.allowPenalties && state.home.goals === state.away.goals) {
+    if (options.allowPenalties && tieIsLevel) {
       const homePenProb = Math.max(0.66, Math.min(0.84, 0.75 + (homeR.atk - awayR.gk) * 0.0025));
       const awayPenProb = Math.max(0.66, Math.min(0.84, 0.75 + (awayR.atk - homeR.gk) * 0.0025));
       let hPen = 0;
@@ -1256,9 +1371,13 @@ export function stepMatchMinute(
 
     state.finished = true;
     const penText = state.penalties
-      ? ` (Adu Penalti ${state.penalties.home}–${state.penalties.away})`
+      ? isEn
+        ? ` (${state.penalties.home}–${state.penalties.away} on penalties)`
+        : ` (Adu Penalti ${state.penalties.home}–${state.penalties.away})`
       : state.inExtraTime
-      ? ' (Setelah Perpanjangan Waktu)'
+      ? isEn
+        ? ' (After Extra Time)'
+        : ' (Setelah Perpanjangan Waktu)'
       : '';
     const ftEvent: MatchEvent = {
       minute: state.inExtraTime ? 120 : 90,
@@ -1266,7 +1385,9 @@ export function stepMatchMinute(
       type: 'FULLTIME',
       team: 'NEUTRAL',
       isKeyHighlight: false,
-      commentary: `Peluit panjang berbunyi! Hasil akhir: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}${penText}.`,
+      commentary: isEn
+        ? `Full-time whistle! Final score: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}${penText}.`
+        : `Peluit panjang berbunyi! Hasil akhir: ${state.home.club.name} ${state.home.goals}–${state.away.goals} ${state.away.club.name}${penText}.`,
     };
     state.events.push(ftEvent);
     minuteEvents.push(ftEvent);
@@ -1715,7 +1836,10 @@ export function simulateMatchWeightedFast(
   const awayGoals = samplePoisson(awayLambda, rng);
 
   let penalties: { home: number; away: number } | undefined;
-  if (options.allowPenalties && homeGoals === awayGoals) {
+  if (
+    options.allowPenalties &&
+    isTieLevelOnAggregate(homeGoals, awayGoals, options.firstLegAggregate)
+  ) {
     let hPen = 0;
     let aPen = 0;
     const hConv = Math.max(0.65, Math.min(0.86, 0.75 + (homeR.atk - awayR.gk) * 0.004));

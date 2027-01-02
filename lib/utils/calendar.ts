@@ -1,5 +1,3 @@
-import { getLeagueTierNumber } from '@/lib/constants/countries';
-
 /**
  * Maps a season label (e.g. "2025/2026") and matchday (1..46+) to realistic
  * calendar dates (August -> May) with automatic midweek rounds for 42-46 matchday

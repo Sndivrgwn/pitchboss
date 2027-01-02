@@ -63,11 +63,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const inboxBadgeCount = unreadNewsCount + pendingOfferCount + jobOffersCount;
 
   const primaryNav: { id: NavTab; href: string; label: string; shortLabel: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'dashboard', href: getRouteForTab('dashboard'), label: t.nav.dashboard, shortLabel: 'Beranda', icon: LayoutDashboard },
-    { id: 'squad', href: getRouteForTab('squad'), label: 'Skuad', shortLabel: 'Skuad', icon: Users },
-    { id: 'transfers', href: getRouteForTab('transfers'), label: t.nav.transfers, shortLabel: 'Transfer', icon: ArrowLeftRight },
-    { id: 'club', href: getRouteForTab('club'), label: t.nav.club, shortLabel: 'Klub', icon: Building2 },
-    { id: 'competitions', href: getRouteForTab('competitions'), label: t.nav.competitions, shortLabel: 'Kompetisi', icon: Trophy },
+    { id: 'dashboard', href: getRouteForTab('dashboard'), label: t.nav.dashboard, shortLabel: t.nav.dashboardShort, icon: LayoutDashboard },
+    { id: 'squad', href: getRouteForTab('squad'), label: t.nav.squadShort, shortLabel: t.nav.squadShort, icon: Users },
+    { id: 'transfers', href: getRouteForTab('transfers'), label: t.nav.transfers, shortLabel: t.nav.transfersShort, icon: ArrowLeftRight },
+    { id: 'club', href: getRouteForTab('club'), label: t.nav.club, shortLabel: t.nav.clubShort, icon: Building2 },
+    { id: 'competitions', href: getRouteForTab('competitions'), label: t.nav.competitions, shortLabel: t.nav.competitionsShort, icon: Trophy },
   ];
 
   const isNavActive = (id: NavTab, href: string) =>
@@ -99,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span>{season}</span>
                 <span>•</span>
                 <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                  P{currentMatchday}
+                  {t.nav.matchdayShortPrefix}{currentMatchday}
                 </span>
               </div>
             </div>
@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
               }`}
             >
-              <span>Berita &amp; Info</span>
+              <span>{t.nav.inbox}</span>
               <AnimatePresence mode="popLayout" initial={false}>
                 {inboxBadgeCount > 0 && (
                   <m.span
@@ -177,8 +177,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             {/* News & Info Inbox Button (Always prominent on mobile HUD!) */}
             <Link
               href="/inbox"
-              title="Berita & Info"
-              aria-label="Berita & Info"
+              title={t.nav.inbox}
+              aria-label={t.nav.inbox}
               className={`relative p-2 rounded-lg sm:rounded-none border transition-colors ${
                 isInboxActive
                   ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-emerald-600 dark:border-emerald-600'
@@ -230,8 +230,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
             <button
               onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
-              title="Ubah Tema"
-              aria-label="Toggle theme"
+              title={t.nav.toggleTheme}
+              aria-label={t.nav.toggleTheme}
               className="hidden sm:inline-flex p-2 border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               {theme === 'light' ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}

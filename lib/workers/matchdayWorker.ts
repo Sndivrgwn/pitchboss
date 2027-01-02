@@ -10,6 +10,8 @@ export interface WorkerSimRequest {
   squadsByClubId: Record<string, Player[]>;
   /** League IDs that require full playerDeltas (user's domestic leagues); all others run score-only */
   detailedLeagueIds?: string[];
+  /** Optional Leg 1 aggregate goals mapped to Leg 2 home/away for 2-leg playoff fixtures */
+  firstLegAggregateByFixtureId?: Record<string, { home: number; away: number }>;
 }
 
 export interface WorkerFixtureOutcome {
@@ -26,7 +28,14 @@ export interface WorkerSimResponse {
 }
 
 self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
-  const { requestId, fixtures, clubsById, squadsByClubId, detailedLeagueIds } = e.data;
+  const {
+    requestId,
+    fixtures,
+    clubsById,
+    squadsByClubId,
+    detailedLeagueIds,
+    firstLegAggregateByFixtureId,
+  } = e.data;
   const detailedSet = detailedLeagueIds ? new Set(detailedLeagueIds) : null;
   const outcomes: WorkerFixtureOutcome[] = [];
 
@@ -51,6 +60,7 @@ self.onmessage = (e: MessageEvent<WorkerSimRequest>) => {
       {
         neutralVenue: isNeutralVenue,
         allowPenalties: allowPens,
+        firstLegAggregate: firstLegAggregateByFixtureId?.[f.id],
         skipPlayerDeltas,
       }
     );

@@ -50,16 +50,16 @@ export function rollYouthPotentialByNation(
   const rawOvr =
     41 +
     youthRating * 0.16 +
-    clampedAcad * 0.48 +
-    repBonus * 0.45 -
+    clampedAcad * 0.54 +
+    repBonus * 0.55 -
     tierPenalty +
-    rand() * 5;
+    rand() * 6;
   const maxStartOvr = isEliteClub
-    ? 72
+    ? 78
     : isStrongClub
-    ? 67
+    ? 73
     : youthRating >= 85 && tier <= 2
-    ? 64
+    ? 65
     : youthRating >= 70
     ? 62
     : 59;
@@ -82,26 +82,35 @@ export function rollYouthPotentialByNation(
   let wonderkidMax: number;
 
   if (isTopEuro) {
-    minPot = Math.round(58 + clubQuality * 12 + repBonus * 0.3 - tierPenalty * 0.7);
-    maxPot = Math.round(69 + clubQuality * 12 + repBonus * 0.35 - tierPenalty * 0.65);
+    minPot = Math.round(
+      (isEliteClub ? 66 : 58) + clubQuality * 13 + repBonus * 0.34 - tierPenalty * 0.7
+    );
+    maxPot = Math.round(
+      (isEliteClub ? 76 : 69) + clubQuality * 14 + repBonus * 0.38 - tierPenalty * 0.65
+    );
     if (isEliteClub) {
-      wonderkidChance = 0.012 + acadFactor * 0.032; // 1.2% .. 4.4% at elite giants
-      wonderkidMin = 86;
-      wonderkidMax = 93;
-      // Ultra-rare generational talent (94..95) ONLY at elite Tier 1 giants
-      if (rand() < 0.0012 + acadFactor * 0.0025) {
-        const pot = Math.max(overall + 8, 94 + (rand() < 0.25 ? 1 : 0));
-        return { overall, potential: pot, isGenerationalWonderkid: true };
+      wonderkidChance = 0.065 + acadFactor * 0.085; // 6.5% .. 15% at elite giants
+      wonderkidMin = 89;
+      wonderkidMax = 95;
+      // Generational superstar talent (95..98, cap 99) at elite Tier 1 giants
+      if (rand() < 0.012 + acadFactor * 0.022) {
+        const pot = Math.min(99, Math.max(overall + 10, 95 + Math.floor(rand() * 4))); // 95..98
+        const boostedOvr = Math.min(79, Math.max(overall, 72 + Math.floor(rand() * 7)));
+        return { overall: boostedOvr, potential: pot, isGenerationalWonderkid: true };
       }
     } else if (isStrongClub) {
-      wonderkidChance = 0.005 + acadFactor * 0.016; // 0.5% .. 2.1%
-      wonderkidMin = 82;
-      wonderkidMax = 88;
+      wonderkidChance = 0.022 + acadFactor * 0.042; // 2.2% .. 6.4%
+      wonderkidMin = 85;
+      wonderkidMax = 92;
+      if (rand() < 0.003 + acadFactor * 0.007) {
+        const pot = Math.min(96, Math.max(overall + 8, 92 + Math.floor(rand() * 4))); // 92..95
+        return { overall: Math.min(75, overall + 3), potential: pot, isGenerationalWonderkid: true };
+      }
     } else {
-      // Lower-tier / small-rep clubs in Top Euro nations: rare gem up to 80-84, never 90+
+      // Lower-tier / small-rep clubs in Top Euro nations: rare gem up to 78-83, never 90+
       wonderkidChance = 0.0015 + acadFactor * 0.006;
-      wonderkidMin = Math.max(72, 80 - Math.min(8, (tier - 1) * 2));
-      wonderkidMax = Math.max(76, 84 - Math.min(8, (tier - 1) * 2));
+      wonderkidMin = Math.max(70, 79 - Math.min(9, (tier - 1) * 2));
+      wonderkidMax = Math.max(74, 83 - Math.min(9, (tier - 1) * 2));
     }
   } else if (isTopAsia) {
     // Japan / Korea / Iran / Australia: realistic European-caliber stars 77-83; 84-86 generational & rare
@@ -156,16 +165,16 @@ export function rollYouthPotentialByNation(
       overall + 5,
       wonderkidMin + Math.floor(rand() * (wonderkidMax - wonderkidMin + 1))
     );
-    return { overall, potential: Math.min(95, pot), isGenerationalWonderkid: true };
+    return { overall, potential: Math.min(99, pot), isGenerationalWonderkid: true };
   }
 
   const rolled = safeMin + Math.floor(rand() * (safeMax - safeMin + 1));
   const hardCeiling = isTopEuro
     ? isEliteClub
-      ? 90
+      ? 93
       : isStrongClub
-      ? 85
-      : Math.max(72, 81 - (tier - 1) * 2)
+      ? 88
+      : Math.max(70, 80 - (tier - 1) * 2)
     : isMidEuro
     ? isStrongClub
       ? 83
@@ -478,15 +487,38 @@ export function evaluateCrossContinentWillingness(
     }
   }
 
-  // 2) Severe reputation gap (e.g. OVR 75+ player asked to join a National League / Tier 5-6 club)
+  // 2) Strict Pyramid Tier Ceiling: prime players refuse to drop into lower tiers regardless of cash
+  const isVeteran = player.age >= 33;
+  const tierOvrCeiling: Record<number, number> = {
+    6: 63,
+    5: 67,
+    4: 71,
+    3: 75,
+    2: 81,
+  };
+  const maxAllowedForTier = tierOvrCeiling[buyerTier];
+  if (maxAllowedForTier && !isVeteran && player.overall > maxAllowedForTier) {
+    return {
+      willing: false,
+      reason: `${player.name} (OVR ${player.overall}) menolak turun ke kompetisi Kasta ${buyerTier} karena terlalu jauh di bawah level permainannya.`,
+    };
+  }
+
+  // 3) Severe reputation gap: money alone cannot buy world-class stars for low-reputation clubs
   const repGap = player.overall - buyerClub.reputation;
-  if (repGap >= 16 || (player.overall >= 72 && buyerTier >= 4)) {
-    const reqWage = Math.round((Math.max(player.wage, 5_000) * 2.2) / 500) * 500;
-    if (offerWageEur < reqWage || (player.overall >= 80 && buyerTier >= 3)) {
+  if (repGap >= 11 && !isVeteran) {
+    if (repGap >= 14 || player.overall >= 78) {
       return {
         willing: false,
-        reason: `${player.name} merasa level kompetisi & reputasi ${buyerClub.name} masih jauh di bawah ambisi kariernya.`,
-        requiredWageEur: player.overall >= 80 && buyerTier >= 3 ? undefined : reqWage,
+        reason: `${player.name} (OVR ${player.overall}) merasa reputasi ${buyerClub.name} (${buyerClub.reputation}) masih terlalu jauh di bawah ambisi kariernya.`,
+      };
+    }
+    const reqWage = Math.round((Math.max(player.wage, 6_000) * 2.2) / 500) * 500;
+    if (offerWageEur < reqWage) {
+      return {
+        willing: false,
+        reason: `${player.name} merasa level kompetisi & reputasi ${buyerClub.name} masih di bawah ambisi kariernya.`,
+        requiredWageEur: reqWage,
       };
     }
   }
