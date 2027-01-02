@@ -1,20 +1,28 @@
 'use client';
 
 import { m } from 'motion/react';
+import { getT } from '@/lib/i18n/translations';
 import { BROADCAST_EASE } from '@/lib/motion';
-import type { Club, MatchEvent } from '@/lib/types/game';
+import type { Club, LanguageCode, MatchEvent } from '@/lib/types/game';
 
 interface MiniPitchHighlightProps {
   event: MatchEvent;
   homeClub: Club;
   awayClub: Club;
+  language?: LanguageCode;
 }
 
 /**
  * Editorial 2D SVG Mini-Pitch visualizing Key Highlights (GOAL, SAVE, RED_CARD)
  * with animated ball flight, trajectory draw, keeper dive, and broadcast status bar.
  */
-export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighlightProps) {
+export function MiniPitchHighlight({
+  event,
+  homeClub,
+  awayClub,
+  language = 'id',
+}: MiniPitchHighlightProps) {
+  const md = getT(language).matchday;
   const isHome = event.team === 'HOME';
   const attClub = isHome ? homeClub : awayClub;
   const defClub = isHome ? awayClub : homeClub;
@@ -49,11 +57,11 @@ export function MiniPitchHighlight({ event, homeClub, awayClub }: MiniPitchHighl
   const badgeLabel =
     event.type === 'GOAL'
       ? event.isPenalty
-        ? 'GOL PENALTI!'
-        : 'GOL!'
+        ? md.penaltyGoalAlert
+        : md.goalAlert
       : event.type === 'RED_CARD'
-      ? 'KARTU MERAH!'
-      : 'PENYELAMATAN!';
+      ? md.redCardAlert
+      : md.saveAlert;
 
   const accentStroke = event.type === 'GOAL' ? '#34d399' : '#fbbf24';
 

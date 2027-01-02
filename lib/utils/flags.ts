@@ -1,3 +1,5 @@
+import type { LanguageCode } from '@/lib/types/game';
+
 /**
  * Maps 3-letter FIFA/ISO nationality codes (from Wikipedia / PitchBoss DB)
  * to ISO-2 codes (for crisp real flag rendering on Windows/macOS/mobile)
@@ -271,9 +273,105 @@ export function getCountryIso2(code: string): string | null {
   return COUNTRY_MAP[up]?.iso2 ?? COUNTRY_MAP[normalizeNationalityCode(up)]?.iso2 ?? null;
 }
 
-export function getCountryName(code: string): string {
+/**
+ * Football-standard English names for FIFA entities without a standard ISO-3166 alpha-2 code
+ * or where Intl.DisplayNames returns a verbose official name.
+ */
+const ENGLISH_NAME_OVERRIDES: Record<string, string> = {
+  ENG: 'England',
+  SCO: 'Scotland',
+  WAL: 'Wales',
+  NIR: 'Northern Ireland',
+  KOS: 'Kosovo',
+  TPE: 'Chinese Taipei',
+  TAH: 'Tahiti',
+  NMI: 'Northern Mariana Islands',
+  KOR: 'South Korea',
+  PRK: 'North Korea',
+  TUR: 'Turkey',
+  CZE: 'Czechia',
+  CIV: 'Ivory Coast',
+  PLE: 'Palestine',
+  BIH: 'Bosnia & Herzegovina',
+  TRI: 'Trinidad & Tobago',
+  COD: 'DR Congo',
+  CGO: 'Congo',
+  MAC: 'Macau',
+  HKG: 'Hong Kong',
+  TLS: 'Timor-Leste',
+  UAE: 'United Arab Emirates',
+  USA: 'United States',
+  CUW: 'Curaçao',
+  MKD: 'North Macedonia',
+  CPV: 'Cape Verde',
+  DOM: 'Dominican Republic',
+  BRU: 'Brunei',
+  FRO: 'Faroe Islands',
+  PNG: 'Papua New Guinea',
+  IRL: 'Ireland',
+  NED: 'Netherlands',
+  RSA: 'South Africa',
+  NZL: 'New Zealand',
+  SAU: 'Saudi Arabia',
+  MYA: 'Myanmar',
+};
+
+let enRegionDisplayNames: Intl.DisplayNames | null | undefined;
+const enNameCache = new Map<string, string>();
+
+function getEnglishDisplayName(canonicalCode: string, fallback: string): string {
+  const cached = enNameCache.get(canonicalCode);
+  if (cached) return cached;
+
+  const override = ENGLISH_NAME_OVERRIDES[canonicalCode];
+  if (override) {
+    enNameCache.set(canonicalCode, override);
+    return override;
+  }
+
+  const iso2 = COUNTRY_MAP[canonicalCode]?.iso2;
+  if (iso2 && iso2.length === 2) {
+    try {
+      if (enRegionDisplayNames === undefined) {
+        enRegionDisplayNames =
+          typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+            ? new Intl.DisplayNames(['en'], { type: 'region' })
+            : null;
+      }
+      const resolved = enRegionDisplayNames?.of(iso2.toUpperCase());
+      if (resolved && resolved.toUpperCase() !== iso2.toUpperCase()) {
+        enNameCache.set(canonicalCode, resolved);
+        return resolved;
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  enNameCache.set(canonicalCode, fallback);
+  return fallback;
+}
+
+export function getCountryName(code: string, language: LanguageCode = 'id'): string {
   const up = code.trim().toUpperCase();
-  return COUNTRY_MAP[up]?.name ?? COUNTRY_MAP[normalizeNationalityCode(up)]?.name ?? up;
+  const canonical = normalizeNationalityCode(up);
+  const idName = COUNTRY_MAP[up]?.name ?? COUNTRY_MAP[canonical]?.name ?? up;
+  if (language === 'en') {
+    return getEnglishDisplayName(canonical, idName);
+  }
+  return idName;
+}
+
+/**
+ * Returns lowercased search terms covering English name, Indonesian name, and FIFA codes
+ * so users can search in either language regardless of the active UI locale.
+ */
+export function getCountrySearchText(code: string, extraName?: string): string {
+  const up = code.trim().toUpperCase();
+  const canonical = normalizeNationalityCode(up);
+  const idName = getCountryName(canonical, 'id');
+  const enName = getCountryName(canonical, 'en');
+  return `${enName} ${idName} ${canonical} ${up} ${extraName ?? ''}`.toLowerCase();
 }
 
 export interface WorldCountryOption {
@@ -281,19 +379,20 @@ export interface WorldCountryOption {
   name: string;
 }
 
-let cachedWorldCountries: WorldCountryOption[] | null = null;
+const cachedWorldCountriesByLang: Partial<Record<LanguageCode, WorldCountryOption[]>> = {};
 
-export function getAllWorldCountries(): WorldCountryOption[] {
-  if (cachedWorldCountries) return cachedWorldCountries;
+export function getAllWorldCountries(language: LanguageCode = 'id'): WorldCountryOption[] {
+  const cached = cachedWorldCountriesByLang[language];
+  if (cached) return cached;
   const seen = new Set<string>();
   const list: WorldCountryOption[] = [];
-  for (const [code, meta] of Object.entries(COUNTRY_MAP)) {
+  for (const [code] of Object.entries(COUNTRY_MAP)) {
     const canonical = normalizeNationalityCode(code);
     if (seen.has(canonical)) continue;
     seen.add(canonical);
-    list.push({ code: canonical, name: COUNTRY_MAP[canonical]?.name ?? meta.name });
+    list.push({ code: canonical, name: getCountryName(canonical, language) });
   }
-  list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
-  cachedWorldCountries = list;
+  list.sort((a, b) => a.name.localeCompare(b.name, language === 'en' ? 'en' : 'id'));
+  cachedWorldCountriesByLang[language] = list;
   return list;
 }

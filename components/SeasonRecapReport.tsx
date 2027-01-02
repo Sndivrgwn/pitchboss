@@ -3,12 +3,13 @@
 import { useMemo } from 'react';
 import { ArrowLeftRight, Award, BarChart3, Trophy, Wallet } from 'lucide-react';
 import { m } from 'motion/react';
+import { useShallow } from 'zustand/react/shallow';
 import { BroadcastConfetti } from '@/components/BroadcastConfetti';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
+import { getT } from '@/lib/i18n/translations';
 import { BROADCAST_EASE } from '@/lib/motion';
-import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
-import type { StandingRow } from '@/lib/types/game';
+import type { CurrencyCode, StandingRow } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
 
 interface SeasonRecapReportProps {
@@ -16,8 +17,21 @@ interface SeasonRecapReportProps {
   userStandingRow?: StandingRow;
 }
 
+function formatSignedMoney(
+  amountEur: number,
+  sign: '+' | '-' | 'auto',
+  currency: CurrencyCode
+): string {
+  if (amountEur === 0) return formatMoney(0, currency);
+  if (sign === 'auto') {
+    return `${amountEur > 0 ? '+' : ''}${formatMoney(amountEur, currency)}`;
+  }
+  return `${sign}${formatMoney(Math.abs(amountEur), currency)}`;
+}
+
 export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapReportProps) {
   const {
+    language,
     season,
     currency,
     userClubId,
@@ -26,9 +40,12 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
     financeLedger,
     transferNews,
     cupMatches,
+    uefaTournaments,
+    afcTournaments,
     lastSeasonResolution,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       season: s.season,
       currency: s.currency,
       userClubId: s.userClubId,
@@ -37,16 +54,22 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
       financeLedger: s.financeLedger,
       transferNews: s.transferNews,
       cupMatches: s.cupMatches,
+      uefaTournaments: s.uefaTournaments,
+      afcTournaments: s.afcTournaments,
       lastSeasonResolution: s.lastSeasonResolution,
     }))
   );
+
+  const t = getT(language);
+  const sr = t.seasonRecap;
+  const isEn = language === 'en';
 
   const userClub = useMemo(
     () => clubs.find((c) => c.id === userClubId),
     [clubs, userClubId]
   );
   const userCountry = userClub ? getCountryByLeagueId(userClub.leagueId) : null;
-  const domesticCupName = userCountry?.domesticCupName ?? 'Piala Domestik';
+  const domesticCupName = userCountry?.domesticCupName ?? t.matchday.domesticCupFallback;
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
 
   const financeSummary = useMemo(() => {
@@ -145,21 +168,44 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
   }, [players, transferNews, season, userClub]);
 
   const cupSummary = useMemo(() => {
+    const tr = getT(language).seasonRecap;
     const finalMatch = cupMatches.find((m) => m.roundIndex === 5 && m.played);
     const champName = finalMatch?.winnerId ? clubMap.get(finalMatch.winnerId)?.name : null;
     const userMatches = cupMatches
       .filter((m) => m.played && (m.homeClubId === userClubId || m.awayClubId === userClubId))
       .sort((a, b) => b.roundIndex - a.roundIndex);
-    let userStage = 'Tidak Berpartisipasi';
+    let userStage = tr.didNotParticipate;
+    let wonCup = false;
     if (userMatches.length > 0) {
       const last = userMatches[0];
-      userStage =
-        last.roundIndex === 5 && last.winnerId === userClubId
-          ? 'Juara Piala Domestik'
-          : last.roundName;
+      if (last.roundIndex === 5 && last.winnerId === userClubId) {
+        userStage = tr.cupWinnerStage;
+        wonCup = true;
+      } else {
+        userStage = last.roundName;
+      }
     }
-    return { champName, userStage };
-  }, [cupMatches, clubMap, userClubId]);
+    return { champName, userStage, wonCup };
+  }, [cupMatches, clubMap, userClubId, language]);
+
+  // Detect Continental Championship (UEFA UCL/UEL/UECL or AFC ACLE/ACL2/ACGL)
+  let continentalWin: { shortName: string; name: string } | null = null;
+  if (userClubId) {
+    for (const ut of uefaTournaments) {
+      if (ut.id !== 'UEFA_SUPER_CUP' && ut.championId === userClubId) {
+        continentalWin = { shortName: ut.shortName, name: ut.name };
+        break;
+      }
+    }
+    if (!continentalWin) {
+      for (const at of afcTournaments) {
+        if (at.championId === userClubId) {
+          continentalWin = { shortName: at.shortName, name: at.name };
+          break;
+        }
+      }
+    }
+  }
 
   if (!userClub || !squadAwards) return null;
 
@@ -173,19 +219,64 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
       userDivRes?.playoffWinnerIds?.includes(userClub.id) ||
         userDivRes?.playoffWinnerId === userClub.id
     );
-  const wonCup = cupSummary.userStage === 'Juara Piala Domestik';
-  const hasTrophy = wonLeague || wonCup || wonPlayoffPromotion;
-  const trophyHeadline =
-    wonLeague && wonCup
-      ? `DOUBLE WINNER! JUARA LIGA & ${domesticCupName.toUpperCase()}`
-      : wonLeague
-      ? `JUARA LIGA MUSIM ${season}!`
-      : wonPlayoffPromotion && wonCup
-      ? `PROMOSI LEWAT PLAYOFF & JUARA ${domesticCupName.toUpperCase()}!`
-      : wonPlayoffPromotion
-      ? `JUARA PLAYOFF PROMOSI MUSIM ${season}!`
-      : `JUARA ${domesticCupName.toUpperCase()} ${season}!`;
-  const trophyBadgeLabel = wonLeague || wonCup ? 'CHAMPIONS' : 'PLAYOFF WINNER';
+  const wonCup = cupSummary.wonCup;
+  const wonContinental = Boolean(continentalWin);
+  const majorTrophyCount = (wonLeague ? 1 : 0) + (wonCup ? 1 : 0) + (wonContinental ? 1 : 0);
+  const hasTrophy = majorTrophyCount > 0 || wonPlayoffPromotion;
+
+  const trophyHeadline = (() => {
+    const cupUp = domesticCupName.toUpperCase();
+    const contUp = continentalWin?.shortName.toUpperCase() ?? '';
+    if (wonLeague && wonCup && wonContinental) {
+      return isEn
+        ? `HISTORIC TREBLE! LEAGUE, ${cupUp} & ${contUp} CHAMPIONS`
+        : `TREBLE BERSEJARAH! JUARA LIGA, ${cupUp} & ${contUp}`;
+    }
+    if (wonLeague && wonContinental) {
+      return isEn
+        ? `DOUBLE WINNER! LEAGUE & ${contUp} CHAMPIONS`
+        : `DOUBLE WINNER! JUARA LIGA & ${contUp}`;
+    }
+    if (wonCup && wonContinental) {
+      return isEn
+        ? `DOUBLE WINNER! ${cupUp} & ${contUp} CHAMPIONS`
+        : `DOUBLE WINNER! JUARA ${cupUp} & ${contUp}`;
+    }
+    if (wonLeague && wonCup) {
+      return sr.doubleWinner.replace('{cup}', cupUp);
+    }
+    if (wonContinental) {
+      return isEn
+        ? `${continentalWin!.name.toUpperCase()} CHAMPIONS ${season}!`
+        : `JUARA ${continentalWin!.name.toUpperCase()} ${season}!`;
+    }
+    if (wonLeague) {
+      return sr.leagueChamp.replace('{season}', season);
+    }
+    if (wonPlayoffPromotion && wonCup) {
+      return sr.playoffAndCup.replace('{cup}', cupUp);
+    }
+    if (wonPlayoffPromotion) {
+      return sr.playoffWinner.replace('{season}', season);
+    }
+    return sr.cupChamp.replace('{cup}', cupUp).replace('{season}', season);
+  })();
+
+  const trophyBadgeLabel =
+    majorTrophyCount >= 3
+      ? isEn
+        ? 'TREBLE WINNERS'
+        : 'JUARA TREBLE'
+      : majorTrophyCount === 2
+      ? isEn
+        ? 'DOUBLE WINNERS'
+        : 'JUARA DOUBLE'
+      : wonLeague || wonCup || wonContinental
+      ? sr.badgeChampions
+      : sr.badgePlayoff;
+
+  const hasTransfers =
+    transferSummary.incoming.length > 0 || transferSummary.outgoing.length > 0;
 
   return (
     <div className="relative pt-4 border-t border-white/15 space-y-4 text-xs overflow-hidden">
@@ -195,24 +286,32 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
         />
       )}
 
+      {/* Elevated Championship Celebration Banner */}
       {hasTrophy && (
         <m.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: BROADCAST_EASE }}
-          className="relative z-20 bg-white/10 border border-amber-400/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 overflow-hidden"
+          className="relative z-20 bg-amber-500/10 border border-amber-500/40 px-5 py-4 flex flex-wrap items-center justify-between gap-3 overflow-hidden"
         >
           <span
             className="absolute left-0 top-0 bottom-0 w-1.5"
-            style={{ backgroundColor: userClub.primaryColor }}
+            style={{ backgroundColor: '#F59E0B' }}
           />
-          <div className="flex items-center gap-2.5 pl-1.5">
-            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
-            <span className="font-mono font-black uppercase tracking-wider text-amber-300 text-xs">
-              {trophyHeadline}
-            </span>
+          <div className="flex items-center gap-3 pl-1">
+            <div className="w-9 h-9 bg-amber-400/20 border border-amber-400/40 flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5 text-amber-300" />
+            </div>
+            <div>
+              <div className="font-mono font-black uppercase tracking-wider text-amber-300 text-xs sm:text-sm">
+                {trophyHeadline}
+              </div>
+              <div className="text-[11px] font-mono text-amber-100/80 mt-0.5">
+                {userClub.name} • {t.common.season} {season}
+              </div>
+            </div>
           </div>
-          <span className="px-2 py-0.5 bg-amber-400 text-zinc-950 font-mono font-black text-[10px] uppercase tracking-widest">
+          <span className="px-2.5 py-1 bg-amber-400 text-slate-950 font-mono font-black text-[10px] uppercase tracking-widest shrink-0">
             {trophyBadgeLabel}
           </span>
         </m.div>
@@ -220,7 +319,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
 
       <div className="relative z-20 text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-bold flex items-center gap-1.5">
         <BarChart3 className="w-3.5 h-3.5" />
-        Laporan Lengkap Musim {season} — {userClub.name}
+        <span>{sr.reportTitle.replace('{season}', season).replace('{club}', userClub.name)}</span>
       </div>
 
       <div className="relative z-20 grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -231,67 +330,82 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           transition={{ duration: 0.24, delay: 0.02, ease: BROADCAST_EASE }}
           className="bg-white/5 border border-white/10 p-4 space-y-2.5"
         >
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-slate-300 font-bold">
             <span className="flex items-center gap-1.5">
-              <Wallet className="w-3.5 h-3.5 text-emerald-400" /> Keuangan &amp; Arus Kas
+              <Wallet className="w-3.5 h-3.5 text-emerald-400" /> {sr.financeTitle}
             </span>
             <span
-              className={
+              className={`tabular-nums ${
                 financeSummary.netCashflow >= 0 ? 'text-emerald-400' : 'text-red-400'
-              }
+              }`}
             >
-              {financeSummary.netCashflow >= 0 ? '+' : ''}
-              {formatMoney(financeSummary.netCashflow, currency)}
+              {formatSignedMoney(financeSummary.netCashflow, 'auto', currency)}
             </span>
           </div>
 
-          <div className="space-y-1 text-[11px] font-mono">
+          <div className="space-y-1 text-[11px] font-mono tabular-nums">
             <div className="flex justify-between text-emerald-300 font-bold">
-              <span>Total Pemasukan</span>
-              <span>+{formatMoney(financeSummary.totalIncome, currency)}</span>
+              <span>{sr.totalIncome}</span>
+              <span>{formatSignedMoney(financeSummary.totalIncome, '+', currency)}</span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Tiket Kandang</span>
-              <span>+{formatMoney(financeSummary.ticketIn, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.homeTickets}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.ticketIn, '+', currency)}
+              </span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Sponsor &amp; Hak Siar</span>
-              <span>+{formatMoney(financeSummary.sponsorIn, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.sponsorsTv}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.sponsorIn, '+', currency)}
+              </span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Bonus Laga &amp; Hadiah</span>
-              <span>+{formatMoney(financeSummary.bonusPrizeIn, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.matchPrizes}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.bonusPrizeIn, '+', currency)}
+              </span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Penjualan Pemain</span>
-              <span>+{formatMoney(financeSummary.transferIn, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.playerSales}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.transferIn, '+', currency)}
+              </span>
             </div>
 
             <div className="flex justify-between text-red-300 font-bold pt-2 border-t border-white/10">
-              <span>Total Pengeluaran</span>
-              <span>-{formatMoney(financeSummary.totalExpense, currency)}</span>
+              <span>{sr.totalExpense}</span>
+              <span>{formatSignedMoney(financeSummary.totalExpense, '-', currency)}</span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Gaji &amp; Operasional</span>
-              <span>-{formatMoney(financeSummary.wagesOut, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.wagesOps}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.wagesOut, '-', currency)}
+              </span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Belanja Transfer</span>
-              <span>-{formatMoney(financeSummary.transferOut, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.transferSpend}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.transferOut, '-', currency)}
+              </span>
             </div>
-            <div className="flex justify-between text-zinc-400 pl-2">
-              <span>Upgrade Fasilitas</span>
-              <span>-{formatMoney(financeSummary.facilityOut, currency)}</span>
+            <div className="flex justify-between text-slate-400 pl-2">
+              <span>{sr.facilityUpgrades}</span>
+              <span className="text-slate-300">
+                {formatSignedMoney(financeSummary.facilityOut, '-', currency)}
+              </span>
             </div>
             {financeSummary.loanFineOut > 0 && (
-              <div className="flex justify-between text-zinc-400 pl-2">
-                <span>Cicilan Bank &amp; Denda</span>
-                <span>-{formatMoney(financeSummary.loanFineOut, currency)}</span>
+              <div className="flex justify-between text-slate-400 pl-2">
+                <span>{sr.loansFines}</span>
+                <span className="text-slate-300">
+                  {formatSignedMoney(financeSummary.loanFineOut, '-', currency)}
+                </span>
               </div>
             )}
 
             <div className="flex justify-between pt-2 border-t border-white/15 font-bold text-white">
-              <span>Saldo Kas Akhir Musim</span>
+              <span>{sr.endCashBalance}</span>
               <span className={userClub.budget < 0 ? 'text-red-400' : 'text-emerald-300'}>
                 {formatMoney(userClub.budget, currency)}
               </span>
@@ -304,73 +418,89 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.24, delay: 0.08, ease: BROADCAST_EASE }}
-          className="bg-white/5 border border-white/10 p-4 space-y-2.5"
+          className="bg-white/5 border border-white/10 p-4 flex flex-col space-y-2.5"
         >
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-slate-300 font-bold">
             <span className="flex items-center gap-1.5">
-              <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" /> Aktivitas Transfer
+              <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" /> {sr.transferActivity}
             </span>
-            <span>
-              {transferSummary.incoming.length} Masuk • {transferSummary.outgoing.length} Keluar
+            <span className="tabular-nums text-slate-300">
+              {sr.inOutSummary
+                .replace('{inCount}', String(transferSummary.incoming.length))
+                .replace('{outCount}', String(transferSummary.outgoing.length))}
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 font-mono text-[11px] pb-2 border-b border-white/10">
+          <div className="grid grid-cols-2 gap-2 font-mono text-[11px] pb-2 border-b border-white/10 tabular-nums">
             <div>
-              <div className="text-[10px] text-zinc-400">Total Belanja</div>
+              <div className="text-[10px] text-slate-400">{sr.totalSpent}</div>
               <div className="font-bold text-red-300">
-                -{formatMoney(transferSummary.spent, currency)}
+                {formatSignedMoney(transferSummary.spent, '-', currency)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-zinc-400">Hasil Penjualan</div>
+              <div className="text-[10px] text-slate-400">{sr.salesRevenue}</div>
               <div className="font-bold text-emerald-300">
-                +{formatMoney(transferSummary.received, currency)}
+                {formatSignedMoney(transferSummary.received, '+', currency)}
               </div>
             </div>
           </div>
 
-          <div className="space-y-2 text-[11px] max-h-40 overflow-y-auto">
-            <div>
-              <div className="text-[10px] font-mono uppercase text-emerald-400 font-bold mb-1">
-                Pemain Masuk ({transferSummary.incoming.length})
+          {!hasTransfers ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-8 text-center space-y-2">
+              <ArrowLeftRight className="w-6 h-6 text-slate-600" />
+              <div className="text-xs font-semibold text-slate-300">
+                {isEn ? 'No transfer activity this season' : 'Tidak ada aktivitas transfer musim ini'}
               </div>
-              {transferSummary.incoming.length === 0 ? (
-                <div className="text-zinc-500">Tidak ada rekrutan baru.</div>
-              ) : (
-                transferSummary.incoming.map((tr) => (
-                  <div key={tr.id} className="flex justify-between gap-2 py-0.5">
-                    <span className="truncate">
-                      {tr.playerName} <span className="text-zinc-400">({tr.position})</span>
-                    </span>
-                    <span className="font-mono text-zinc-300 shrink-0">
-                      {tr.feeEur > 0 ? formatMoney(tr.feeEur, currency) : 'Gratis'}
-                    </span>
-                  </div>
-                ))
-              )}
+              <p className="text-[11px] text-slate-400 max-w-[200px]">
+                {isEn
+                  ? 'All squad signings and sales will be summarized here.'
+                  : 'Seluruh perekrutan dan penjualan pemain akan dirangkum di sini.'}
+              </p>
             </div>
+          ) : (
+            <div className="space-y-2 text-[11px] max-h-44 overflow-y-auto">
+              <div>
+                <div className="text-[10px] font-mono uppercase text-emerald-400 font-bold mb-1">
+                  {sr.arrivals.replace('{count}', String(transferSummary.incoming.length))}
+                </div>
+                {transferSummary.incoming.length === 0 ? (
+                  <div className="text-slate-400">{sr.noArrivals}</div>
+                ) : (
+                  transferSummary.incoming.map((tr) => (
+                    <div key={tr.id} className="flex justify-between gap-2 py-0.5">
+                      <span className="truncate text-white">
+                        {tr.playerName} <span className="text-slate-400">({tr.position})</span>
+                      </span>
+                      <span className="font-mono text-slate-200 shrink-0 tabular-nums">
+                        {tr.feeEur > 0 ? formatMoney(tr.feeEur, currency) : sr.freeFee}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
 
-            <div className="pt-1 border-t border-white/10">
-              <div className="text-[10px] font-mono uppercase text-red-400 font-bold mb-1">
-                Pemain Keluar ({transferSummary.outgoing.length})
+              <div className="pt-1 border-t border-white/10">
+                <div className="text-[10px] font-mono uppercase text-red-400 font-bold mb-1">
+                  {sr.departures.replace('{count}', String(transferSummary.outgoing.length))}
+                </div>
+                {transferSummary.outgoing.length === 0 ? (
+                  <div className="text-slate-400">{sr.noDepartures}</div>
+                ) : (
+                  transferSummary.outgoing.map((tr) => (
+                    <div key={tr.id} className="flex justify-between gap-2 py-0.5">
+                      <span className="truncate text-white">
+                        {tr.playerName} <span className="text-slate-400">({tr.position})</span>
+                      </span>
+                      <span className="font-mono text-emerald-300 shrink-0 tabular-nums">
+                        {formatSignedMoney(tr.feeEur, '+', currency)}
+                      </span>
+                    </div>
+                  ))
+                )}
               </div>
-              {transferSummary.outgoing.length === 0 ? (
-                <div className="text-zinc-500">Tidak ada pemain dijual.</div>
-              ) : (
-                transferSummary.outgoing.map((tr) => (
-                  <div key={tr.id} className="flex justify-between gap-2 py-0.5">
-                    <span className="truncate">
-                      {tr.playerName} <span className="text-zinc-400">({tr.position})</span>
-                    </span>
-                    <span className="font-mono text-emerald-300 shrink-0">
-                      +{formatMoney(tr.feeEur, currency)}
-                    </span>
-                  </div>
-                ))
-              )}
             </div>
-          </div>
+          )}
         </m.div>
 
         {/* 3. Club & League Stats / Awards */}
@@ -380,70 +510,87 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           transition={{ duration: 0.24, delay: 0.14, ease: BROADCAST_EASE }}
           className="bg-white/5 border border-white/10 p-4 space-y-2.5"
         >
-          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-zinc-400 font-bold">
+          <div className="flex items-center justify-between font-mono text-[10px] uppercase text-slate-300 font-bold">
             <span className="flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-amber-400" /> Statistik &amp; Penghargaan
+              <Award className="w-3.5 h-3.5 text-amber-400" /> {sr.statsAwards}
             </span>
-            <span className="text-amber-300">Peringkat #{userRank || '-'}</span>
+            <span className="text-amber-300 tabular-nums">
+              {sr.rankPrefix} #{userRank || '-'}
+            </span>
           </div>
 
           <div className="space-y-1.5 text-[11px]">
             <div className="flex justify-between py-1 border-b border-white/10">
-              <span className="text-zinc-400">Rekor Liga</span>
-              <span className="font-mono font-bold">
+              <span className="text-slate-400">{sr.leagueRecord}</span>
+              <span className="font-mono font-bold tabular-nums text-white">
                 {userStandingRow
-                  ? `${userStandingRow.won}M · ${userStandingRow.drawn}S · ${userStandingRow.lost}K (${userStandingRow.points} pts)`
+                  ? isEn
+                    ? `${userStandingRow.won}W · ${userStandingRow.drawn}D · ${userStandingRow.lost}L (${userStandingRow.points} pts)`
+                    : `${userStandingRow.won}M · ${userStandingRow.drawn}S · ${userStandingRow.lost}K (${userStandingRow.points} pts)`
                   : '—'}
               </span>
             </div>
             <div className="flex justify-between py-1 border-b border-white/10">
-              <span className="text-zinc-400">Gol &amp; Clean Sheet</span>
-              <span className="font-mono font-bold">
+              <span className="text-slate-400">{sr.goalsCs}</span>
+              <span className="font-mono font-bold tabular-nums text-white">
                 {userStandingRow
-                  ? `${userStandingRow.goalsFor} GM / ${userStandingRow.goalsAgainst} GK`
+                  ? isEn
+                    ? `${userStandingRow.goalsFor} GF / ${userStandingRow.goalsAgainst} GA`
+                    : `${userStandingRow.goalsFor} GM / ${userStandingRow.goalsAgainst} GK`
                   : '—'}{' '}
                 • {squadAwards.cleanSheets} CS
               </span>
             </div>
             <div className="flex justify-between gap-2 py-1 border-b border-white/10">
-              <span className="text-zinc-400 shrink-0">{domesticCupName}</span>
+              <span className="text-slate-400 shrink-0">{domesticCupName}</span>
               <span className="font-semibold text-amber-300 text-right">{cupSummary.userStage}</span>
             </div>
+            {continentalWin && (
+              <div className="flex justify-between gap-2 py-1 border-b border-white/10">
+                <span className="text-slate-400 flex items-center gap-1 shrink-0">
+                  <Trophy className="w-3 h-3 text-amber-400" /> {continentalWin.shortName}
+                </span>
+                <span className="font-semibold text-amber-300 text-right">
+                  {isEn ? 'Champions' : 'Juara'}
+                </span>
+              </div>
+            )}
             {cupSummary.champName && (
               <div className="flex justify-between gap-2 py-1 border-b border-white/10">
-                <span className="text-zinc-400 flex items-center gap-1 shrink-0">
-                  <Trophy className="w-3 h-3 text-amber-400" /> Juara {domesticCupName}
+                <span className="text-slate-400 flex items-center gap-1 shrink-0">
+                  <Trophy className="w-3 h-3 text-amber-400" />{' '}
+                  {sr.cupChampLabel.replace('{cup}', domesticCupName)}
                 </span>
-                <span className="font-semibold text-right">{cupSummary.champName}</span>
+                <span className="font-semibold text-right text-white">{cupSummary.champName}</span>
               </div>
             )}
             <div className="flex justify-between gap-2 py-1 border-b border-white/10">
-              <span className="text-zinc-400 shrink-0">Pemain Terbaik Klub</span>
-              <span className="font-semibold text-right">
+              <span className="text-slate-400 shrink-0">{sr.clubPoty}</span>
+              <span className="font-semibold text-right text-white tabular-nums">
                 {squadAwards.bestRated
                   ? `${squadAwards.bestRated.name} (${squadAwards.bestRated.seasonStats.avgRating.toFixed(1)})`
                   : '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2 py-1 border-b border-white/10">
-              <span className="text-zinc-400 shrink-0">Top Skor Klub</span>
-              <span className="font-mono font-bold text-right">
+              <span className="text-slate-400 shrink-0">{sr.clubTopScorer}</span>
+              <span className="font-mono font-bold text-right text-white tabular-nums">
                 {squadAwards.topGoal && squadAwards.topGoal.seasonStats.goals > 0
                   ? `${squadAwards.topGoal.name} (${squadAwards.topGoal.seasonStats.goals}G)`
                   : '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2 py-1 border-b border-white/10">
-              <span className="text-zinc-400 shrink-0">Top Assist Klub</span>
-              <span className="font-mono font-bold text-right">
+              <span className="text-slate-400 shrink-0">{sr.clubTopAssists}</span>
+              <span className="font-mono font-bold text-right text-white tabular-nums">
                 {squadAwards.topAssist && squadAwards.topAssist.seasonStats.assists > 0
                   ? `${squadAwards.topAssist.name} (${squadAwards.topAssist.seasonStats.assists}A)`
                   : '—'}
               </span>
             </div>
             <div className="flex justify-between gap-2 py-1">
-              <span className="text-zinc-400 shrink-0">Sepatu Emas Liga</span>
-              <span className="font-semibold text-amber-300 text-right">
+              <span className="text-slate-400 shrink-0">{sr.leagueGoldenBoot}</span>
+              <span className="font-semibold text-amber-300 text-right tabular-nums">
                 {squadAwards.leagueTopScorer && squadAwards.leagueTopScorer.seasonStats.goals > 0
                   ? `${squadAwards.leagueTopScorer.name} (${squadAwards.leagueTopScorer.seasonStats.goals}G)`
                   : '—'}
@@ -453,7 +600,7 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
         </m.div>
       </div>
 
-      {/* Academy Graduates Spotlight (Promoted Youth with Revealed Potential) */}
+      {/* Academy Graduates Spotlight */}
       {academyGraduates.length > 0 && (
         <m.div
           initial={{ opacity: 0, y: 10 }}
@@ -461,13 +608,12 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
           transition={{ duration: 0.28, delay: 0.24, ease: BROADCAST_EASE }}
           className="bg-white/5 border border-emerald-400/30 p-3.5 space-y-2.5"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5" /> Lulusan Akademi di Tim Utama ({academyGraduates.length})
+              <Award className="w-3.5 h-3.5" />{' '}
+              {sr.academyTitle.replace('{count}', String(academyGraduates.length))}
             </div>
-            <span className="text-[10px] font-mono text-zinc-400">
-              Potensi selalu terbuka selama di klub
-            </span>
+            <span className="text-[10px] font-mono text-slate-300">{sr.academyHint}</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
             {academyGraduates.map((grad) => (
@@ -477,11 +623,11 @@ export function SeasonRecapReport({ userRank, userStandingRow }: SeasonRecapRepo
               >
                 <div className="min-w-0">
                   <div className="font-bold text-white truncate">{grad.name}</div>
-                  <div className="text-[10px] font-mono text-zinc-400">
-                    {grad.position} • {grad.age} thn
+                  <div className="text-[10px] font-mono text-slate-300 tabular-nums">
+                    {grad.position} • {grad.age} {sr.ageShort}
                   </div>
                 </div>
-                <div className="text-right font-mono shrink-0">
+                <div className="text-right font-mono shrink-0 tabular-nums">
                   <span className="font-black text-white">{grad.overall}</span>
                   <span className="text-emerald-400 font-bold"> / {grad.potential}</span>
                 </div>

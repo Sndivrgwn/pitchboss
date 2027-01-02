@@ -2,7 +2,8 @@
 
 import type { DragEvent, ReactNode } from 'react';
 import { FORMATIONS } from '@/lib/constants/formations';
-import type { FormationId, Player, Position } from '@/lib/types/game';
+import { getT } from '@/lib/i18n/translations';
+import type { FormationId, LanguageCode, Player, Position } from '@/lib/types/game';
 import type { PositionFitResult } from '@/lib/utils/positions';
 
 const NAME_PARTICLES = new Set([
@@ -128,7 +129,7 @@ function BallGoalIcon() {
   );
 }
 
-export type PitchBadgeMode = 'rating' | 'ovr' | 'country' | 'age';
+export type PitchBadgeMode = 'rating' | 'ovr' | 'stamina' | 'country' | 'age';
 
 export interface PitchNodeRenderInfo {
   player?: Player;
@@ -150,6 +151,7 @@ export interface PitchNodeRenderInfo {
 
 export interface FormationPitchCardProps {
   formation: FormationId;
+  language?: LanguageCode;
   headerIcon?: ReactNode;
   headerTitle?: string;
   headerRight?: ReactNode;
@@ -161,6 +163,7 @@ export interface FormationPitchCardProps {
   draggableNodes?: boolean;
   showCaptain?: boolean;
   showPositionSubtag?: boolean;
+  showGoalAssistPills?: boolean;
   onClickSlot?: (slotKey: string, position: Position, player?: Player) => void;
   onDragStartSlot?: (e: DragEvent<HTMLDivElement>, slotKey: string, player: Player) => void;
   onDragOverSlot?: (e: DragEvent<HTMLDivElement>, slotKey: string) => void;
@@ -209,6 +212,7 @@ function getFitRingClasses(fit?: PositionFitResult['fit']): string {
  */
 export function FormationPitchCard({
   formation,
+  language = 'id',
   headerIcon,
   headerTitle,
   headerRight,
@@ -220,12 +224,14 @@ export function FormationPitchCard({
   draggableNodes = false,
   showCaptain = true,
   showPositionSubtag = false,
+  showGoalAssistPills = true,
   onClickSlot,
   onDragStartSlot,
   onDragOverSlot,
   onDragLeaveSlot,
   onDropSlot,
 }: FormationPitchCardProps) {
+  const t = getT(language);
   const formDef = FORMATIONS[formation];
 
   const slotInfos: Record<string, PitchNodeRenderInfo> = {};
@@ -271,8 +277,8 @@ export function FormationPitchCard({
         </div>
       )}
 
-      {/* Compact Portrait Pitch Surface */}
-      <div className="relative w-full aspect-[10/12.8] bg-[#202227] overflow-hidden">
+      {/* Compact Portrait Pitch Surface (extra vertical breathing room so CB & GK never crowd) */}
+      <div className="relative w-full aspect-[10/13.6] bg-[#202227] overflow-hidden">
         {/* Subtle Editorial Pitch Markings (matching FotMob dark card) */}
         <svg
           viewBox="0 0 380 486"
@@ -330,9 +336,12 @@ export function FormationPitchCard({
             const isCaptain = captainSlotKey === slot.slotKey;
             const shirtNum = squadNumbers[slot.slotKey];
 
-            // Remap coordinates subtly so side fullbacks/wingers & GK have clean margins inside 380px card
+            // Remap coordinates subtly so side fullbacks/wingers, CBs & GK have clean breathing room
             const mappedX = 50 + (slot.x - 50) * 0.94;
-            const mappedY = 12 + ((slot.y - 16) / (92 - 16)) * 75;
+            const mappedY =
+              slot.position === 'GK'
+                ? 90.5
+                : 10.5 + ((slot.y - 16) / (92 - 16)) * 74;
 
             const initials = p
               ? p.name
@@ -421,24 +430,24 @@ export function FormationPitchCard({
                 {info.redCard ? (
                   <span
                     className="absolute -top-1 -left-1.5 w-2.5 h-3.5 rounded-[2px] bg-red-600 border border-white shadow z-10"
-                    title="Kartu Merah"
+                    title={t.squad.redCardTitle}
                   />
                 ) : (info.yellowCards ?? 0) > 0 ? (
                   <span
                     className="absolute -top-1 -left-1.5 w-2.5 h-3.5 rounded-[2px] bg-amber-400 border border-zinc-900 shadow z-10"
-                    title="Kartu Kuning"
+                    title={t.squad.yellowCardTitle}
                   />
                 ) : info.lowStamina ? (
                   <span
                     className="absolute -top-1 -left-1.5 px-1 py-[0.5px] rounded-full bg-red-600 text-white text-[8px] font-black leading-tight shadow z-10"
-                    title="Stamina Rendah (<65%)"
+                    title={t.squad.lowStaminaTitle}
                   >
                     !
                   </span>
                 ) : null}
 
-                {/* Bottom-Left Assist Pill (Boot Icon) */}
-                {(info.assists ?? 0) > 0 && (
+                {/* Bottom-Left Assist Pill (Boot Icon — shown only when showGoalAssistPills is true) */}
+                {showGoalAssistPills && (info.assists ?? 0) > 0 && (
                   <span
                     className="absolute -bottom-1 -left-2.5 px-1.5 py-[1px] rounded-full bg-[#15171B] border border-white/15 text-white text-[9.5px] font-bold leading-tight inline-flex items-center gap-[3px] shadow z-10 tabular-nums"
                     title={`${info.assists} Assist`}
@@ -448,11 +457,11 @@ export function FormationPitchCard({
                   </span>
                 )}
 
-                {/* Bottom-Right Goal Pill (Ball Icon) */}
-                {(info.goals ?? 0) > 0 && (
+                {/* Bottom-Right Goal Pill (Ball Icon — shown only when showGoalAssistPills is true) */}
+                {showGoalAssistPills && (info.goals ?? 0) > 0 && (
                   <span
                     className="absolute -bottom-1 -right-2.5 px-1.5 py-[1px] rounded-full bg-[#15171B] border border-white/15 text-white text-[9.5px] font-bold leading-tight inline-flex items-center gap-[3px] shadow z-10 tabular-nums"
-                    title={`${info.goals} Gol`}
+                    title={`${info.goals} ${language === 'en' ? 'Goals' : 'Gol'}`}
                   >
                     <BallGoalIcon />
                     <span>
@@ -468,7 +477,7 @@ export function FormationPitchCard({
                 {isCaptain && p && (
                   <span
                     className="w-3.5 h-3.5 rounded-full bg-zinc-400/90 text-zinc-950 text-[8px] font-black inline-flex items-center justify-center shrink-0"
-                    title="Kapten"
+                    title={t.squad.captainTitle}
                   >
                     C
                   </span>
@@ -479,7 +488,7 @@ export function FormationPitchCard({
                   </span>
                 )}
                 <span className="text-white font-semibold truncate">
-                  {p ? getCompactPitchName(p.name) : 'Kosong'}
+                  {p ? getCompactPitchName(p.name) : t.squad.emptySlot}
                 </span>
               </div>
               </div>

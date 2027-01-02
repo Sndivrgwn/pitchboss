@@ -48,6 +48,9 @@ export function formatMoney(
   }
 
   if (compact) {
+    if (abs >= 1_000_000_000) {
+      return `${sign}${sym}${(abs / 1_000_000_000).toFixed(2).replace(/\.00$/, '')}B`;
+    }
     if (abs >= 1_000_000) {
       return `${sign}${sym}${(abs / 1_000_000).toFixed(2).replace(/\.00$/, '')}M`;
     }

@@ -1,12 +1,21 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ArrowUpDown, GripVertical, RefreshCw, Sparkles, X } from 'lucide-react';
+import { Fragment, useMemo, useState } from 'react';
+import {
+  ArrowUpDown,
+  Check,
+  GripVertical,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { CountryFlag } from '@/components/CountryFlag';
 import { FormationPitchCard, type PitchBadgeMode } from '@/components/FormationPitchCard';
+import { SquadKpiStrip } from '@/components/squad/SquadKpiStrip';
+import { SquadTacticsBar } from '@/components/squad/SquadTacticsBar';
 import { FORMATIONS } from '@/lib/constants/formations';
 import {
-  countForeignPlayers,
   getForeignQuotaRules,
   isForeignPlayer,
   isTransferWindowOpen,
@@ -14,18 +23,15 @@ import {
   type AutoPickMode,
 } from '@/lib/engine/managementEngine';
 import { getT } from '@/lib/i18n/translations';
-import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '@/lib/store/useGameStore';
 import { showBroadcastToast } from '@/lib/store/useToastStore';
-import {
-  FORMATION_IDS,
-  type FormationId,
-  type Mentality,
-  type Player,
-  type Position,
-} from '@/lib/types/game';
+import type { FormationId, Player, Position } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
-import { getEffectiveSlotRating, getPositionFit } from '@/lib/utils/positions';
+import {
+  getEffectiveSlotRating,
+  getPositionFit,
+  POSITION_ZONE,
+} from '@/lib/utils/positions';
 
 const POSITION_ORDER: Record<Position, number> = {
   GK: 1,
@@ -57,15 +63,6 @@ type SortKey =
   | 'wage'
   | 'rating';
 
-const AUTO_PICK_OPTIONS: { id: AutoPickMode; label: string; short: string }[] = [
-  { id: 'OVR', label: 'OVR Terbaik', short: 'OVR' },
-  { id: 'FRESHNESS', label: 'Kesegaran (Stamina)', short: 'Segar' },
-  { id: 'YOUTH', label: 'Usia Muda (Potensi)', short: 'Muda' },
-  { id: 'FORM', label: 'Performa & Rating', short: 'Form' },
-  { id: 'LEAST_PLAYED', label: 'Main Paling Sedikit', short: 'Rotasi' },
-  { id: 'BALANCED', label: 'Seimbang', short: 'Seimbang' },
-];
-
 function SquadSortHeader({
   label,
   k,
@@ -82,15 +79,18 @@ function SquadSortHeader({
   extraCls?: string;
 }) {
   return (
-    <th className={`py-2 px-1.5 ${align === 'left' ? 'text-left' : 'text-right'} ${extraCls}`}>
+    <th className={`py-2.5 px-1.5 ${align === 'left' ? 'text-left' : 'text-right'} ${extraCls}`}>
       <button
+        type="button"
         onClick={() => onToggleSort(k)}
-        className={`inline-flex items-center gap-0.5 hover:text-zinc-950 dark:hover:text-white cursor-pointer ${
-          activeSortKey === k ? 'text-zinc-950 dark:text-emerald-400 font-black' : ''
+        className={`inline-flex items-center gap-0.5 hover:text-[#0F172A] dark:hover:text-white cursor-pointer ${
+          activeSortKey === k
+            ? 'text-[#0F172A] dark:text-emerald-400 font-black'
+            : 'text-[#475569] dark:text-zinc-400'
         }`}
       >
-        {label}
-        <ArrowUpDown className="w-2.5 h-2.5 opacity-60" />
+        <span>{label}</span>
+        <ArrowUpDown className="w-2.5 h-2.5 opacity-70" />
       </button>
     </th>
   );
@@ -105,6 +105,7 @@ export function SquadTacticsView() {
     clubs,
     players,
     afcTournaments,
+    uefaTournaments,
     registeredForeignIds,
     autoPickMode,
     setUserFormation,
@@ -123,6 +124,7 @@ export function SquadTacticsView() {
       clubs: s.clubs,
       players: s.players,
       afcTournaments: s.afcTournaments,
+      uefaTournaments: s.uefaTournaments,
       registeredForeignIds: s.registeredForeignIds,
       autoPickMode: s.autoPickMode,
       setUserFormation: s.setUserFormation,
@@ -135,16 +137,16 @@ export function SquadTacticsView() {
     }))
   );
   const t = getT(language);
+  const sq = t.squad;
+  const d = t.dashboard;
 
   const [mobilePane, setMobilePane] = useState<'pitch' | 'squad'>('pitch');
   const [pitchBadgeMode, setPitchBadgeMode] = useState<PitchBadgeMode>('ovr');
   const [selectedSlotKey, setSelectedSlotKey] = useState<string | null>(null);
   const [dragOverSlotKey, setDragOverSlotKey] = useState<string | null>(null);
   const [regMsg, setRegMsg] = useState<string | null>(null);
-  const setInspectPlayerId = (pid: string | null) => {
-    if (pid) openPlayerProfile(pid);
-  };
   const [posFilter, setPosFilter] = useState<string>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortKey, setSortKey] = useState<SortKey>('default');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -161,6 +163,10 @@ export function SquadTacticsView() {
 
   const totalMarketValue = useMemo(
     () => squad.reduce((sum, p) => sum + p.marketValue, 0),
+    [squad]
+  );
+  const totalWeeklyWages = useMemo(
+    () => squad.reduce((sum, p) => sum + p.wage, 0),
     [squad]
   );
 
@@ -185,7 +191,7 @@ export function SquadTacticsView() {
   const handleToggleSort = (key: SortKey) => {
     if (sortKey === key) {
       if (key === 'default') return;
-      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+      setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'));
     } else {
       setSortKey(key);
       setSortDir(key === 'name' || key === 'position' || key === 'age' ? 'asc' : 'desc');
@@ -193,7 +199,11 @@ export function SquadTacticsView() {
   };
 
   const filteredAndSortedSquad = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const filtered = squad.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q) && !p.position.toLowerCase().includes(q)) {
+        return false;
+      }
       if (posFilter === 'ALL') return true;
       if (posFilter === 'DEF') return ['LB', 'RB', 'CB'].includes(p.position);
       if (posFilter === 'MID') return ['CDM', 'CM', 'CAM', 'LM', 'RM'].includes(p.position);
@@ -247,47 +257,94 @@ export function SquadTacticsView() {
       }
     });
     return sorted;
-  }, [squad, posFilter, sortKey, sortDir, starterSlotOrder, benchSet]);
+  }, [squad, posFilter, searchQuery, sortKey, sortDir, starterSlotOrder, benchSet]);
 
-  const isNextMatchAfc = useMemo(
+  // Group counts for section dividers when using default grouping
+  const groupCounts = useMemo(() => {
+    let xi = 0;
+    let sub = 0;
+    let res = 0;
+    for (const p of filteredAndSortedSquad) {
+      if (starterSlotByPlayerId.has(p.id)) xi += 1;
+      else if (benchSet.has(p.id)) sub += 1;
+      else res += 1;
+    }
+    return { xi, sub, res };
+  }, [filteredAndSortedSquad, starterSlotByPlayerId, benchSet]);
+
+  const isNextMatchContinental = useMemo(
     () =>
       Boolean(userClubId) &&
-      afcTournaments.some((tr) =>
+      (afcTournaments.some((tr) =>
         tr.matches.some(
           (m) =>
             !m.played &&
             m.matchdayTrigger === currentMatchday &&
             (m.homeClubId === userClubId || m.awayClubId === userClubId)
         )
-      ),
-    [afcTournaments, currentMatchday, userClubId]
+      ) ||
+        uefaTournaments.some((tr) =>
+          tr.matches.some(
+            (m) =>
+              !m.played &&
+              m.matchdayTrigger === currentMatchday &&
+              (m.homeClubId === userClubId || m.awayClubId === userClubId)
+          )
+        )),
+    [afcTournaments, uefaTournaments, currentMatchday, userClubId]
   );
 
   if (!userClub) return null;
 
-  // Compute Starting XI OVR & pre-match penalty warnings
+  // Compute Starting XI OVR, line averages & fit counts
   const xiStats = (() => {
     let ovrSum = 0;
     let effSum = 0;
     let stamSum = 0;
     let outOfPos = 0;
+    let tiredXi = 0;
     let count = 0;
+    let atkS = 0,
+      atkC = 0;
+    let midS = 0,
+      midC = 0;
+    let defS = 0,
+      defC = 0;
+
     for (const slot of formDef.slots) {
       const pid = lineup[slot.slotKey];
       const p = pid ? playersById.get(pid) : undefined;
       if (!p) continue;
       count += 1;
       ovrSum += p.overall;
-      effSum += getEffectiveSlotRating(p, slot.position);
+      const eff = getEffectiveSlotRating(p, slot.position);
+      effSum += eff;
       stamSum += p.stamina;
+      if (p.stamina < 65) tiredXi += 1;
       const fit = getPositionFit(p, slot.position);
       if (fit.fit === 'OUT_OF_POSITION' || fit.fit === 'EMERGENCY_GK') outOfPos += 1;
+
+      const z = POSITION_ZONE[slot.position];
+      if (z === 'DEF') {
+        defS += eff;
+        defC += 1;
+      } else if (z === 'MID') {
+        midS += eff;
+        midC += 1;
+      } else if (z === 'ATK') {
+        atkS += eff;
+        atkC += 1;
+      }
     }
     return {
       xiOvr: count ? Math.round(ovrSum / count) : 0,
       xiEff: count ? Math.round(effSum / count) : 0,
       avgStamina: count ? Math.round(stamSum / count) : 0,
+      tiredXi,
       outOfPos,
+      atkAvg: atkC ? Math.round(atkS / atkC) : 0,
+      midAvg: midC ? Math.round(midS / midC) : 0,
+      defAvg: defC ? Math.round(defS / defC) : 0,
     };
   })();
 
@@ -311,7 +368,6 @@ export function SquadTacticsView() {
   const windowOpen = isTransferWindowOpen(currentMatchday);
   const fRules = getForeignQuotaRules(userClub.leagueId);
   const foreignLimit = fRules.maxRegistered;
-  const totalForeignInSquad = countForeignPlayers(players, userClub.id, userClub.leagueId);
   const foreignInXI = Object.values(lineup).filter((pid) => {
     const p = playersById.get(pid);
     return p && isForeignPlayer(p.nationality, userClub.leagueId);
@@ -330,282 +386,243 @@ export function SquadTacticsView() {
     if (!draggedPlayerId) return;
     const p = playersById.get(draggedPlayerId);
     if (!p || p.injuryWeeks > 0 || p.suspendedMatches > 0) return;
-    if (!isNextMatchAfc && isForeignPlayer(p.nationality, userClub.leagueId) && !regForeignSet.has(p.id)) return;
+    if (
+      !isNextMatchContinental &&
+      isForeignPlayer(p.nationality, userClub.leagueId) &&
+      !regForeignSet.has(p.id)
+    ) {
+      return;
+    }
     assignPlayerToSlot(targetSlotKey, draggedPlayerId);
     setSelectedSlotKey(null);
   };
 
-  const mentalities: { id: Mentality; label: string }[] = [
-    { id: 'DEF', label: t.squad.mentalityDef },
-    { id: 'BAL', label: t.squad.mentalityBal },
-    { id: 'ATT', label: t.squad.mentalityAtt },
-  ];
+  const getAutoPickLabel = (mode: AutoPickMode): string => {
+    switch (mode) {
+      case 'OVR':
+        return d.autoOvr;
+      case 'FRESHNESS':
+        return d.autoFresh;
+      case 'YOUTH':
+        return d.autoYouth;
+      case 'FORM':
+        return d.autoForm;
+      case 'LEAST_PLAYED':
+        return d.autoLeastPlayed;
+      case 'BALANCED':
+        return d.autoBalanced;
+    }
+  };
+
+  const handleApplyAutoPick = (modeOverride?: AutoPickMode) => {
+    const mode = modeOverride ?? autoPickMode;
+    if (modeOverride) setAutoPickMode(modeOverride);
+    autoPickUserLineup(mode);
+    setSelectedSlotKey(null);
+    showBroadcastToast({
+      title: sq.autoXiToastTitle,
+      message: sq.autoXiToastMsg.replace('{mode}', getAutoPickLabel(mode)),
+      tone: 'info',
+      accentColor: userClub.primaryColor,
+    });
+  };
 
   const expiringCount = squad.filter((p) => p.contractYears <= 1).length;
   const squadBelowMin = squad.length < MIN_SQUAD_SIZE;
 
+  const getGroupKey = (p: Player): 'XI' | 'SUB' | 'RES' => {
+    if (starterSlotByPlayerId.has(p.id)) return 'XI';
+    if (benchSet.has(p.id)) return 'SUB';
+    return 'RES';
+  };
+
+  const getGroupTitle = (g: 'XI' | 'SUB' | 'RES'): string => {
+    if (g === 'XI') return `${sq.groupStartingXi} (${groupCounts.xi})`;
+    if (g === 'SUB') return `${sq.groupSubstitutes} (${groupCounts.sub})`;
+    return `${sq.groupReserves} (${groupCounts.res})`;
+  };
+
+  const showGroupDividers = sortKey === 'default';
+
+  const pitchModeTabs: { id: PitchBadgeMode; label: string }[] = [
+    { id: 'ovr', label: sq.modeOvr },
+    { id: 'stamina', label: sq.modeStamina },
+    { id: 'rating', label: sq.modeSeasonStats },
+    { id: 'country', label: sq.modeNation },
+    { id: 'age', label: sq.modeAge },
+  ];
+
+  const pitchHeaderTitle =
+    pitchBadgeMode === 'rating'
+      ? sq.modeSeasonStats
+      : pitchBadgeMode === 'stamina'
+      ? sq.pitchTitleStamina
+      : pitchBadgeMode === 'country'
+      ? sq.pitchTitleCountry
+      : pitchBadgeMode === 'age'
+      ? sq.pitchTitleAge
+      : sq.pitchTitle;
+
+  const renderStatusBadge = (
+    p: Player,
+    isForeign: boolean,
+    isLeagueRegistered: boolean
+  ) => (
+    <div className="inline-flex items-center justify-end gap-1 flex-wrap">
+      {p.injuryWeeks > 0 ? (
+        <span className="text-[11px] font-mono px-2 py-0.5 bg-[#FEE2E2] text-[#DC2626] dark:bg-red-950/70 dark:text-red-300 font-bold">
+          {sq.injuredBadge} ({p.injuryWeeks}
+          {sq.wkShort})
+        </span>
+      ) : p.suspendedMatches > 0 ? (
+        <span className="text-[11px] font-mono px-2 py-0.5 bg-[#FEF3C7] text-[#B45309] dark:bg-amber-950/70 dark:text-amber-300 font-bold">
+          {sq.suspendedBadge}
+        </span>
+      ) : null}
+
+      {isForeign && !isLeagueRegistered ? (
+        windowOpen ? (
+          <button
+            type="button"
+            onClick={() => handleToggleReg(p.id)}
+            className="text-[11px] font-mono px-2 py-0.5 border border-amber-500 text-amber-800 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 font-bold cursor-pointer"
+          >
+            {sq.registerBtn}
+          </button>
+        ) : (
+          <span className="text-[11px] font-mono px-2 py-0.5 bg-[#F1F5F9] text-[#475569] border border-[#CBD5E1] dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700 font-semibold">
+            {sq.unregistered}
+          </span>
+        )
+      ) : isForeign && isLeagueRegistered && windowOpen ? (
+        <button
+          type="button"
+          onClick={() => handleToggleReg(p.id)}
+          className="text-[11px] font-mono px-2 py-0.5 bg-[#ECFDF5] text-[#059669] border border-emerald-200 hover:bg-red-50 hover:text-red-700 hover:border-red-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800 font-bold cursor-pointer"
+        >
+          ✓ {sq.registered}
+        </button>
+      ) : p.injuryWeeks === 0 && p.suspendedMatches === 0 ? (
+        <span className="inline-flex items-center gap-1 text-[11px] font-mono px-2 py-0.5 bg-[#ECFDF5] text-[#059669] dark:bg-emerald-950/50 dark:text-emerald-300 font-bold">
+          <Check className="w-3 h-3 shrink-0" />
+          <span>{sq.fitOk}</span>
+        </span>
+      ) : null}
+    </div>
+  );
+
   return (
-    <div className="space-y-3 sm:space-y-5">
+    <div className="space-y-4 sm:space-y-5">
+      {/* Minimum Squad Size Warning */}
       {squadBelowMin && (
-        <div className="bg-red-50 dark:bg-red-950/50 border-l-4 border-l-red-600 rounded-r-xl sm:rounded-none px-3.5 py-2.5 text-xs font-semibold text-red-900 dark:text-red-100">
-          Jumlah skuad di bawah batas minimal kompetisi ({squad.length} / min. {MIN_SQUAD_SIZE}{' '}
-          pemain). Rekrut Free Agent atau promosikan pemain akademi sebelum bertanding!
+        <div
+          role="alert"
+          className="bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-800 border-l-4 border-l-red-600 px-4 py-3 text-xs font-semibold text-red-950 dark:text-red-100"
+        >
+          {sq.squadShortageAlert
+            .replace('{current}', String(squad.length))
+            .replace('{min}', String(MIN_SQUAD_SIZE))}
         </div>
       )}
-      {/* Compact Game HUD Summary Strip */}
-      <section className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-2.5 sm:p-3.5">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Skuad</div>
-          <div className="mt-0.5 flex items-baseline gap-1.5">
-            <span
-              className={`text-lg sm:text-xl font-mono font-black tabular-nums ${
-                squadBelowMin ? 'text-red-600' : ''
-              }`}
-            >
-              {squad.length}
-            </span>
-            <span className="text-[10px] font-mono text-zinc-500">min.{MIN_SQUAD_SIZE}</span>
-          </div>
-          <div className="text-[10px] font-mono text-zinc-400 truncate">
-            {expiringCount > 0 ? (
-              <span className="text-amber-600 font-bold">{expiringCount} habis kontrak</span>
-            ) : (
-              'Kontrak aman'
-            )}
-          </div>
-        </div>
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-2.5 sm:p-3.5">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">OVR XI</div>
-          <div className="mt-0.5 flex items-baseline gap-1.5">
-            <span className="text-lg sm:text-xl font-mono font-black tabular-nums">{xiStats.xiOvr}</span>
-            <span className="text-[10px] sm:text-[11px] font-mono text-zinc-500">
-              Eff <strong className="text-emerald-600 dark:text-emerald-400">{xiStats.xiEff}</strong>
-            </span>
-          </div>
-          <div className="text-[10px] font-mono text-zinc-400 truncate">
-            {xiStats.outOfPos === 0 ? (
-              <span className="text-emerald-600 dark:text-emerald-400">Posisi ideal</span>
-            ) : (
-              <span className="text-red-600 font-bold">{xiStats.outOfPos} salah posisi</span>
-            )}
-          </div>
-        </div>
 
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-2.5 sm:p-3.5">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Stamina XI</div>
-          <div className="mt-0.5 flex items-baseline gap-1.5">
-            <span
-              className={`text-lg sm:text-xl font-mono font-black tabular-nums ${
-                xiStats.avgStamina < 65 ? 'text-red-600' : 'text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              {xiStats.avgStamina}%
-            </span>
-            {xiStats.avgStamina < 65 && (
-              <span className="text-[10px] font-mono text-red-600 font-bold">Lelah</span>
-            )}
-          </div>
-          <div className="text-[10px] font-mono text-zinc-400 truncate">
-            {isNextMatchAfc ? (
-              <span className="text-sky-500 font-bold">AFC: Asing Bebas</span>
-            ) : (
-              <>
-                Asing {registeredForeignIds.length}/{foreignLimit} • XI {foreignInXI}/{fRules.maxOnPitch}
-              </>
-            )}
-          </div>
-        </div>
+      {/* 5 Focused Single-Context KPI Cards */}
+      <SquadKpiStrip
+        language={language}
+        currency={currency}
+        squadCount={squad.length}
+        expiringCount={expiringCount}
+        xiOvr={xiStats.xiOvr}
+        xiEff={xiStats.xiEff}
+        avgStamina={xiStats.avgStamina}
+        tiredCount={xiStats.tiredXi}
+        outOfPos={xiStats.outOfPos}
+        totalMarketValue={totalMarketValue}
+        totalWeeklyWages={totalWeeklyWages}
+        atkAvg={xiStats.atkAvg}
+        midAvg={xiStats.midAvg}
+        defAvg={xiStats.defAvg}
+      />
 
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-2.5 sm:p-3.5">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Nilai Skuad</div>
-          <div className="mt-0.5 text-base sm:text-xl font-mono font-black tabular-nums truncate">
-            {formatMoney(totalMarketValue, currency)}
-          </div>
-          <div className="text-[10px] font-mono text-zinc-400 truncate">
-            {totalForeignInSquad} pemain asing
-          </div>
-        </div>
+      {/* Tactics Control Bar (Formation + Mentality + Trade-Off Hint + Auto-Pick) */}
+      <SquadTacticsBar
+        language={language}
+        formation={userClub.tactics.formation}
+        mentality={userClub.tactics.mentality}
+        autoPickMode={autoPickMode}
+        onSelectFormation={(fid) => {
+          setUserFormation(fid);
+          setSelectedSlotKey(null);
+        }}
+        onSelectMentality={setUserMentality}
+        onChangeAutoPickMode={(mode) => handleApplyAutoPick(mode)}
+        onApplyAutoPick={() => handleApplyAutoPick()}
+      />
 
-        <div className="hidden lg:block bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-3.5">
-          <div className="text-[10px] font-mono uppercase text-zinc-500">Kesesuaian Posisi</div>
-          <div className="mt-0.5 text-sm font-mono font-bold">
-            {xiStats.outOfPos === 0 ? (
-              <span className="text-emerald-600 dark:text-emerald-400">Semua Sesuai Posisi</span>
-            ) : (
-              <span className="text-red-600">{xiStats.outOfPos} Pemain di Luar Posisi Alami</span>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Top Tactic Control Bar + Auto-Pick Preset Selector */}
-      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-            {/* Formation (horizontal scroll on mobile) */}
-            <div className="min-w-0">
-              <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                {t.squad.formation}
-              </div>
-              <div className="flex gap-1 overflow-x-auto no-scrollbar pb-0.5">
-                {FORMATION_IDS.map((fid: FormationId) => (
-                  <button
-                    key={fid}
-                    onClick={() => {
-                      setUserFormation(fid);
-                      setSelectedSlotKey(null);
-                    }}
-                    className={`px-2.5 py-1.5 rounded-lg sm:rounded-none text-xs font-mono font-bold border shrink-0 transition-colors cursor-pointer ${
-                      userClub.tactics.formation === fid
-                        ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white'
-                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    {fid}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Mentality */}
-            <div>
-              <div className="text-[10px] font-mono uppercase text-zinc-500 mb-1">
-                {t.squad.mentality}
-              </div>
-              <div className="grid grid-cols-3 sm:flex gap-1">
-                {mentalities.map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => setUserMentality(m.id)}
-                    className={`px-2.5 py-1.5 rounded-lg sm:rounded-none text-xs font-semibold border transition-colors cursor-pointer ${
-                      userClub.tactics.mentality === m.id
-                        ? 'bg-emerald-600 text-white border-emerald-600'
-                        : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Configurable Auto-Pick Best XI */}
-          <div className="flex items-stretch gap-1.5 pt-2 border-t border-zinc-100 dark:border-zinc-800 lg:border-t-0 lg:pt-0">
-            <select
-              value={autoPickMode}
-              onChange={(e) => {
-                const next = e.target.value as AutoPickMode;
-                setAutoPickMode(next);
-                autoPickUserLineup(next);
-                setSelectedSlotKey(null);
-                const opt = AUTO_PICK_OPTIONS.find((o) => o.id === next);
-                showBroadcastToast({
-                  title: 'Starting XI Diperbarui',
-                  message: `Auto XI diterapkan (${opt?.label ?? next}).`,
-                  tone: 'info',
-                  accentColor: userClub.primaryColor,
-                });
-              }}
-              aria-label="Kriteria XI Terbaik Otomatis"
-              className="flex-1 lg:flex-none px-2.5 py-2 rounded-xl sm:rounded-none text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-            >
-              {AUTO_PICK_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  Auto XI: {opt.label}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => {
-                autoPickUserLineup(autoPickMode);
-                setSelectedSlotKey(null);
-                const opt = AUTO_PICK_OPTIONS.find((o) => o.id === autoPickMode);
-                showBroadcastToast({
-                  title: 'Starting XI Diperbarui',
-                  message: `Auto XI diterapkan (${opt?.label ?? autoPickMode}).`,
-                  tone: 'info',
-                  accentColor: userClub.primaryColor,
-                });
-              }}
-              className="px-3.5 py-2 rounded-xl sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Terapkan</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* Mobile Game Segmented Switcher: Pitch vs Squad List */}
-      <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-zinc-200/80 dark:bg-zinc-900 p-1 rounded-xl">
+      {/* Mobile Segmented Switcher: Pitch vs Squad List (< 768px) */}
+      <div className="md:hidden grid grid-cols-2 gap-1 bg-slate-200/90 dark:bg-zinc-900 p-1">
         <button
+          type="button"
           onClick={() => setMobilePane('pitch')}
-          className={`py-2 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+          className={`min-h-[40px] py-2 text-xs font-black transition-colors cursor-pointer ${
             mobilePane === 'pitch'
-              ? 'bg-white dark:bg-[#1B222C] text-zinc-950 dark:text-white shadow-xs'
-              : 'text-zinc-500 dark:text-zinc-400'
+              ? 'bg-white dark:bg-[#1B222C] text-[#0F172A] dark:text-white shadow-xs'
+              : 'text-[#475569] dark:text-zinc-400'
           }`}
         >
-          Lapangan ({userClub.tactics.formation})
+          {sq.tabPitch} ({userClub.tactics.formation})
         </button>
         <button
+          type="button"
           onClick={() => setMobilePane('squad')}
-          className={`py-2 rounded-lg text-xs font-black transition-colors cursor-pointer ${
+          className={`min-h-[40px] py-2 text-xs font-black transition-colors cursor-pointer ${
             mobilePane === 'squad'
-              ? 'bg-white dark:bg-[#1B222C] text-zinc-950 dark:text-white shadow-xs'
-              : 'text-zinc-500 dark:text-zinc-400'
+              ? 'bg-white dark:bg-[#1B222C] text-[#0F172A] dark:text-white shadow-xs'
+              : 'text-[#475569] dark:text-zinc-400'
           }`}
         >
-          Daftar Skuad ({squad.length})
-          {selectedSlotDef ? ` • Tukar ${selectedSlotDef.position}` : ''}
+          {sq.tabSquadList} ({squad.length})
+          {selectedSlotDef ? ` • ${sq.swapSlot} ${selectedSlotDef.position}` : ''}
         </button>
       </div>
 
-      {/* Main Split: Compact FotMob-Style Drag & Drop Tactical Pitch + Sortable Squad Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-        {/* Interactive Drag & Drop Pitch */}
+      {/* Main Split: Sticky Left Pitch (>=1280px) + Right Squad Table */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left: Interactive Drag & Drop Pitch (Sticky on Desktop) */}
         <section
-          className={`lg:col-span-5 xl:col-span-4 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none p-3 sm:p-4 space-y-3 ${
-            mobilePane === 'squad' ? 'hidden lg:block' : 'block'
+          className={`xl:col-span-4 xl:sticky xl:top-20 self-start bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3.5 ${
+            mobilePane === 'squad' ? 'hidden md:block' : 'block'
           }`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-                {t.squad.pitchTitle} ({userClub.tactics.formation})
-              </h2>
-            </div>
+            <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-zinc-100">
+              {sq.pitchTitle} ({userClub.tactics.formation})
+            </h2>
             {selectedSlotDef && (
               <button
+                type="button"
                 onClick={() => setSelectedSlotKey(null)}
-                className="text-xs font-semibold text-red-600 flex items-center gap-1 cursor-pointer"
+                className="text-xs font-bold text-red-700 dark:text-red-400 inline-flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
-                {t.squad.cancelSelect}
+                <span>{sq.cancelSelect}</span>
               </button>
             )}
           </div>
 
+          {/* Pitch Badge Mode Switcher */}
           <div className="flex justify-center">
-            <div className="inline-flex border border-zinc-200 dark:border-zinc-700">
-              {(
-                [
-                  { id: 'rating', label: 'Statistik Musim' },
-                  { id: 'ovr', label: 'OVR' },
-                  { id: 'country', label: 'Negara' },
-                  { id: 'age', label: 'Umur' },
-                ] as { id: PitchBadgeMode; label: string }[]
-              ).map((opt, idx) => (
+            <div className="inline-flex flex-wrap border border-[#CBD5E1] dark:border-zinc-700">
+              {pitchModeTabs.map((opt, idx) => (
                 <button
                   key={opt.id}
+                  type="button"
                   onClick={() => setPitchBadgeMode(opt.id)}
-                  className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                    idx > 0 ? 'border-l border-zinc-200 dark:border-zinc-700' : ''
+                  className={`px-2.5 py-1 text-[11px] font-bold transition-colors cursor-pointer ${
+                    idx > 0 ? 'border-l border-[#CBD5E1] dark:border-zinc-700' : ''
                   } ${
                     pitchBadgeMode === opt.id
-                      ? 'bg-emerald-600 text-white'
-                      : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                      ? 'bg-[#059669] text-white'
+                      : 'text-[#0F172A] dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800'
                   }`}
                 >
                   {opt.label}
@@ -616,20 +633,14 @@ export function SquadTacticsView() {
 
           <FormationPitchCard
             formation={userClub.tactics.formation}
+            language={language}
             clubColor={userClub.primaryColor}
-            headerTitle={
-              pitchBadgeMode === 'rating'
-                ? 'Statistik musim'
-                : pitchBadgeMode === 'ovr'
-                ? t.squad.pitchTitle
-                : pitchBadgeMode === 'country'
-                ? 'Asal Negara XI'
-                : 'Usia Skuad XI'
-            }
-            headerRight={`${userClub.tactics.formation} • Eff ${xiStats.xiEff}`}
+            headerTitle={pitchHeaderTitle}
+            headerRight={`${userClub.tactics.formation} • ${sq.effShort} ${xiStats.xiEff}`}
             interactive
             draggableNodes
             showPositionSubtag
+            showGoalAssistPills={pitchBadgeMode === 'rating'}
             selectedSlotKey={selectedSlotKey}
             dragOverSlotKey={dragOverSlotKey}
             onDragStartSlot={(e, _slotKey, p) => handleDragStartPlayer(e, p.id)}
@@ -645,7 +656,7 @@ export function SquadTacticsView() {
                 setSelectedSlotKey(null);
               } else {
                 setSelectedSlotKey(slotKey);
-                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
                   setMobilePane('squad');
                 }
               }
@@ -657,6 +668,16 @@ export function SquadTacticsView() {
                 return { badgeText: '—', badgeTone: 'neutral' };
               }
               const fitRes = getPositionFit(p, position);
+              if (pitchBadgeMode === 'stamina') {
+                const stm = Math.round(p.stamina);
+                return {
+                  player: p,
+                  badgeText: `${stm}%`,
+                  badgeTone: stm >= 78 ? 'green' : stm >= 65 ? 'orange' : 'red',
+                  fit: fitRes.fit,
+                  lowStamina: p.stamina < 65,
+                };
+              }
               if (pitchBadgeMode === 'country') {
                 return {
                   player: p,
@@ -675,7 +696,7 @@ export function SquadTacticsView() {
               if (pitchBadgeMode === 'age') {
                 return {
                   player: p,
-                  badgeText: `${p.age}th`,
+                  badgeText: `${p.age}${sq.yrShort}`,
                   badgeTone:
                     p.age <= 22 ? 'green' : p.age <= 28 ? 'sky' : p.age <= 32 ? 'orange' : 'red',
                   fit: fitRes.fit,
@@ -690,7 +711,7 @@ export function SquadTacticsView() {
                 const rtg = p.seasonStats.avgRating;
                 return {
                   player: p,
-                  badgeText: rtg.toFixed(2).replace('.', ','),
+                  badgeText: rtg.toFixed(1),
                   badgeTone: rtg >= 7.0 ? 'green' : rtg >= 6.45 ? 'orange' : 'red',
                   fit: fitRes.fit,
                   lowStamina: p.stamina < 65,
@@ -720,460 +741,547 @@ export function SquadTacticsView() {
           />
 
           {/* Position Fit Legend */}
-          <div className="flex flex-wrap justify-center gap-3 text-[10px] font-mono text-zinc-500 pt-1">
-            <span className="flex items-center gap-1">
+          <div className="flex flex-wrap justify-center gap-x-3 gap-y-1.5 text-[11px] font-mono text-[#475569] dark:text-zinc-400 pt-1">
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-              {t.squad.fitNatural} (100%)
+              {sq.fitNatural} (100%)
             </span>
-            <span className="flex items-center gap-1">
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block" />
-              {t.squad.fitSecondary} (88-97%)
+              {sq.fitSecondary} (88–97%)
             </span>
-            <span className="flex items-center gap-1">
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block" />
-              {t.squad.fitAdequate} (78-86%)
+              {sq.fitAdequate} (78–86%)
             </span>
-            <span className="flex items-center gap-1">
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
-              {t.squad.fitOut}
+              {sq.fitOut}
             </span>
           </div>
         </section>
 
-        {/* Sortable & Draggable Squad Table (Desktop) + Game Cards (Mobile) */}
+        {/* Right: Sortable & Draggable Squad Table */}
         <section
-          className={`lg:col-span-7 xl:col-span-8 bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-2xl sm:rounded-none overflow-hidden ${
-            mobilePane === 'pitch' ? 'hidden lg:block' : 'block'
+          className={`xl:col-span-8 bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden ${
+            mobilePane === 'pitch' ? 'hidden md:block' : 'block'
           }`}
         >
-          <div className="p-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1 items-center">
-              {['ALL', 'GK', 'DEF', 'MID', 'ATK'].map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setPosFilter(f)}
-                  className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
-                    posFilter === f
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
-                      : 'border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-              {sortKey !== 'default' && (
-                <button
-                  onClick={() => setSortKey('default')}
-                  className="px-2 py-1 text-[10px] font-mono border border-emerald-500 text-emerald-700 dark:text-emerald-300 cursor-pointer"
-                >
-                  Reset Urutan (XI: GK→ST)
-                </button>
-              )}
-              <span className="text-[10px] font-mono px-2 py-1 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300">
-                Pendaftaran Asing: {windowOpen ? 'DIBUKA' : 'TERKUNCI'}
-              </span>
+          {/* Table Header Controls: Position Filters, Search, Foreign Quota & Registration Status */}
+          <div className="p-3.5 border-b border-[#E2E8F0] dark:border-zinc-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Position Filters + Reset */}
+              <div className="flex flex-wrap gap-1 items-center">
+                {(['ALL', 'GK', 'DEF', 'MID', 'ATK'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    aria-pressed={posFilter === f}
+                    onClick={() => setPosFilter(f)}
+                    className={`px-2.5 py-1 text-xs font-mono font-bold border transition-colors cursor-pointer ${
+                      posFilter === f
+                        ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A] dark:border-white'
+                        : 'border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {f === 'ALL' ? sq.filterAll : f}
+                  </button>
+                ))}
+                {sortKey !== 'default' && (
+                  <button
+                    type="button"
+                    onClick={() => setSortKey('default')}
+                    className="px-2.5 py-1 text-[11px] font-mono font-bold border border-emerald-600 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                  >
+                    {sq.resetSort}
+                  </button>
+                )}
+              </div>
+
+              {/* Search Input */}
+              <div className="relative w-full sm:w-48">
+                <Search className="w-3.5 h-3.5 text-[#475569] dark:text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={sq.searchPlaceholder}
+                  aria-label={sq.searchPlaceholder}
+                  className="w-full pl-8 pr-7 py-1.5 text-xs bg-slate-50 dark:bg-[#0B0D10] border border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-100 placeholder:text-[#64748B]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={sq.cancelSelect}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#0F172A] dark:text-zinc-400 dark:hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
 
-            {regMsg && (
-              <div className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                {regMsg}
+            {/* Foreign Registration Context Strip (Co-located in Squad Table header) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+              <div className="flex flex-wrap items-center gap-2">
+                {isNextMatchContinental ? (
+                  <span className="px-2 py-0.5 bg-sky-50 text-sky-800 border border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800 font-bold">
+                    {sq.continentalUnlimited}
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 bg-slate-100 text-[#0F172A] border border-[#E2E8F0] dark:bg-zinc-800 dark:text-zinc-200 dark:border-zinc-700 font-bold tabular-nums">
+                    {sq.foreignQuota}: {registeredForeignIds.length}/{foreignLimit} • XI{' '}
+                    {foreignInXI}/{fRules.maxOnPitch}
+                  </span>
+                )}
+                <span
+                  className={`px-2 py-0.5 border font-bold ${
+                    windowOpen
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-[#F1F5F9] text-[#475569] border-[#CBD5E1] dark:bg-zinc-800 dark:text-zinc-300 dark:border-zinc-700'
+                  }`}
+                >
+                  {sq.foreignReg}: {windowOpen ? sq.regOpen : sq.regLocked}
+                </span>
               </div>
-            )}
 
+              {regMsg && (
+                <div className="font-bold text-emerald-700 dark:text-emerald-400">{regMsg}</div>
+              )}
+            </div>
+
+            {/* Swap Slot Active Banner */}
             {selectedSlotDef && (
-              <div className="text-xs font-mono bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 px-2.5 py-1 font-bold">
-                {t.squad.selectedSlot}: {selectedSlotDef.position} ({selectedSlotDef.slotKey})
+              <div className="px-3 py-2 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700 flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-amber-950 dark:text-amber-200">
+                  {sq.swapBanner.replace('{pos}', `${selectedSlotDef.position} (${selectedSlotDef.slotKey})`)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSlotKey(null)}
+                  className="px-2 py-1 text-[11px] font-bold bg-amber-200/80 hover:bg-amber-300 text-amber-950 dark:bg-amber-900 dark:text-amber-100 shrink-0 cursor-pointer"
+                >
+                  {sq.cancelSelect}
+                </button>
               </div>
             )}
 
             {/* Mobile Sort-By Bar */}
             <div className="md:hidden flex items-center gap-2 pt-1 w-full">
               <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                <span className="text-[10px] font-mono uppercase text-zinc-500 shrink-0">
-                  Urutkan:
+                <span className="text-[11px] font-mono uppercase text-[#475569] dark:text-zinc-400 shrink-0">
+                  {sq.sortBy}:
                 </span>
                 <select
                   value={sortKey}
                   onChange={(e) => {
                     const next = e.target.value as SortKey;
                     setSortKey(next);
-                    setSortDir(next === 'name' || next === 'position' || next === 'age' ? 'asc' : 'desc');
+                    setSortDir(
+                      next === 'name' || next === 'position' || next === 'age' ? 'asc' : 'desc'
+                    );
                   }}
-                  aria-label="Urutkan daftar skuad"
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-zinc-50 dark:bg-[#0B0D10] border border-zinc-200 dark:border-zinc-700"
+                  aria-label={sq.sortBy}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs font-bold bg-slate-50 dark:bg-[#0B0D10] border border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-100"
                 >
-                  <option value="default">Default (XI → Cadangan)</option>
-                  <option value="overall">OVR</option>
-                  <option value="age">Umur</option>
-                  <option value="marketValue">Market Value (MV)</option>
-                  <option value="wage">Gaji / Minggu</option>
-                  <option value="stamina">Stamina</option>
-                  <option value="appearances">Main (Starter/Cadangan)</option>
-                  <option value="contractYears">Sisa Kontrak</option>
-                  <option value="rating">Rating Musim</option>
-                  <option value="adaptability">Adaptabilitas</option>
-                  <option value="position">Posisi</option>
-                  <option value="name">Nama</option>
+                  <option value="default">{sq.sortDefault}</option>
+                  <option value="overall">{sq.ovr}</option>
+                  <option value="age">{sq.age}</option>
+                  <option value="marketValue">{sq.value}</option>
+                  <option value="wage">{sq.wage}</option>
+                  <option value="stamina">{sq.stamina}</option>
+                  <option value="appearances">{sq.appsShort}</option>
+                  <option value="contractYears">{sq.contractShort}</option>
+                  <option value="rating">{sq.modeSeasonStats}</option>
+                  <option value="adaptability">{sq.adapt}</option>
+                  <option value="position">{sq.pos}</option>
+                  <option value="name">{sq.player}</option>
                 </select>
               </div>
               {sortKey !== 'default' && (
                 <button
                   type="button"
-                  onClick={() => setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-                  className="px-2.5 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-[#0B0D10] text-xs font-mono font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  onClick={() => setSortDir((dir) => (dir === 'desc' ? 'asc' : 'desc'))}
+                  className="px-2.5 py-1.5 border border-[#CBD5E1] dark:border-zinc-700 bg-slate-50 dark:bg-[#0B0D10] text-xs font-mono font-bold text-[#0F172A] dark:text-zinc-100 inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <ArrowUpDown className="w-3 h-3" />
-                  {sortDir === 'desc' ? 'Tinggi ↓' : 'Rendah ↑'}
+                  <span>{sortDir === 'desc' ? sq.sortDesc : sq.sortAsc}</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* Mobile Game-Style Player Cards */}
-          <div className="md:hidden divide-y divide-zinc-100 dark:divide-zinc-800/80">
-            {filteredAndSortedSquad.map((p) => {
+          {/* Mobile Player Cards (< 768px) with Section Dividers */}
+          <div className="md:hidden divide-y divide-slate-100 dark:divide-zinc-800/80">
+            {filteredAndSortedSquad.map((p, idx) => {
+              const group = getGroupKey(p);
+              const prevGroup = idx > 0 ? getGroupKey(filteredAndSortedSquad[idx - 1]) : null;
+              const renderDivider = showGroupDividers && group !== prevGroup;
+
               const slotKey = starterSlotByPlayerId.get(p.id);
               const isBench = benchSet.has(p.id);
               const isForeign = isForeignPlayer(p.nationality, userClub.leagueId);
               const isLeagueRegistered = !isForeign || regForeignSet.has(p.id);
-              const isRegistered = isNextMatchAfc || isLeagueRegistered;
+              const isRegistered = isNextMatchContinental || isLeagueRegistered;
               const canPlay = p.injuryWeeks === 0 && p.suspendedMatches === 0 && isRegistered;
               const previewFit = selectedSlotDef ? getPositionFit(p, selectedSlotDef.position) : null;
-
-              const sortedStatPill: { label: string; value: string } | null = (() => {
-                switch (sortKey) {
-                  case 'marketValue':
-                    return { label: 'MV', value: formatMoney(p.marketValue, currency) };
-                  case 'age':
-                    return { label: 'UMUR', value: `${p.age} th` };
-                  case 'wage':
-                    return { label: 'GAJI', value: `${formatMoney(p.wage, currency)}/mgg` };
-                  case 'overall':
-                    return { label: 'OVR', value: String(p.overall) };
-                  case 'stamina':
-                    return { label: 'STM', value: `${Math.round(p.stamina)}%` };
-                  case 'appearances':
-                    return {
-                      label: 'MAIN',
-                      value: `${p.seasonStats.starts ?? p.seasonStats.appearances}/${p.seasonStats.subAppearances ?? 0}`,
-                    };
-                  case 'contractYears':
-                    return { label: 'KONTRAK', value: `${p.contractYears} thn` };
-                  case 'rating':
-                    return {
-                      label: 'RTG',
-                      value: p.seasonStats.avgRating > 0 ? p.seasonStats.avgRating.toFixed(1) : '—',
-                    };
-                  case 'adaptability':
-                    return { label: 'ADP', value: String(p.adaptability) };
-                  case 'position':
-                    return { label: 'POS', value: p.position };
-                  default:
-                    return null;
-                }
-              })();
+              const previewEff = selectedSlotDef
+                ? Math.round(getEffectiveSlotRating(p, selectedSlotDef.position))
+                : null;
+              const isGoodFitHighlight =
+                Boolean(selectedSlotDef) &&
+                canPlay &&
+                (previewFit?.fit === 'NATURAL' || previewFit?.fit === 'SECONDARY');
 
               return (
-                <div
-                  key={p.id}
-                  className={`p-3 flex items-center justify-between gap-2 ${
-                    slotKey ? 'bg-emerald-50/40 dark:bg-emerald-950/15' : ''
-                  } ${!canPlay ? 'opacity-65' : ''}`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setInspectPlayerId(p.id)}
-                    className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                <Fragment key={p.id}>
+                  {renderDivider && (
+                    <div className="px-3.5 py-2 bg-[#F8FAFC] dark:bg-[#0F1319] border-y border-[#E2E8F0] dark:border-zinc-800 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#475569] dark:text-zinc-400">
+                      {getGroupTitle(group)}
+                    </div>
+                  )}
+                  <div
+                    className={`p-3 flex items-center justify-between gap-2 transition-colors ${
+                      isGoodFitHighlight
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                        : slotKey
+                        ? 'bg-emerald-50/30 dark:bg-emerald-950/15'
+                        : ''
+                    }`}
                   >
-                    <div className="w-10 h-10 rounded-xl bg-zinc-950 dark:bg-zinc-800 text-white flex flex-col items-center justify-center shrink-0">
-                      <span className="text-sm font-mono font-black leading-none">{p.overall}</span>
-                      <span className="text-[8px] font-mono uppercase text-zinc-400 mt-0.5">
-                        {p.position}
-                      </span>
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <CountryFlag code={p.nationality} size="xs" />
-                        <span className="text-xs font-bold truncate">{p.name}</span>
-                        <span
-                          className={`text-[9px] font-mono font-bold px-1 py-0.5 rounded shrink-0 ${
-                            slotKey
-                              ? 'bg-emerald-600 text-white'
-                              : isBench
-                              ? 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                              : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-400'
-                          }`}
-                        >
-                          {slotKey ? 'XI' : isBench ? 'CDG' : 'RES'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 mt-1 text-[10px] font-mono text-zinc-500 flex-wrap">
-                        <span>{p.age}th</span>
-                        <span
-                          className={
-                            p.stamina < 60
-                              ? 'text-red-600 font-bold'
-                              : p.stamina < 75
-                              ? 'text-amber-600'
-                              : 'text-emerald-600 dark:text-emerald-400'
-                          }
-                        >
-                          STM {Math.round(p.stamina)}%
-                        </span>
-                        <span className={p.contractYears <= 1 ? 'text-red-600 font-bold' : ''}>
-                          {p.contractYears}thn
-                        </span>
-                        <span
-                          title="Starter / Dari Cadangan"
-                          className="text-zinc-700 dark:text-zinc-300 font-semibold"
-                        >
-                          {p.seasonStats.starts ?? p.seasonStats.appearances}/
-                          {p.seasonStats.subAppearances ?? 0}
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-
-                  <div className="shrink-0 flex items-center gap-1.5">
-                    {sortedStatPill && !selectedSlotDef && (
-                      <div className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-right">
-                        <div className="text-[8px] font-mono uppercase text-emerald-700 dark:text-emerald-400 leading-none">
-                          {sortedStatPill.label}
-                        </div>
-                        <div className="text-[11px] font-mono font-black tabular-nums text-emerald-900 dark:text-emerald-200 leading-tight">
-                          {sortedStatPill.value}
-                        </div>
-                      </div>
-                    )}
-                    {selectedSlotDef ? (
-                      <button
-                        onClick={() => handleAssign(p.id)}
-                        disabled={!canPlay}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-[11px] font-mono font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    <button
+                      type="button"
+                      onClick={() => openPlayerProfile(p.id)}
+                      className="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <div
+                        className={`w-10 h-10 flex flex-col items-center justify-center shrink-0 ${
+                          canPlay
+                            ? 'bg-[#0F172A] dark:bg-zinc-800 text-white'
+                            : 'bg-slate-200 dark:bg-zinc-800/80 text-[#475569] dark:text-zinc-400'
+                        }`}
                       >
-                        <RefreshCw className="w-3 h-3" />
-                        {Math.round((previewFit?.multiplier ?? 1) * 100)}%
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-1">
-                        {p.injuryWeeks > 0 ? (
-                          <span className="text-[10px] font-mono px-1.5 py-1 rounded bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
-                            Cedera ({p.injuryWeeks}m)
-                          </span>
-                        ) : p.suspendedMatches > 0 ? (
-                          <span className="text-[10px] font-mono px-1.5 py-1 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
-                            Skors
-                          </span>
-                        ) : null}
-                        {isForeign && !isLeagueRegistered ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleReg(p.id)}
-                            disabled={!windowOpen}
-                            className="text-[10px] font-mono px-2 py-1 rounded border border-amber-500 text-amber-700 dark:text-amber-300 font-bold cursor-pointer disabled:opacity-50"
-                          >
-                            {windowOpen ? '+ Daftar' : 'Non-Reg'}
-                          </button>
-                        ) : isForeign && isLeagueRegistered && windowOpen ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleReg(p.id)}
-                            className="text-[10px] font-mono px-2 py-1 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 active:bg-red-100 active:text-red-700 font-bold cursor-pointer"
-                            title="Ketuk untuk mencabut pendaftaran pemain asing ini"
-                          >
-                            ✓ Terdaftar
-                          </button>
-                        ) : p.injuryWeeks === 0 && p.suspendedMatches === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => setInspectPlayerId(p.id)}
-                            className="px-2.5 py-1 rounded-lg border border-zinc-200 dark:border-zinc-700 text-[10px] font-bold cursor-pointer"
-                          >
-                            Profil
-                          </button>
-                        ) : null}
+                        <span className="text-sm font-mono font-black leading-none tabular-nums">
+                          {p.overall}
+                        </span>
+                        <span className="text-[9px] font-mono uppercase opacity-80 mt-0.5">
+                          {p.position}
+                        </span>
                       </div>
-                    )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <CountryFlag code={p.nationality} size="xs" />
+                          <span
+                            className={`text-xs font-bold truncate ${
+                              canPlay
+                                ? 'text-[#0F172A] dark:text-white'
+                                : 'text-[#64748B] dark:text-zinc-400'
+                            }`}
+                          >
+                            {p.name}
+                          </span>
+                          <span
+                            className={`text-[9px] font-mono font-bold px-1 py-0.5 shrink-0 ${
+                              slotKey
+                                ? 'bg-[#059669] text-white'
+                                : isBench
+                                ? 'bg-slate-200 dark:bg-zinc-700 text-[#0F172A] dark:text-zinc-100'
+                                : 'bg-slate-100 dark:bg-zinc-800 text-[#475569] dark:text-zinc-400'
+                            }`}
+                          >
+                            {slotKey ? 'XI' : isBench ? sq.badgeSub : sq.badgeRes}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 mt-1 text-[11px] font-mono text-[#475569] dark:text-zinc-400 flex-wrap tabular-nums">
+                          <span>
+                            {p.age}
+                            {sq.yrShort}
+                          </span>
+                          <span
+                            className={
+                              p.stamina < 60
+                                ? 'text-red-700 dark:text-red-400 font-bold'
+                                : p.stamina < 75
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                            }
+                          >
+                            {Math.round(p.stamina)}%
+                          </span>
+                          <span
+                            className={
+                              p.contractYears <= 1
+                                ? 'text-red-700 dark:text-red-400 font-bold'
+                                : ''
+                            }
+                          >
+                            {p.contractYears} {sq.yrShort}
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+
+                    <div className="shrink-0">
+                      {selectedSlotDef ? (
+                        <button
+                          type="button"
+                          onClick={() => handleAssign(p.id)}
+                          disabled={!canPlay}
+                          className="min-h-[36px] px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white text-xs font-mono font-black inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>
+                            {previewEff} • {Math.round((previewFit?.multiplier ?? 1) * 100)}%
+                          </span>
+                        </button>
+                      ) : (
+                        renderStatusBadge(p, isForeign, isLeagueRegistered)
+                      )}
+                    </div>
                   </div>
-                </div>
+                </Fragment>
               );
             })}
           </div>
 
+          {/* Desktop & Tablet Sortable Table (>= 768px) with Section Dividers */}
           <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
-                  <SquadSortHeader label={t.squad.player} k="name" activeSortKey={sortKey} onToggleSort={handleToggleSort} align="left" extraCls="pl-3" />
-                  <SquadSortHeader label={t.squad.pos} k="position" activeSortKey={sortKey} onToggleSort={handleToggleSort} align="left" />
-                  <th className="py-2 px-1.5 text-left hidden xl:table-cell">{t.squad.secPos}</th>
-                  <SquadSortHeader label={t.squad.ovr} k="overall" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
-                  <SquadSortHeader label={t.squad.stamina} k="stamina" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
-                  <SquadSortHeader label={language === 'en' ? 'Apps' : 'Main'} k="appearances" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
-                  <SquadSortHeader label={language === 'en' ? 'Contract' : 'Kontrak'} k="contractYears" activeSortKey={sortKey} onToggleSort={handleToggleSort} />
-                  <SquadSortHeader label={t.squad.value} k="marketValue" activeSortKey={sortKey} onToggleSort={handleToggleSort} extraCls="hidden sm:table-cell" />
-                  <SquadSortHeader label="Rtg" k="rating" activeSortKey={sortKey} onToggleSort={handleToggleSort} extraCls="hidden md:table-cell" />
-                  <th className="py-2 pl-1.5 pr-3 text-right">{t.squad.status}</th>
+                <tr className="border-b border-[#E2E8F0] dark:border-zinc-800 bg-slate-50/70 dark:bg-[#0F1319] text-[10px] font-mono uppercase text-[#475569] dark:text-zinc-400">
+                  <SquadSortHeader
+                    label={sq.player}
+                    k="name"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                    align="left"
+                    extraCls="pl-3"
+                  />
+                  <SquadSortHeader
+                    label={sq.pos}
+                    k="position"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                    align="left"
+                  />
+                  <th className="py-2.5 px-1.5 text-left hidden 2xl:table-cell">{sq.secPos}</th>
+                  <SquadSortHeader
+                    label={sq.ovr}
+                    k="overall"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                  />
+                  <SquadSortHeader
+                    label={sq.stamina}
+                    k="stamina"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                  />
+                  <SquadSortHeader
+                    label={sq.appsShort}
+                    k="appearances"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                  />
+                  <SquadSortHeader
+                    label={sq.contractShort}
+                    k="contractYears"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                  />
+                  <SquadSortHeader
+                    label={sq.value}
+                    k="marketValue"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                    extraCls="hidden sm:table-cell"
+                  />
+                  <SquadSortHeader
+                    label={sq.rtgShort}
+                    k="rating"
+                    activeSortKey={sortKey}
+                    onToggleSort={handleToggleSort}
+                    extraCls="hidden lg:table-cell"
+                  />
+                  <th className="py-2.5 pl-1.5 pr-3 text-right">{sq.status}</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredAndSortedSquad.map((p) => {
+                {filteredAndSortedSquad.map((p, idx) => {
+                  const group = getGroupKey(p);
+                  const prevGroup = idx > 0 ? getGroupKey(filteredAndSortedSquad[idx - 1]) : null;
+                  const renderDivider = showGroupDividers && group !== prevGroup;
+
                   const slotKey = starterSlotByPlayerId.get(p.id);
                   const isBench = benchSet.has(p.id);
                   const isForeign = isForeignPlayer(p.nationality, userClub.leagueId);
                   const isLeagueRegistered = !isForeign || regForeignSet.has(p.id);
-                  const isRegistered = isNextMatchAfc || isLeagueRegistered;
+                  const isRegistered = isNextMatchContinental || isLeagueRegistered;
                   const canPlay = p.injuryWeeks === 0 && p.suspendedMatches === 0 && isRegistered;
                   const previewFit = selectedSlotDef
                     ? getPositionFit(p, selectedSlotDef.position)
                     : null;
+                  const previewEff = selectedSlotDef
+                    ? Math.round(getEffectiveSlotRating(p, selectedSlotDef.position))
+                    : null;
+                  const isGoodFitHighlight =
+                    Boolean(selectedSlotDef) &&
+                    canPlay &&
+                    (previewFit?.fit === 'NATURAL' || previewFit?.fit === 'SECONDARY');
 
                   return (
-                    <tr
-                      key={p.id}
-                      draggable={canPlay}
-                      onDragStart={(e) => canPlay && handleDragStartPlayer(e, p.id)}
-                      className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${
-                        canPlay ? 'cursor-grab active:cursor-grabbing' : 'opacity-65'
-                      } ${slotKey ? 'bg-emerald-50/40 dark:bg-emerald-950/15' : ''}`}
-                    >
-                      <td className="py-2 pl-2.5 pr-1">
-                        <div className="flex items-center gap-1.5">
-                          <GripVertical className="w-3 h-3 text-zinc-300 dark:text-zinc-600 shrink-0" />
-                          <span
-                            className={`text-[9px] font-mono font-bold px-1 py-0.5 shrink-0 ${
-                              slotKey
-                                ? 'bg-emerald-600 text-white'
-                                : isBench
-                                ? 'bg-zinc-200 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200'
-                                : 'text-zinc-400'
-                            }`}
+                    <Fragment key={p.id}>
+                      {renderDivider && (
+                        <tr className="bg-[#F8FAFC] dark:bg-[#0F1319] border-y border-[#E2E8F0] dark:border-zinc-800">
+                          <td
+                            colSpan={10}
+                            className="py-1.5 px-3 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#475569] dark:text-zinc-400"
                           >
-                            {slotKey ? 'XI' : isBench ? 'CDG' : 'RES'}
-                          </span>
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => setInspectPlayerId(p.id)}
-                              className="font-semibold hover:underline text-left flex items-center gap-1.5 cursor-pointer"
+                            {getGroupTitle(group)}
+                          </td>
+                        </tr>
+                      )}
+                      <tr
+                        draggable={canPlay}
+                        onDragStart={(e) => canPlay && handleDragStartPlayer(e, p.id)}
+                        className={`border-b border-slate-100 dark:border-zinc-800/70 last:border-b-0 hover:bg-slate-50 dark:hover:bg-zinc-800/40 transition-colors ${
+                          canPlay ? 'cursor-pointer' : ''
+                        } ${
+                          isGoodFitHighlight
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                            : slotKey
+                            ? 'bg-emerald-50/30 dark:bg-emerald-950/15'
+                            : ''
+                        }`}
+                      >
+                        <td className="py-2.5 pl-2.5 pr-1">
+                          <div className="flex items-center gap-1.5">
+                            <GripVertical
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                canPlay
+                                  ? 'text-slate-400 dark:text-zinc-600 cursor-grab active:cursor-grabbing'
+                                  : 'text-slate-200 dark:text-zinc-800'
+                              }`}
+                            />
+                            <span
+                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 shrink-0 ${
+                                slotKey
+                                  ? 'bg-[#059669] text-white'
+                                  : isBench
+                                  ? 'bg-slate-200 dark:bg-zinc-700 text-[#0F172A] dark:text-zinc-100'
+                                  : 'bg-slate-100 dark:bg-zinc-800 text-[#475569] dark:text-zinc-400'
+                              }`}
                             >
-                              <CountryFlag code={p.nationality} size="sm" />
-                              <span className="truncate max-w-[130px]">{p.name}</span>
-                            </button>
-                            <div className="text-[10px] font-mono text-zinc-400">
-                              {p.age}th • Adp {p.adaptability}
-                              {p.seasonStats.appearances > 0
-                                ? ` • ${p.seasonStats.goals}G ${p.seasonStats.assists}A`
-                                : ''}
+                              {slotKey ? 'XI' : isBench ? sq.badgeSub : sq.badgeRes}
+                            </span>
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openPlayerProfile(p.id)}
+                                className={`font-bold hover:underline text-left flex items-center gap-1.5 cursor-pointer ${
+                                  canPlay
+                                    ? 'text-[#0F172A] dark:text-white'
+                                    : 'text-[#64748B] dark:text-zinc-400'
+                                }`}
+                              >
+                                <CountryFlag code={p.nationality} size="sm" />
+                                <span className="truncate max-w-[140px]">{p.name}</span>
+                              </button>
+                              <div className="text-[11px] font-mono text-[#475569] dark:text-zinc-400 tabular-nums">
+                                {p.age}
+                                {sq.yrShort} • {sq.adpShort} {p.adaptability}
+                                {p.seasonStats.appearances > 0
+                                  ? ` • ${p.seasonStats.goals}G ${p.seasonStats.assists}A`
+                                  : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-2 px-1.5 font-mono font-bold">{p.position}</td>
-                      <td className="py-2 px-1.5 font-mono text-[10px] text-zinc-500 hidden xl:table-cell">
-                        {p.secondaryPositions.length > 0 ? p.secondaryPositions.join(', ') : '—'}
-                      </td>
-                      <td className="py-2 px-1.5 text-right font-mono font-black tabular-nums">
-                        {p.overall}
-                      </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums">
-                        <span
-                          className={
-                            p.stamina < 60
-                              ? 'text-red-600 font-bold'
-                              : p.stamina < 75
-                              ? 'text-amber-600'
-                              : 'text-emerald-600 dark:text-emerald-400'
-                          }
+                        </td>
+                        <td
+                          className={`py-2.5 px-1.5 font-mono font-bold ${
+                            canPlay
+                              ? 'text-[#0F172A] dark:text-zinc-100'
+                              : 'text-[#64748B] dark:text-zinc-400'
+                          }`}
                         >
-                          {Math.round(p.stamina)}%
-                        </span>
-                      </td>
-                      <td
-                        title="Starter / Dari Cadangan"
-                        className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-700 dark:text-zinc-300"
-                      >
-                        <span className="font-bold">
-                          {p.seasonStats.starts ?? p.seasonStats.appearances}
-                        </span>
-                        <span className="text-zinc-400">
-                          /{p.seasonStats.subAppearances ?? 0}
-                        </span>
-                      </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums">
-                        <span
-                          className={
-                            p.contractYears <= 1
-                              ? 'text-red-600 font-black'
-                              : 'text-zinc-500 dark:text-zinc-400'
-                          }
+                          {p.position}
+                        </td>
+                        <td className="py-2.5 px-1.5 font-mono text-[11px] text-[#475569] dark:text-zinc-400 hidden 2xl:table-cell">
+                          {p.secondaryPositions.length > 0 ? p.secondaryPositions.join(', ') : '—'}
+                        </td>
+                        <td
+                          className={`py-2.5 px-1.5 text-right font-mono font-black tabular-nums ${
+                            canPlay
+                              ? 'text-[#0F172A] dark:text-white'
+                              : 'text-[#64748B] dark:text-zinc-400'
+                          }`}
                         >
-                          {p.contractYears} th
-                        </span>
-                      </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums text-zinc-600 dark:text-zinc-300 hidden sm:table-cell">
-                        {formatMoney(p.marketValue, currency)}
-                      </td>
-                      <td className="py-2 px-1.5 text-right font-mono tabular-nums hidden md:table-cell">
-                        {p.seasonStats.avgRating > 0 ? (
-                          <span className="font-bold">{p.seasonStats.avgRating.toFixed(1)}</span>
-                        ) : (
-                          <span className="text-zinc-400">—</span>
-                        )}
-                      </td>
-                      <td className="py-2 pl-1.5 pr-3 text-right">
-                        {selectedSlotDef ? (
-                          <button
-                            onClick={() => handleAssign(p.id)}
-                            disabled={!canPlay}
-                            className="px-2 py-1 bg-zinc-950 dark:bg-emerald-600 text-white text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          {p.overall}
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums">
+                          <span
+                            className={
+                              p.stamina < 60
+                                ? 'text-red-700 dark:text-red-400 font-bold'
+                                : p.stamina < 75
+                                ? 'text-amber-700 dark:text-amber-400 font-semibold'
+                                : 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                            }
                           >
-                            <RefreshCw className="w-2.5 h-2.5" />
-                            {Math.round((previewFit?.multiplier ?? 1) * 100)}%
-                          </button>
-                        ) : (
-                          <div className="inline-flex items-center justify-end gap-1">
-                            {p.injuryWeeks > 0 ? (
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300 font-bold">
-                                {t.squad.injuredBadge} ({p.injuryWeeks}m)
+                            {Math.round(p.stamina)}%
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums text-[#0F172A] dark:text-zinc-200">
+                          <span className="font-bold">
+                            {p.seasonStats.starts ?? p.seasonStats.appearances}
+                          </span>
+                          <span className="text-[#475569] dark:text-zinc-400">
+                            /{p.seasonStats.subAppearances ?? 0}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums">
+                          <span
+                            className={
+                              p.contractYears <= 1
+                                ? 'text-red-700 dark:text-red-400 font-black'
+                                : 'text-[#475569] dark:text-zinc-400'
+                            }
+                          >
+                            {p.contractYears} {sq.yrShort}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums text-[#475569] dark:text-zinc-300 hidden sm:table-cell">
+                          {formatMoney(p.marketValue, currency)}
+                        </td>
+                        <td className="py-2.5 px-1.5 text-right font-mono tabular-nums hidden lg:table-cell">
+                          {p.seasonStats.avgRating > 0 ? (
+                            <span className="font-bold text-[#0F172A] dark:text-zinc-100">
+                              {p.seasonStats.avgRating.toFixed(1)}
+                            </span>
+                          ) : (
+                            <span className="text-[#64748B] dark:text-zinc-500">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 pl-1.5 pr-3 text-right">
+                          {selectedSlotDef ? (
+                            <button
+                              type="button"
+                              onClick={() => handleAssign(p.id)}
+                              disabled={!canPlay}
+                              className="px-2.5 py-1 bg-[#059669] hover:bg-[#047857] text-white text-[11px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                            >
+                              <RefreshCw className="w-3 h-3" />
+                              <span>
+                                {previewEff} • {Math.round((previewFit?.multiplier ?? 1) * 100)}%
                               </span>
-                            ) : p.suspendedMatches > 0 ? (
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
-                                {t.squad.suspendedBadge}
-                              </span>
-                            ) : null}
-                            {isForeign && !isLeagueRegistered ? (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleReg(p.id)}
-                                disabled={!windowOpen}
-                                className="text-[10px] font-mono px-1.5 py-0.5 border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950 font-bold cursor-pointer disabled:opacity-50"
-                                title={
-                                  windowOpen
-                                    ? 'Klik untuk mendaftarkan pemain asing ini'
-                                    : 'Pendaftaran terkunci di luar bursa transfer'
-                                }
-                              >
-                                {windowOpen ? '+ Daftarkan' : 'Tdk Terdaftar'}
-                              </button>
-                            ) : isForeign && isLeagueRegistered && windowOpen ? (
-                              <button
-                                type="button"
-                                onClick={() => handleToggleReg(p.id)}
-                                className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 hover:bg-red-100 hover:text-red-700 font-bold cursor-pointer"
-                                title="Klik untuk mencabut pendaftaran pemain asing ini"
-                              >
-                                Terdaftar
-                              </button>
-                            ) : p.injuryWeeks === 0 && p.suspendedMatches === 0 ? (
-                              <span className="text-[10px] font-mono text-zinc-400">
-                                {t.squad.fitOk}
-                              </span>
-                            ) : null}
-                          </div>
-                        )}
-                      </td>
-                    </tr>
+                            </button>
+                          ) : (
+                            renderStatusBadge(p, isForeign, isLeagueRegistered)
+                          )}
+                        </td>
+                      </tr>
+                    </Fragment>
                   );
                 })}
               </tbody>

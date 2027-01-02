@@ -265,8 +265,30 @@ export function toDateKey(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+export const MONTH_NAMES_EN = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
 export function formatShortDateId(d: Date): string {
   return `${d.getDate()} ${MONTH_NAMES_ID[d.getMonth()].slice(0, 3)} ${d.getFullYear()}`;
+}
+
+export function formatShortDate(d: Date, language: 'id' | 'en' = 'id'): string {
+  if (language === 'en') {
+    return `${d.getDate()} ${MONTH_SHORT_EN[d.getMonth()]} ${d.getFullYear()}`;
+  }
+  return formatShortDateId(d);
 }
 
 const WEEKDAY_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -313,8 +335,12 @@ export function getFriendlyMatchDate(season: string, matchIndex: number): Date {
  * Returns list of { year, month } spanning July(startYear) through May(startYear + 1)
  * to accommodate UEFA Qualifying Rounds (July) through Playoffs & Finals (May).
  */
-export function getSeasonMonths(season: string): { year: number; month: number; label: string }[] {
+export function getSeasonMonths(
+  season: string,
+  language: 'id' | 'en' = 'id'
+): { year: number; month: number; label: string }[] {
   const startYear = getSeasonStartYear(season);
+  const monthNames = language === 'en' ? MONTH_NAMES_EN : MONTH_NAMES_ID;
   const months: { year: number; month: number; label: string }[] = [];
   for (let offset = 0; offset < 11; offset++) {
     const totalM = 6 + offset; // 6 = July -> May
@@ -323,7 +349,7 @@ export function getSeasonMonths(season: string): { year: number; month: number; 
     months.push({
       year,
       month,
-      label: `${MONTH_NAMES_ID[month]} ${year}`,
+      label: `${monthNames[month]} ${year}`,
     });
   }
   return months;

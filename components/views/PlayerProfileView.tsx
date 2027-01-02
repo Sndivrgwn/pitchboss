@@ -1,11 +1,28 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { ArrowLeft, Binoculars, FileSignature } from 'lucide-react';
+import { ArrowLeft, Binoculars, Calendar, FileSignature } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
+import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
+import {
+  computeGlobalMarketValue,
+  computeRealisticWeeklyWage,
+  getLoanFeeEur,
+  getScoutRemainingSeasons,
+  isForeignPlayer,
+  isTransferWindowOpen,
+  type PlayerClubHistoryEntry,
+} from '@/lib/engine/managementEngine';
+import { getT } from '@/lib/i18n/translations';
+import { useGameStore } from '@/lib/store/useGameStore';
+import type { Player } from '@/lib/types/game';
+import { convertFromEur, formatMoney } from '@/lib/utils/currency';
+import { getCountryName } from '@/lib/utils/flags';
+import { POSITION_ZONE } from '@/lib/utils/positions';
 
 const NegotiationModal = dynamic(
   () => import('@/components/NegotiationModal').then((m) => m.NegotiationModal),
@@ -17,28 +34,20 @@ const PlayerProfileCharts = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="space-y-4">
-        <div className="h-60 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 animate-pulse" />
-        <div className="h-64 border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/40 animate-pulse" />
-      </div>
+      <div className="h-72 border border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-zinc-900/40 animate-pulse" />
     ),
   }
 );
-import { findClubAfcTournament } from '@/lib/competition/afcContinentalEngine';
-import {
-  computeGlobalMarketValue,
-  computeRealisticWeeklyWage,
-  getLoanFeeEur,
-  getScoutRemainingSeasons,
-  isForeignPlayer,
-  isTransferWindowOpen,
-  type PlayerClubHistoryEntry,
-} from '@/lib/engine/managementEngine';
-import { useShallow } from 'zustand/react/shallow';
-import { useGameStore } from '@/lib/store/useGameStore';
-import type { Player } from '@/lib/types/game';
-import { convertFromEur, formatMoney } from '@/lib/utils/currency';
-import { getCountryName } from '@/lib/utils/flags';
+
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1 dark:focus-visible:ring-offset-[#13161B]';
+
+const ZONE_BADGE_CLASS: Record<'GK' | 'DEF' | 'MID' | 'ATK', string> = {
+  GK: 'bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300',
+  DEF: 'bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-300',
+  MID: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-300',
+  ATK: 'bg-rose-100 text-rose-900 dark:bg-rose-950/70 dark:text-rose-300',
+};
 
 function buildPlayerFinanceTimeline(
   player: Player,
@@ -48,11 +57,13 @@ function buildPlayerFinanceTimeline(
   const startYear = parseInt(currentSeason.split('/')[0], 10) || 2025;
   const points: { season: string; ovr: number; mvEur: number; wageEur: number }[] = [];
 
-  // Recorded real career seasons (oldest -> newest), deduplicated by season (keeps latest stint per season for charts)
-  const recordedBySeason = new Map<string, { season: string; ovr: number; mvEur: number; wageEur: number }>();
+  const recordedBySeason = new Map<
+    string,
+    { season: string; ovr: number; mvEur: number; wageEur: number }
+  >();
   const recorded = [...history].reverse();
   for (const h of recorded) {
-    if (h.season === currentSeason) continue; // Current season is appended as the live endpoint below
+    if (h.season === currentSeason) continue;
     if (h.marketValueEur && h.wageEur) {
       recordedBySeason.set(h.season, {
         season: h.season,
@@ -66,13 +77,11 @@ function buildPlayerFinanceTimeline(
     points.push(pt);
   }
 
-  // If fewer than 4 historical points exist (e.g. Season 1), synthesize realistic prior curve from age & OVR
   const neededPast = Math.max(0, 4 - points.length);
   const pastSynthetic: { season: string; ovr: number; mvEur: number; wageEur: number }[] = [];
   for (let back = neededPast; back >= 1; back--) {
     const pastAge = player.age - back;
     if (pastAge < 16) continue;
-    // Younger players grew into current OVR; older players were slightly higher in their prime
     const pastOvr =
       player.age <= 24
         ? Math.max(46, player.overall - back * 2)
@@ -114,6 +123,7 @@ interface PlayerProfileViewProps {
 
 export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewProps = {}) {
   const {
+    language,
     currency,
     season,
     currentMatchday,
@@ -121,7 +131,9 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     leagues,
     clubs,
     players,
+    fixtures,
     afcTournaments,
+    uefaTournaments,
     playerHistory,
     transferListedIds,
     recentlySignedPlayers,
@@ -142,6 +154,7 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     assignScoutToPlayer,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       currency: s.currency,
       season: s.season,
       currentMatchday: s.currentMatchday,
@@ -149,7 +162,9 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
       leagues: s.leagues,
       clubs: s.clubs,
       players: s.players,
+      fixtures: s.fixtures,
       afcTournaments: s.afcTournaments,
+      uefaTournaments: s.uefaTournaments,
       playerHistory: s.playerHistory,
       transferListedIds: s.transferListedIds,
       recentlySignedPlayers: s.recentlySignedPlayers,
@@ -171,6 +186,9 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     }))
   );
 
+  const t = getT(language);
+  const pp = t.playerProfile;
+
   const activePlayerId = playerId ?? inspectedPlayerId;
   const effectiveInitialMode = initialMode ?? inspectedPlayerInitialMode;
   const player = players.find((p) => p.id === activePlayerId);
@@ -180,55 +198,87 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     () => (club ? findClubAfcTournament(afcTournaments, club.id) : undefined),
     [afcTournaments, club]
   );
+  const clubUefaTournament = useMemo(() => {
+    if (!club) return undefined;
+    return uefaTournaments.find(
+      (tr) =>
+        tr.id !== 'UEFA_SUPER_CUP' &&
+        tr.matches.some((m) => m.homeClubId === club.id || m.awayClubId === club.id)
+    );
+  }, [uefaTournaments, club]);
+
   const clubByName = useMemo(() => new Map(clubs.map((c) => [c.name, c])), [clubs]);
   const userClub = clubs.find((c) => c.id === userClubId);
   const isOwnPlayer = player?.clubId === userClubId;
-  const windowOpen = isTransferWindowOpen(currentMatchday);
 
-  const [negoMode, setNegoMode] = useState<'buy' | 'renew' | null>(
+  const userLeagueTotalMds = useMemo(() => {
+    if (!userClub) return 38;
+    const maxMd = fixtures
+      .filter(
+        (f) => f.leagueId === userClub.leagueId && (f.stage === 'REGULAR' || f.stage === 'GROUP')
+      )
+      .reduce((m, f) => Math.max(m, f.matchday), 0);
+    return maxMd > 0 ? maxMd : 38;
+  }, [fixtures, userClub]);
+
+  const windowOpen = isTransferWindowOpen(
+    currentMatchday,
+    season,
+    userLeagueTotalMds,
+    userClub?.leagueId
+  );
+
+  // Keyed state avoids synchronous setState inside useEffect when switching inspected players
+  const defaultNegoMode: 'buy' | 'renew' | null =
     effectiveInitialMode === 'renew'
       ? 'renew'
       : effectiveInitialMode === 'buy'
       ? 'buy'
-      : null
-  );
-  useEffect(() => {
-    setNegoMode(
-      effectiveInitialMode === 'renew'
-        ? 'renew'
-        : effectiveInitialMode === 'buy'
-        ? 'buy'
-        : null
-    );
-  }, [activePlayerId, effectiveInitialMode]);
-  const [negoDealType, setNegoDealType] = useState<'PERMANENT' | 'LOAN'>('PERMANENT');
-  const [sellMsg, setSellMsg] = useState<string | null>(null);
-  const [scoutMsg, setScoutMsg] = useState<string | null>(null);
+      : null;
+  const stateKey = `${activePlayerId ?? ''}:${effectiveInitialMode}`;
+  const [negoState, setNegoState] = useState<{
+    key: string;
+    mode: 'buy' | 'renew' | null;
+    dealType: 'PERMANENT' | 'LOAN';
+  }>({
+    key: stateKey,
+    mode: defaultNegoMode,
+    dealType: 'PERMANENT',
+  });
+  const negoMode = negoState.key === stateKey ? negoState.mode : defaultNegoMode;
+  const negoDealType = negoState.key === stateKey ? negoState.dealType : 'PERMANENT';
+
+  const openNego = (mode: 'buy' | 'renew' | null, dealType: 'PERMANENT' | 'LOAN' = 'PERMANENT') => {
+    setNegoState({ key: stateKey, mode, dealType });
+  };
+
+  const [sellMsg, setSellMsg] = useState<{ key: string; text: string } | null>(null);
+  const [confirmQuickSell, setConfirmQuickSell] = useState(false);
+  const [scoutMsg, setScoutMsg] = useState<{ key: string; text: string } | null>(null);
+
+  const visibleSellMsg = sellMsg?.key === stateKey ? sellMsg.text : null;
+  const visibleScoutMsg = scoutMsg?.key === stateKey ? scoutMsg.text : null;
 
   const history = useMemo(
     () => (player ? playerHistory[player.id] ?? [] : []),
     [player, playerHistory]
   );
 
-  // Display career history ordered by season (newest -> oldest),
-  // and WITHIN the same season ordered chronologically: Club 1 first, then Club 2!
-  // If the player moved mid-season in the current ongoing season, also show their ongoing Club 2 stint right after Club 1.
   const displayCareerHistory = useMemo(() => {
     if (!player) return [] as (PlayerClubHistoryEntry & { isOngoing?: boolean })[];
-    const hasCurrentSeasonMidStint = history.some((h) => h.season === season);
     const currentClubName = player.clubId
-      ? clubs.find((c) => c.id === player.clubId)?.name ?? 'Klub'
+      ? clubs.find((c) => c.id === player.clubId)?.name ?? 'Club'
       : 'Free Agent';
 
     const bySeason = new Map<string, (PlayerClubHistoryEntry & { isOngoing?: boolean })[]>();
-    // `history` is stored newest-first, so iterating in reverse restores chronological order (Club 1 -> Club 2) within each season
     for (const h of [...history].reverse()) {
       const list = bySeason.get(h.season) ?? [];
       list.push(h);
       bySeason.set(h.season, list);
     }
 
-    if (hasCurrentSeasonMidStint) {
+    // Always include the live ongoing season row when the player belongs to a club or has appearances
+    if (player.clubId || player.seasonStats.appearances > 0) {
       const list = bySeason.get(season) ?? [];
       list.push({
         season,
@@ -266,27 +316,16 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
     }));
   }, [player, season, history, currency]);
 
-  useEffect(() => {
-    if (!player) return;
-    setNegoMode(
-      inspectedPlayerInitialMode === 'renew'
-        ? 'renew'
-        : inspectedPlayerInitialMode === 'buy'
-        ? 'buy'
-        : null
-    );
-    setSellMsg(null);
-  }, [player?.id, inspectedPlayerInitialMode]);
-
   if (!player) {
     return (
-      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center space-y-3">
-        <p className="text-xs text-zinc-500">Pemain tidak ditemukan.</p>
+      <div className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-8 text-center space-y-3">
+        <p className="text-xs text-[#475569] dark:text-zinc-400">{pp.notFound}</p>
         <button
+          type="button"
           onClick={goBack}
-          className="px-4 py-2 bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 text-xs font-bold cursor-pointer"
+          className={`px-4 py-2 bg-[#0F172A] text-white dark:bg-white dark:text-[#0F172A] text-xs font-bold cursor-pointer ${FOCUS_RING}`}
         >
-          Kembali
+          {pp.back}
         </button>
       </div>
     );
@@ -311,117 +350,137 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
 
   const handleDispatchScout = (scoutId: string) => {
     const res = assignScoutToPlayer(scoutId, player.id);
-    setScoutMsg(res.message);
+    setScoutMsg({ key: stateKey, text: res.message });
   };
 
   const handleSell = () => {
     const res = sellUserPlayer(player.id);
-    setSellMsg(res.message);
+    setConfirmQuickSell(false);
+    setSellMsg({ key: stateKey, text: res.message });
   };
 
   const handleToggleList = () => {
     const res = toggleTransferList(player.id);
-    setSellMsg(res.message);
+    setSellMsg({ key: stateKey, text: res.message });
   };
 
+  const primaryZone = POSITION_ZONE[player.position];
+  const baseAttrRows: { zone: 'ATK' | 'MID' | 'DEF' | 'GK'; label: string; val: number }[] = [
+    { zone: 'ATK', label: pp.attrAtk, val: player.stats.atk },
+    { zone: 'MID', label: pp.attrMid, val: player.stats.mid },
+    { zone: 'DEF', label: pp.attrDef, val: player.stats.def },
+    { zone: 'GK', label: pp.attrGk, val: player.stats.gk },
+  ];
   const attrRows = [
-    { label: 'Serangan (ATK)', val: player.stats.atk },
-    { label: 'Tengah (MID)', val: player.stats.mid },
-    { label: 'Bertahan (DEF)', val: player.stats.def },
-    { label: 'Kiper (GK)', val: player.stats.gk },
+    ...baseAttrRows.filter((r) => r.zone === primaryZone),
+    ...baseAttrRows.filter((r) => r.zone !== primaryZone),
   ];
 
+  const potLabel = isOwnPlayer
+    ? `POT ${player.potential}`
+    : scoutReport
+    ? `POT ${scoutReport.estimatedPotMin}-${scoutReport.estimatedPotMax}`
+    : 'POT ?';
+
   return (
-    <div className="space-y-4 sm:space-y-5">
+    <div className="space-y-5">
       {negoMode !== null && (
         <NegotiationModal
           open={true}
           mode={negoMode}
           initialDealType={negoDealType}
           playerId={player.id}
-          onClose={() => {
-            setNegoMode(null);
-            setNegoDealType('PERMANENT');
-          }}
+          onClose={() => openNego(null, 'PERMANENT')}
         />
       )}
+
       {/* Top Back Bar */}
       <div className="flex items-center justify-between gap-3">
         <button
+          type="button"
           onClick={goBack}
-          className="px-3 py-1.5 text-xs font-bold border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#13161B] hover:bg-zinc-100 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 cursor-pointer"
+          className={`px-3 py-1.5 text-xs font-bold border border-[#CBD5E1] dark:border-zinc-700 bg-white dark:bg-[#13161B] text-[#0F172A] dark:text-zinc-100 hover:bg-slate-50 dark:hover:bg-zinc-800 inline-flex items-center gap-1.5 transition-colors cursor-pointer ${FOCUS_RING}`}
         >
           <ArrowLeft className="w-3.5 h-3.5" />
-          Kembali
+          <span>{pp.back}</span>
         </button>
-        <span className="text-[11px] font-mono uppercase text-zinc-500">
-          Profil Pemain • Musim {season}
+        <span className="text-[11px] font-mono uppercase text-[#475569] dark:text-zinc-400 font-semibold">
+          {pp.headerLabel.replace('{season}', season)}
         </span>
       </div>
 
       {/* Hero Identity Card */}
-      <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 overflow-hidden">
+      <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden">
         <div
           className="h-1.5 w-full"
           style={{ backgroundColor: club?.primaryColor ?? '#059669' }}
         />
         <div className="p-5 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="w-16 h-16 bg-zinc-950 dark:bg-white text-white dark:text-zinc-950 flex flex-col items-center justify-center shrink-0">
-              <span className="text-2xl font-mono font-black leading-none">{player.overall}</span>
-              <span className="text-[9px] font-mono opacity-75 mt-0.5">
-                {scoutReport
-                  ? `POT ${scoutReport.estimatedPotMin}-${scoutReport.estimatedPotMax}`
-                  : 'POT ?'}
+            <div className="w-16 h-16 bg-[#0F172A] dark:bg-white text-white dark:text-[#0F172A] flex flex-col items-center justify-center shrink-0">
+              <span className="text-2xl font-mono font-black leading-none tabular-nums">
+                {player.overall}
               </span>
+              <span className="text-[9px] font-mono opacity-80 mt-0.5 tabular-nums">{potLabel}</span>
             </div>
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <CountryFlag code={player.nationality} size="md" />
-                <h1 className="text-xl sm:text-2xl font-black tracking-tight truncate">
+                <h1 className="text-xl sm:text-2xl font-black tracking-tight text-[#0F172A] dark:text-white truncate">
                   {player.name}
                 </h1>
-                <span className="px-2 py-0.5 text-[11px] font-mono font-bold bg-zinc-100 dark:bg-zinc-800">
+                <span
+                  className={`px-2 py-0.5 text-[11px] font-mono font-bold ${ZONE_BADGE_CLASS[POSITION_ZONE[player.position]]}`}
+                >
                   {player.position}
                 </span>
                 {player.secondaryPositions.length > 0 && (
-                  <span className="text-[11px] font-mono text-zinc-500">
+                  <span className="text-[11px] font-mono text-[#475569] dark:text-zinc-400">
                     ({player.secondaryPositions.join(', ')})
                   </span>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
-                <span>{getCountryName(player.nationality)}</span>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-[#475569] dark:text-zinc-400">
+                <span>{getCountryName(player.nationality, language)}</span>
                 <span>•</span>
-                <span>{player.age} tahun</span>
+                <span>{pp.yearsOld.replace('{age}', String(player.age))}</span>
                 <span>•</span>
                 {club ? (
                   <button
+                    type="button"
                     onClick={() => openClubProfile(club.id)}
-                    className="inline-flex items-center gap-1.5 font-bold text-zinc-900 dark:text-zinc-100 hover:underline cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 font-bold text-[#0F172A] dark:text-zinc-100 hover:underline cursor-pointer ${FOCUS_RING}`}
                   >
                     <ClubBadge club={club} size="xs" />
-                    {club.name}
+                    <span>{club.name}</span>
                   </button>
                 ) : (
-                  <span className="font-bold text-emerald-600">Free Agent</span>
+                  <span className="font-bold text-[#059669] dark:text-emerald-400">Free Agent</span>
                 )}
                 {isForeign && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-bold">
-                    Asing
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-amber-100 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 font-bold">
+                    {pp.foreignBadge}
+                  </span>
+                )}
+                {isOwnPlayer && player.academyOriginClubId === userClubId && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-emerald-100 text-emerald-900 dark:bg-emerald-950/70 dark:text-emerald-300 font-bold">
+                    {pp.academyGraduate}
                   </span>
                 )}
                 {player.loanInfo && (
-                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300 font-bold">
-                    Pinjaman dari {player.loanInfo.fromClubName} (s.d. {player.loanInfo.endSeason})
+                  <span className="px-1.5 py-0.5 text-[10px] font-mono bg-sky-100 text-sky-900 dark:bg-sky-950/70 dark:text-sky-300 font-bold">
+                    {pp.loanedFrom
+                      .replace('{club}', player.loanInfo.fromClubName)
+                      .replace('{season}', player.loanInfo.endSeason)}
                   </span>
                 )}
               </div>
-              {/* Active Competitions this player's club participates in */}
-              {(clubLeague || clubAfcTournament) && (
+
+              {/* Active Competitions (Domestic League + AFC / UEFA) */}
+              {(clubLeague || clubAfcTournament || clubUefaTournament) && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   {clubLeague && (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 text-[11px] font-semibold">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800 text-[11px] font-semibold text-[#0F172A] dark:text-zinc-200">
                       <CompetitionLogo
                         logoUrl={clubLeague.logoUrl}
                         name={clubLeague.name}
@@ -431,7 +490,7 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                     </span>
                   )}
                   {clubAfcTournament && (
-                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[11px] font-semibold text-sky-800 dark:text-sky-300">
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-sky-50 dark:bg-sky-950/30 border border-sky-200 dark:border-sky-800 text-[11px] font-semibold text-sky-900 dark:text-sky-300">
                       <CompetitionLogo
                         logoUrl={
                           clubAfcTournament.logoUrl ||
@@ -443,32 +502,52 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                       <span>{clubAfcTournament.shortName}</span>
                     </span>
                   )}
+                  {clubUefaTournament && (
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-800 text-[11px] font-semibold text-indigo-900 dark:text-indigo-300">
+                      <CompetitionLogo
+                        logoUrl={`/logos/competitions/${clubUefaTournament.id.toLowerCase()}.webp`}
+                        name={clubUefaTournament.name}
+                        size="xs"
+                      />
+                      <span>{clubUefaTournament.shortName}</span>
+                    </span>
+                  )}
                 </div>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-4 border-t sm:border-t-0 pt-3 sm:pt-0 border-zinc-100 dark:border-zinc-800 text-right">
+          <div className="grid grid-cols-3 gap-4 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#E2E8F0] dark:border-zinc-800 text-left sm:text-right w-full sm:w-auto">
             <div>
-              <div className="text-[10px] font-mono uppercase text-zinc-500">Market Value</div>
-              <div className="text-base font-mono font-black text-emerald-600">
+              <div className="text-[10px] font-mono uppercase font-semibold text-[#475569] dark:text-zinc-400">
+                {pp.marketValue}
+              </div>
+              <div className="text-base font-mono font-black text-[#059669] dark:text-emerald-400 tabular-nums">
                 {formatMoney(player.marketValue, currency)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] font-mono uppercase text-zinc-500">Gaji / Minggu</div>
-              <div className="text-base font-mono font-black">
+              <div className="text-[10px] font-mono uppercase font-semibold text-[#475569] dark:text-zinc-400">
+                {pp.wagePerWk}
+              </div>
+              <div className="text-base font-mono font-black text-[#0F172A] dark:text-white tabular-nums">
                 {formatMoney(player.wage, currency)}
               </div>
             </div>
             <div>
-              <div className="text-[10px] font-mono uppercase text-zinc-500">Sisa Kontrak</div>
+              <div className="text-[10px] font-mono uppercase font-semibold text-[#475569] dark:text-zinc-400">
+                {pp.contractLeft}
+              </div>
               <div
-                className={`text-base font-mono font-black ${
-                  player.contractYears <= 1 ? 'text-red-600' : ''
+                className={`text-base font-mono font-black tabular-nums ${
+                  player.contractYears <= 1
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-[#0F172A] dark:text-white'
                 }`}
               >
-                {player.clubId ? `${player.contractYears} Tahun` : 'Bebas'}
+                {player.clubId
+                  ? pp.yearsUnit.replace('{years}', String(player.contractYears))
+                  : pp.freeAgentStatus}
               </div>
             </div>
           </div>
@@ -477,282 +556,385 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
 
       {/* Main 2-Column Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Column: Attributes, Season Stats, Actions, Career History */}
+        {/* Left Column */}
         <div className="lg:col-span-5 space-y-5">
           {/* Attributes & Condition */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Atribut &amp; Kondisi
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-[#475569] dark:text-zinc-400">
+              {pp.attributesTitle}
             </h2>
-            <div className="space-y-2">
-              {attrRows.map((r) => (
-                <div key={r.label} className="space-y-1">
-                  <div className="flex justify-between text-xs">
-                    <span>{r.label}</span>
-                    <span className="font-mono font-black">{r.val}</span>
+            <div className="space-y-2.5">
+              {attrRows.map((r) => {
+                const isPrimaryAttr = r.zone === primaryZone;
+                const barCls =
+                  r.val >= 75
+                    ? 'bg-[#059669]'
+                    : r.val >= 50
+                    ? 'bg-amber-500'
+                    : 'bg-slate-400 dark:bg-zinc-600';
+                const valCls =
+                  r.val >= 75
+                    ? 'text-[#059669] dark:text-emerald-400'
+                    : r.val >= 50
+                    ? 'text-amber-700 dark:text-amber-400'
+                    : 'text-[#475569] dark:text-zinc-400';
+
+                return (
+                  <div
+                    key={r.label}
+                    className={`space-y-1 ${
+                      isPrimaryAttr
+                        ? 'bg-emerald-50/50 dark:bg-emerald-950/20 px-2.5 py-2 -mx-2.5 border-l-2 border-[#059669]'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex justify-between items-center text-xs text-[#0F172A] dark:text-zinc-200">
+                      <span className="font-medium flex items-center gap-1.5">
+                        <span>{r.label}</span>
+                        {isPrimaryAttr && (
+                          <span className="text-[9px] font-mono uppercase px-1 py-0.5 bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300 font-bold">
+                            {pp.primaryAttrTag}
+                          </span>
+                        )}
+                      </span>
+                      <span className={`font-mono font-black tabular-nums ${valCls}`}>
+                        {r.val}
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-slate-100 dark:bg-zinc-800">
+                      <div
+                        className={`h-full transition-[width] duration-300 ${barCls}`}
+                        style={{ width: `${Math.min(100, r.val)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="h-1.5 bg-zinc-100 dark:bg-zinc-800">
-                    <div
-                      className="h-full bg-emerald-600"
-                      style={{ width: `${Math.min(100, r.val)}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-zinc-100 dark:border-zinc-800 text-center text-xs">
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">ADAPTABILITAS</div>
-                <div className="font-mono font-black mt-0.5">{player.adaptability}</div>
+            <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-[#E2E8F0] dark:border-zinc-800 text-center text-xs">
+              <div className="p-2 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] font-mono font-semibold text-[#475569] dark:text-zinc-400">
+                  {pp.adaptability}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
+                  {player.adaptability}
+                </div>
               </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">STAMINA</div>
-                <div className="font-mono font-black mt-0.5">{player.stamina}%</div>
+              <div className="p-2 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] font-mono font-semibold text-[#475569] dark:text-zinc-400">
+                  {pp.stamina}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
+                  {player.stamina}%
+                </div>
               </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">MORALE</div>
-                <div className="font-mono font-black mt-0.5">{player.morale}</div>
+              <div className="p-2 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] font-mono font-semibold text-[#475569] dark:text-zinc-400">
+                  {pp.morale}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
+                  {player.morale}
+                </div>
               </div>
             </div>
           </section>
 
           {/* Season Stats */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Statistik Musim {season}
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-[#475569] dark:text-zinc-400">
+              {pp.seasonStatsTitle.replace('{season}', season)}
             </h2>
             <div className="grid grid-cols-5 gap-2 text-center text-xs">
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">LAGA</div>
-                <div className="font-mono font-black mt-0.5">{player.seasonStats.appearances}</div>
-              </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">GOL</div>
-                <div className="font-mono font-black mt-0.5">{player.seasonStats.goals}</div>
-              </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">ASSIST</div>
-                <div className="font-mono font-black mt-0.5">{player.seasonStats.assists}</div>
-              </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">CS</div>
-                <div className="font-mono font-black mt-0.5">{player.seasonStats.cleanSheets}</div>
-              </div>
-              <div className="p-2 bg-zinc-50 dark:bg-[#0F1216]">
-                <div className="text-[10px] font-mono text-zinc-500">RATING</div>
-                <div className="font-mono font-black text-emerald-600 mt-0.5">
-                  {player.seasonStats.avgRating > 0 ? player.seasonStats.avgRating.toFixed(1) : '–'}
+              {[
+                { label: pp.statApps, value: String(player.seasonStats.appearances) },
+                { label: pp.statGoals, value: String(player.seasonStats.goals) },
+                { label: pp.statAssists, value: String(player.seasonStats.assists) },
+                { label: pp.statCs, value: String(player.seasonStats.cleanSheets) },
+                {
+                  label: pp.statRating,
+                  value:
+                    player.seasonStats.avgRating > 0
+                      ? player.seasonStats.avgRating.toFixed(1)
+                      : '–',
+                  highlight: true,
+                },
+              ].map((s) => (
+                <div
+                  key={s.label}
+                  className="p-2 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800"
+                >
+                  <div className="text-[10px] font-mono font-semibold text-[#475569] dark:text-zinc-400">
+                    {s.label}
+                  </div>
+                  <div
+                    className={`font-mono font-black mt-0.5 tabular-nums ${
+                      s.highlight
+                        ? 'text-[#059669] dark:text-emerald-400'
+                        : 'text-[#0F172A] dark:text-white'
+                    }`}
+                  >
+                    {s.value}
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
           </section>
 
           {/* Contract & Transfer Actions */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500 flex items-center gap-1.5">
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-[#475569] dark:text-zinc-400 flex items-center gap-1.5">
               <FileSignature className="w-3.5 h-3.5" />
-              Aksi Kontrak &amp; Transfer
+              <span>{pp.actionsTitle}</span>
             </h2>
 
-            {sellMsg && (
-              <div className="p-2.5 text-xs border bg-zinc-50 dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700 rounded-lg">
-                {sellMsg}
+            {visibleSellMsg && (
+              <div className="p-2.5 text-xs border bg-[#F8FAFC] dark:bg-zinc-900 border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-100">
+                {visibleSellMsg}
               </div>
             )}
 
             {isOwnPlayer ? (
               <div className="space-y-2">
                 <button
-                  onClick={() => setNegoMode('renew')}
-                  className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                  type="button"
+                  onClick={() => openNego('renew', 'PERMANENT')}
+                  className={`w-full py-2.5 bg-[#0F172A] hover:bg-[#1E293B] dark:bg-[#059669] dark:hover:bg-[#047857] text-white text-xs font-bold transition-colors cursor-pointer ${FOCUS_RING}`}
                 >
-                  Negosiasi Perpanjangan Kontrak
+                  {pp.renewContract}
                 </button>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={handleToggleList}
-                    disabled={onSellCooldown && !isTransferListed}
-                    className={`py-2 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer ${
-                      isTransferListed
-                        ? 'bg-amber-500 text-zinc-950'
-                        : 'border border-amber-500 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                    }`}
-                  >
-                    {isTransferListed ? 'Cabut Daftar Jual' : '+ Daftar Jual'}
-                  </button>
-                  <button
-                    onClick={handleSell}
-                    disabled={onSellCooldown}
-                    className="py-2 border border-red-300 dark:border-red-800 text-red-600 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
-                  >
-                    Jual Cepat (55% MV)
-                  </button>
-                </div>
+
+                {confirmQuickSell ? (
+                  <div className="p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-red-800 dark:text-red-300">
+                      {pp.confirmQuickSell.replace(
+                        '{amount}',
+                        formatMoney(Math.round(player.marketValue * 0.55), currency)
+                      )}
+                    </span>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmQuickSell(false)}
+                        className={`px-2.5 py-1 border border-[#CBD5E1] dark:border-zinc-700 bg-white dark:bg-[#13161B] text-xs font-bold text-[#0F172A] dark:text-zinc-200 cursor-pointer ${FOCUS_RING}`}
+                      >
+                        {t.common.cancel}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSell}
+                        className={`px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer ${FOCUS_RING}`}
+                      >
+                        {t.common.continue}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleToggleList}
+                      disabled={onSellCooldown && !isTransferListed}
+                      className={`py-2 text-xs font-bold transition-colors disabled:opacity-40 cursor-pointer ${FOCUS_RING} ${
+                        isTransferListed
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'border border-amber-500 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                      }`}
+                    >
+                      {isTransferListed ? pp.removeTransferList : pp.addTransferList}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmQuickSell(true)}
+                      disabled={onSellCooldown}
+                      className={`py-2 border border-red-200 dark:border-red-900/70 text-red-700 dark:text-red-400 hover:bg-red-600 hover:text-white hover:border-red-600 text-xs font-bold transition-colors disabled:opacity-40 cursor-pointer ${FOCUS_RING}`}
+                    >
+                      {pp.quickSell}
+                    </button>
+                  </div>
+                )}
+
                 {!player.loanInfo ? (
                   <button
+                    type="button"
                     onClick={() => {
                       const res = loanOutPlayer(player.id);
-                      setSellMsg(res.message);
+                      setSellMsg({ key: stateKey, text: res.message });
                     }}
                     disabled={!windowOpen}
-                    className="w-full py-2 border border-sky-400 dark:border-sky-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
+                    className={`w-full py-2 text-xs font-bold transition-colors ${FOCUS_RING} ${
+                      windowOpen
+                        ? 'border border-sky-400 dark:border-sky-700 text-sky-800 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer'
+                        : 'bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 text-slate-400 dark:text-zinc-500 cursor-not-allowed'
+                    }`}
                   >
-                    {windowOpen ? 'Pinjamkan ke Klub Lain (1 Musim)' : 'Pinjamkan (Bursa Transfer Tutup)'}
+                    {windowOpen ? pp.loanOutBtn : pp.loanOutClosed}
                   </button>
                 ) : player.loanInfo.optionToBuyEur ? (
                   <button
+                    type="button"
                     onClick={() => {
                       const res = exerciseLoanBuyOption(player.id);
-                      setSellMsg(res.message);
+                      setSellMsg({ key: stateKey, text: res.message });
                     }}
-                    className="w-full py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                    className={`w-full py-2 bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition-colors cursor-pointer ${FOCUS_RING}`}
                   >
-                    Tebus Opsi Beli Permanen ({formatMoney(player.loanInfo.optionToBuyEur, currency)})
+                    {pp.exerciseBuyOption.replace(
+                      '{amount}',
+                      formatMoney(player.loanInfo.optionToBuyEur, currency)
+                    )}
                   </button>
                 ) : null}
+
                 {onSellCooldown && (
-                  <p className="text-[11px] text-zinc-500">
-                    Pemain baru direkrut (Pekan {signedInfo?.matchday}). Baru bisa masuk Daftar Jual / dijual pada bursa transfer berikutnya.
+                  <p className="text-[11px] text-[#475569] dark:text-zinc-400">
+                    {pp.cooldownHint.replace('{md}', String(signedInfo?.matchday ?? 1))}
                   </p>
                 )}
               </div>
             ) : (
               <div className="space-y-2">
                 <button
-                  onClick={() => {
-                    setNegoDealType('PERMANENT');
-                    setNegoMode('buy');
-                  }}
+                  type="button"
+                  onClick={() => openNego('buy', 'PERMANENT')}
                   disabled={Boolean(pendingTransfer)}
-                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                  className={`w-full py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-40 text-white text-xs font-bold transition-colors cursor-pointer ${FOCUS_RING}`}
                 >
                   {pendingTransfer
-                    ? `Pra-Kontrak Disepakati (Gabung ${
+                    ? pp.preContractAgreed.replace(
+                        '{when}',
                         pendingTransfer.effectiveSeason === season
-                          ? `Pekan ${pendingTransfer.effectiveMatchday}`
-                          : `Musim ${pendingTransfer.effectiveSeason}`
-                      })`
+                          ? `${t.common.matchday} ${pendingTransfer.effectiveMatchday}`
+                          : `${t.common.season} ${pendingTransfer.effectiveSeason}`
+                      )
                     : player.clubId === null
-                    ? 'Negosiasi Rekrut Free Agent'
+                    ? pp.signFreeAgent
                     : windowOpen
-                    ? 'Mulai Negosiasi Transfer / Pinjaman'
-                    : 'Ajukan Pra-Kontrak Transfer (Gabung Bursa Berikutnya)'}
+                    ? pp.startNegotiation
+                    : pp.proposePreContract}
                 </button>
                 {player.loanInfo && player.loanInfo.fromClubId === userClubId && (
                   <button
+                    type="button"
                     onClick={() => {
                       const res = recallLoanedPlayer(player.id);
-                      setSellMsg(res.message);
+                      setSellMsg({ key: stateKey, text: res.message });
                     }}
-                    className="w-full py-2 border border-amber-400 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-bold rounded-lg sm:rounded-none cursor-pointer"
+                    className={`w-full py-2 border border-amber-400 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-xs font-bold transition-colors cursor-pointer ${FOCUS_RING}`}
                   >
-                    Tarik Kembali dari Pinjaman ({player.loanInfo.toClubName})
+                    {pp.recallLoan.replace('{club}', player.loanInfo.toClubName)}
                   </button>
                 )}
                 {player.clubId !== null && !player.loanInfo && !pendingTransfer && (
                   <button
-                    onClick={() => {
-                      setNegoDealType('LOAN');
-                      setNegoMode('buy');
-                    }}
+                    type="button"
+                    onClick={() => openNego('buy', 'LOAN')}
                     disabled={!windowOpen}
-                    className="w-full py-2 border border-sky-400 dark:border-sky-700 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 text-xs font-bold rounded-lg sm:rounded-none disabled:opacity-40 cursor-pointer"
+                    className={`w-full py-2 text-xs font-bold transition-colors ${FOCUS_RING} ${
+                      windowOpen
+                        ? 'border border-sky-400 dark:border-sky-700 text-sky-800 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer'
+                        : 'bg-slate-50 dark:bg-zinc-900/60 border border-slate-200 dark:border-zinc-800 text-slate-400 dark:text-zinc-500 cursor-not-allowed'
+                    }`}
                   >
                     {windowOpen
-                      ? `Ajukan Pinjaman 1 Musim (Mulai ${formatMoney(getLoanFeeEur(player), currency)})`
-                      : 'Pinjam Pemain (Bursa Transfer Tutup)'}
+                      ? pp.proposeLoan.replace(
+                          '{amount}',
+                          formatMoney(getLoanFeeEur(player), currency)
+                        )
+                      : pp.loanClosed}
                   </button>
                 )}
               </div>
             )}
           </section>
 
-          {/* Laporan Pencari Bakat (Hidden Potential System) */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 rounded-xl sm:rounded-none p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-mono font-bold uppercase text-zinc-500 flex items-center gap-1.5">
-                <Binoculars className="w-3.5 h-3.5" />
-                Laporan Pencari Bakat
-              </h2>
-              {scoutReport && (
-                <span className="px-2 py-0.5 text-[10px] font-mono font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  GRADE {scoutReport.grade}
-                </span>
+          {/* Scout Report — Only shown for non-own players whose potential is hidden */}
+          {!isOwnPlayer && (
+            <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-xs font-mono font-bold uppercase text-[#475569] dark:text-zinc-400 flex items-center gap-1.5">
+                  <Binoculars className="w-3.5 h-3.5" />
+                  <span>{pp.scoutReportTitle}</span>
+                </h2>
+                {scoutReport && (
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-black bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-300">
+                    {pp.gradePrefix} {scoutReport.grade}
+                  </span>
+                )}
+              </div>
+
+              {visibleScoutMsg && (
+                <div className="p-2.5 text-xs border bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 text-emerald-900 dark:text-emerald-200">
+                  {visibleScoutMsg}
+                </div>
               )}
-            </div>
 
-            {scoutMsg && (
-              <div className="p-2.5 text-xs border bg-emerald-50 dark:bg-emerald-950/35 border-emerald-300 dark:border-emerald-700 rounded-lg">
-                {scoutMsg}
-              </div>
-            )}
-
-            {isOwnPlayer && player.academyOriginClubId === userClubId ? (
-              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-emerald-700 dark:text-emerald-300">
-                    Lulusan Akademi Klub
-                  </span>
-                  <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">
-                    POT {player.potential}
-                  </strong>
+              {scoutReport ? (
+                <div className="p-3 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#475569] dark:text-zinc-400">{pp.estPotential}</span>
+                    <strong className="font-mono text-sm text-[#059669] dark:text-emerald-400 tabular-nums">
+                      {scoutReport.estimatedPotMin} – {scoutReport.estimatedPotMax}
+                    </strong>
+                  </div>
+                  <p className="text-[#475569] dark:text-zinc-300 leading-relaxed">
+                    {scoutReport.summary}
+                  </p>
+                  <div className="text-[10px] font-mono text-[#475569] dark:text-zinc-400 pt-1">
+                    {pp.scoutedBy
+                      .replace('{scout}', scoutReport.scoutName)
+                      .replace('{stars}', String(scoutReport.scoutStars))
+                      .replace('{season}', scoutReport.season)
+                      .replace('{md}', String(scoutReport.matchday))}{' '}
+                    •{' '}
+                    <span className="text-[#059669] dark:text-emerald-400 font-bold">
+                      {pp.validMoreSeasons.replace(
+                        '{count}',
+                        String(getScoutRemainingSeasons(scoutReport.season, season))
+                      )}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ) : scoutReport ? (
-              <div className="p-3 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-zinc-500">Estimasi Potensi:</span>
-                  <strong className="font-mono text-sm text-emerald-600 dark:text-emerald-400">
-                    {scoutReport.estimatedPotMin} – {scoutReport.estimatedPotMax}
-                  </strong>
-                </div>
-                <p className="text-zinc-600 dark:text-zinc-300 leading-relaxed">
-                  {scoutReport.summary}
-                </p>
-                <div className="text-[10px] font-mono text-zinc-400 pt-1">
-                  Dipantau oleh {scoutReport.scoutName} ({scoutReport.scoutStars}★) • Musim{' '}
-                  {scoutReport.season} P{scoutReport.matchday} •{' '}
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                    Valid {getScoutRemainingSeasons(scoutReport.season, season)} musim lagi
-                  </span>
-                </div>
-              </div>
-            ) : pendingScoutTask ? (
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
-                <strong>{pendingScoutTask.scoutName} ({pendingScoutTask.scoutStars}★)</strong> sedang memantau pemain ini. Laporan selesai pada <strong>Pekan {pendingScoutTask.completesMatchday}</strong>.
-              </div>
-            ) : (
-              <p className="text-xs text-zinc-500">Potensi belum dipantau.</p>
-            )}
-
-            {!pendingScoutTask && (
-              idleScouts.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {idleScouts.map((sc) => (
-                    <button
-                      key={sc.id}
-                      onClick={() => handleDispatchScout(sc.id)}
-                      className="px-3 py-1.5 rounded-lg sm:rounded-none bg-zinc-950 hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 text-white text-[11px] font-bold cursor-pointer"
-                    >
-                      Kirim {sc.name} ({sc.stars}★)
-                    </button>
-                  ))}
+              ) : pendingScoutTask ? (
+                <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
+                  {pp.scoutingInProgress
+                    .replace('{scout}', pendingScoutTask.scoutName)
+                    .replace('{stars}', String(pendingScoutTask.scoutStars))
+                    .replace('{md}', String(pendingScoutTask.completesMatchday))}
                 </div>
               ) : (
-                <button
-                  onClick={() => setActiveTab('transfers')}
-                  className="w-full py-2 rounded-lg sm:rounded-none border border-zinc-300 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-[11px] font-bold cursor-pointer"
-                >
-                  {hiredScouts.length === 0
-                    ? 'Rekrut Pencari Bakat di Menu Transfer →'
-                    : 'Semua Pencari Bakat Sedang Bertugas'}
-                </button>
-              )
-            )}
-          </section>
+                <p className="text-xs text-[#475569] dark:text-zinc-400">{pp.notScoutedYet}</p>
+              )}
+
+              {!pendingScoutTask &&
+                (idleScouts.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {idleScouts.map((sc) => (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => handleDispatchScout(sc.id)}
+                        className={`px-3 py-1.5 bg-[#0F172A] hover:bg-[#1E293B] dark:bg-white dark:text-[#0F172A] text-white text-[11px] font-bold transition-colors cursor-pointer ${FOCUS_RING}`}
+                      >
+                        {pp.sendScoutBtn
+                          .replace('{scout}', sc.name)
+                          .replace('{stars}', String(sc.stars))}
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('transfers')}
+                    className={`w-full py-2 border border-[#CBD5E1] dark:border-zinc-700 hover:bg-slate-50 dark:hover:bg-zinc-800 text-[11px] font-bold text-[#0F172A] dark:text-zinc-200 transition-colors cursor-pointer ${FOCUS_RING}`}
+                  >
+                    {hiredScouts.length === 0 ? pp.hireScoutsBtn : pp.allScoutsBusy}
+                  </button>
+                ))}
+            </section>
+          )}
         </div>
 
-        {/* Right Column: OVR History Chart + Market Value Chart + Weekly Wage Chart + Career History */}
+        {/* Right Column: Charts + Career History */}
         <div className="lg:col-span-7 space-y-5">
           <PlayerProfileCharts
             chartData={chartData}
@@ -760,27 +942,36 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
             marketValueEur={player.marketValue}
             wageEur={player.wage}
             currency={currency}
+            language={language}
           />
 
           {/* Career History Table */}
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
-            <h2 className="text-xs font-mono font-bold uppercase text-zinc-500">
-              Riwayat Karier per Musim
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
+            <h2 className="text-xs font-mono font-bold uppercase text-[#475569] dark:text-zinc-400">
+              {pp.careerHistoryTitle}
             </h2>
             {displayCareerHistory.length === 0 ? (
-              <p className="text-xs text-zinc-500">Belum ada riwayat musim.</p>
+              <div className="py-8 px-4 text-center border border-dashed border-[#CBD5E1] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] space-y-1.5">
+                <Calendar className="w-5 h-5 mx-auto text-[#64748B] dark:text-zinc-500" />
+                <p className="text-xs font-semibold text-[#475569] dark:text-zinc-300">
+                  {pp.noCareerHistory}
+                </p>
+                <p className="text-[11px] text-[#64748B] dark:text-zinc-400">
+                  {pp.noCareerHistoryHint}
+                </p>
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
-                      <th className="py-2 text-left">Musim</th>
-                      <th className="py-2 text-left">Klub</th>
+                    <tr className="border-b border-[#E2E8F0] dark:border-zinc-800 text-[10px] font-mono uppercase text-[#475569] dark:text-zinc-400">
+                      <th className="py-2 text-left">{pp.colSeason}</th>
+                      <th className="py-2 text-left">{pp.colClub}</th>
                       <th className="py-2 text-right">OVR</th>
-                      <th className="py-2 text-right">Laga</th>
-                      <th className="py-2 text-right">Gol</th>
-                      <th className="py-2 text-right">Ast</th>
-                      <th className="py-2 text-right">Rtg</th>
+                      <th className="py-2 text-right">{pp.colApps}</th>
+                      <th className="py-2 text-right">{pp.colGoals}</th>
+                      <th className="py-2 text-right">{pp.colAst}</th>
+                      <th className="py-2 text-right">{pp.colRtg}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -789,15 +980,18 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                       return (
                         <tr
                           key={`${h.season}-${h.clubName}-${i}`}
-                          className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
+                          className="border-b border-slate-100 dark:border-zinc-800/70 last:border-b-0"
                         >
-                          <td className="py-2 font-mono">{h.season}</td>
-                          <td className="py-2 font-semibold">
+                          <td className="py-2 font-mono text-[#0F172A] dark:text-zinc-200">
+                            {h.season}
+                          </td>
+                          <td className="py-2 font-semibold text-[#0F172A] dark:text-white">
                             <div className="inline-flex items-center gap-1.5 flex-wrap">
                               {histClub ? (
                                 <button
+                                  type="button"
                                   onClick={() => openClubProfile(histClub.id)}
-                                  className="inline-flex items-center gap-1.5 hover:underline cursor-pointer text-left"
+                                  className={`inline-flex items-center gap-1.5 hover:underline cursor-pointer text-left ${FOCUS_RING}`}
                                 >
                                   <ClubBadge club={histClub} size="xs" />
                                   <span>{h.clubName}</span>
@@ -806,19 +1000,25 @@ export function PlayerProfileView({ playerId, initialMode }: PlayerProfileViewPr
                                 <span>{h.clubName}</span>
                               )}
                               {h.isOngoing && (
-                                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                                  Aktif
+                                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-bold">
+                                  {pp.activeStint}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="py-2 text-right font-mono font-black text-amber-600 dark:text-amber-400">
+                          <td className="py-2 text-right font-mono font-black text-amber-700 dark:text-amber-400 tabular-nums">
                             {h.overall ?? '–'}
                           </td>
-                          <td className="py-2 text-right font-mono">{h.appearances}</td>
-                          <td className="py-2 text-right font-mono">{h.goals}</td>
-                          <td className="py-2 text-right font-mono">{h.assists}</td>
-                          <td className="py-2 text-right font-mono font-bold">
+                          <td className="py-2 text-right font-mono tabular-nums text-[#0F172A] dark:text-zinc-200">
+                            {h.appearances}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums text-[#0F172A] dark:text-zinc-200">
+                            {h.goals}
+                          </td>
+                          <td className="py-2 text-right font-mono tabular-nums text-[#0F172A] dark:text-zinc-200">
+                            {h.assists}
+                          </td>
+                          <td className="py-2 text-right font-mono font-bold tabular-nums text-[#0F172A] dark:text-white">
                             {h.appearances > 0 ? h.avgRating.toFixed(1) : '–'}
                           </td>
                         </tr>

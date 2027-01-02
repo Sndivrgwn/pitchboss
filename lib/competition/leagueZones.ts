@@ -13,7 +13,8 @@ import {
   type LeagueTierConfig,
 } from '@/lib/constants/countries';
 import { getNonLeagueId } from '@/lib/db/customDbPatch';
-import type { Club, League, PlayoffFormat } from '@/lib/types/game';
+import type { Club, LanguageCode, League, PlayoffFormat } from '@/lib/types/game';
+import { getCountryName } from '@/lib/utils/flags';
 
 export type ZoneTone = 'emerald' | 'sky' | 'amber' | 'violet' | 'red';
 
@@ -360,32 +361,50 @@ export function getZoneForRank(
   return spec.zones.find((z) => rank >= z.startRank && rank <= z.endRank);
 }
 
-export function describePlayoffFormat(format?: PlayoffFormat): string | null {
+export function describePlayoffFormat(
+  format?: PlayoffFormat,
+  language: LanguageCode = 'id'
+): string | null {
+  const isEn = language === 'en';
   switch (format) {
     case 'EFL_4':
-      return 'Playoff 4 Tim (Semifinal 2 Leg → Final Wembley)';
+      return isEn
+        ? '4-Team Playoff (2-Leg Semi-Finals → Wembley Final)'
+        : 'Playoff 4 Tim (Semifinal 2 Leg → Final Wembley)';
     case 'NL_6':
-      return 'Playoff 6 Tim (Eliminator → Semifinal → Final)';
+      return isEn
+        ? '6-Team Playoff (Eliminator → Semi-Final → Final)'
+        : 'Playoff 6 Tim (Eliminator → Semifinal → Final)';
     case 'SERIE_B_6':
-      return 'Playoff 6 Tim (Preliminary → Semifinal 2 Leg → Final 2 Leg)';
+      return isEn
+        ? '6-Team Playoff (Preliminary → 2-Leg Semi-Finals → 2-Leg Final)'
+        : 'Playoff 6 Tim (Preliminary → Semifinal 2 Leg → Final 2 Leg)';
     case 'SERIE_C_28':
-      return 'Playoff Nasional 28 Tim';
+      return isEn ? '28-Team National Playoff' : 'Playoff Nasional 28 Tim';
     case 'RELEGATION_2LEG':
-      return 'Playoff 2 Leg Kandang-Tandang';
+      return isEn ? '2-Leg Home & Away Playoff' : 'Playoff 2 Leg Kandang-Tandang';
     default:
       return null;
   }
 }
 
-export function getRegistrationRuleSummary(country: CountryConfig, leagueTier: number): {
+export function getRegistrationRuleSummary(
+  country: CountryConfig,
+  leagueTier: number,
+  language: LanguageCode = 'id'
+): {
   title: string;
   detail: string;
 } {
+  const isEn = language === 'en';
+  const countryLabel = getCountryName(country.fifaCode, language);
   if (country.registrationRule === 'HOMEGROWN_ENGLAND') {
     const minHg = country.minHomegrown ?? 8;
     return {
       title: `Min. ${minHg} Homegrown`,
-      detail: `Maks. 25 skuad senior • Min. ${minHg} pemain binaan lokal (${country.name})`,
+      detail: isEn
+        ? `Max 25 senior squad • Min. ${minHg} homegrown players (${countryLabel})`
+        : `Maks. 25 skuad senior • Min. ${minHg} pemain binaan lokal (${countryLabel})`,
     };
   }
   if (country.registrationRule === 'NON_EU_LIMIT') {
@@ -394,20 +413,26 @@ export function getRegistrationRuleSummary(country: CountryConfig, leagueTier: n
         ? country.foreignRulesTier1.maxRegistered
         : country.foreignRulesTier2.maxRegistered;
     return {
-      title: `Maks. ${limit} Non-EU`,
-      detail: `Pemain EU/EEA bebas kuota • Maks. ${limit} pemain Non-EU terdaftar`,
+      title: isEn ? `Max. ${limit} Non-EU` : `Maks. ${limit} Non-EU`,
+      detail: isEn
+        ? `EU/EEA players exempt • Max. ${limit} registered Non-EU players`
+        : `Pemain EU/EEA bebas kuota • Maks. ${limit} pemain Non-EU terdaftar`,
     };
   }
   if (country.registrationRule === 'OPEN_EUROPE') {
     return {
-      title: 'Terbuka (Eropa)',
-      detail: 'Tanpa batasan ketat pemain asing (mengikuti aturan registrasi liga Eropa)',
+      title: isEn ? 'Open (Europe)' : 'Terbuka (Eropa)',
+      detail: isEn
+        ? 'No strict foreign quota (follows European league registration rules)'
+        : 'Tanpa batasan ketat pemain asing (mengikuti aturan registrasi liga Eropa)',
     };
   }
   const f = leagueTier === 1 ? country.foreignRulesTier1 : country.foreignRulesTier2;
   return {
     title: `${f.maxRegistered} / ${f.maxMatchdaySquad} / ${f.maxOnPitch}`,
-    detail: `${f.maxRegistered} Daftar • ${f.maxMatchdaySquad} Matchday • ${f.maxOnPitch} Lapangan`,
+    detail: isEn
+      ? `${f.maxRegistered} Registered • ${f.maxMatchdaySquad} Matchday • ${f.maxOnPitch} On Pitch`
+      : `${f.maxRegistered} Daftar • ${f.maxMatchdaySquad} Matchday • ${f.maxOnPitch} Lapangan`,
   };
 }
 

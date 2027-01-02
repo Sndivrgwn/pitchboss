@@ -87,9 +87,11 @@ export default function HomePage() {
   if (baseDbError) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
-        <div className="max-w-md border border-red-300 bg-red-50 dark:bg-red-950/40 p-5 text-xs space-y-2">
-          <div className="font-bold text-red-700 dark:text-red-300">Gagal Memuat Database</div>
-          <p className="font-mono">{baseDbError}</p>
+        <div className="max-w-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 p-5 text-xs space-y-2">
+          <div className="font-bold text-red-700 dark:text-red-300">
+            {t.home.dbLoadErrorTitle}
+          </div>
+          <p className="font-mono text-[#0F172A] dark:text-zinc-200">{baseDbError}</p>
         </div>
       </div>
     );

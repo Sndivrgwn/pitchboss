@@ -15,8 +15,16 @@
   }
 
   body {
-    @apply bg-[#F7F7F5] text-zinc-950 dark:bg-[#0B0D10] dark:text-zinc-100 antialiased selection:bg-emerald-600 selection:text-white;
+    @apply bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0B0D10] dark:text-zinc-100 antialiased selection:bg-emerald-600 selection:text-white;
     font-feature-settings: "tnum" on, "lnum" on;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  [role="button"]:focus-visible {
+    @apply outline-none ring-2 ring-emerald-600 ring-offset-2 ring-offset-[#F8FAFC] dark:ring-emerald-500 dark:ring-offset-[#0B0D10];
   }
 }
 

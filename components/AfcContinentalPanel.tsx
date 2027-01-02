@@ -1,9 +1,15 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ClubBadge } from '@/components/ClubBadge';
 import { CompetitionLogo } from '@/components/CompetitionLogo';
 import { CountryFlag } from '@/components/CountryFlag';
+import {
+  KnockoutBracketView,
+  KnockoutTieCard,
+  type KnockoutTieData,
+} from '@/components/competitions/KnockoutTieCard';
 import {
   computeAfcCoefficientRankings,
   type CountryCoefficientRow,
@@ -14,16 +20,87 @@ import {
   type AfcMatch,
 } from '@/lib/competition/afcContinentalEngine';
 import { getCountryByLeagueId } from '@/lib/constants/countries';
-import { useShallow } from 'zustand/react/shallow';
+import { getT } from '@/lib/i18n/translations';
 import { useGameStore } from '@/lib/store/useGameStore';
+import type { Club } from '@/lib/types/game';
 import { formatMoney } from '@/lib/utils/currency';
+import { getCountryName } from '@/lib/utils/flags';
 
 interface AfcContinentalPanelProps {
   onInspectClub: (clubId: string) => void;
 }
 
+function groupAfcStageToTies(
+  stageMatches: AfcMatch[],
+  clubMap: Map<string, Club>,
+  userClubId: string | null
+): KnockoutTieData[] {
+  const isTwoLeg = stageMatches.some((m) => Boolean(m.tieId));
+  const ties: KnockoutTieData[] = [];
+
+  if (isTwoLeg) {
+    const tieIds = Array.from(new Set(stageMatches.map((m) => m.tieId!)));
+    for (const tieId of tieIds) {
+      const l1 = stageMatches.find((m) => m.tieId === tieId && m.leg === 1);
+      const l2 = stageMatches.find((m) => m.tieId === tieId && m.leg === 2);
+      if (!l1 || !l2) continue;
+      // Club A = Leg 2 home (higher seed), Club B = Leg 1 home (lower seed)
+      const clubA = clubMap.get(l2.homeClubId);
+      const clubB = clubMap.get(l1.homeClubId);
+      if (!clubA || !clubB) continue;
+
+      const leg1A = l1.played ? l1.awayGoals ?? 0 : undefined;
+      const leg1B = l1.played ? l1.homeGoals ?? 0 : undefined;
+      const leg2A = l2.played ? l2.homeGoals ?? 0 : undefined;
+      const leg2B = l2.played ? l2.awayGoals ?? 0 : undefined;
+
+      ties.push({
+        id: tieId,
+        clubA,
+        clubB,
+        isTwoLeg: true,
+        leg1A,
+        leg1B,
+        leg1Played: l1.played,
+        leg2A,
+        leg2B,
+        leg2Played: l2.played,
+        aggA: (leg1A ?? 0) + (leg2A ?? 0),
+        aggB: (leg1B ?? 0) + (leg2B ?? 0),
+        penA: l2.penalties?.home,
+        penB: l2.penalties?.away,
+        winnerId: l2.winnerId,
+        isUserTie: clubA.id === userClubId || clubB.id === userClubId,
+        showCountryFlags: true,
+      });
+    }
+  } else {
+    for (const m of stageMatches) {
+      const h = clubMap.get(m.homeClubId);
+      const a = clubMap.get(m.awayClubId);
+      if (!h || !a) continue;
+      ties.push({
+        id: m.id,
+        clubA: h,
+        clubB: a,
+        isTwoLeg: false,
+        leg1A: m.homeGoals,
+        leg1B: m.awayGoals,
+        leg1Played: m.played,
+        penA: m.penalties?.home,
+        penB: m.penalties?.away,
+        winnerId: m.winnerId,
+        isUserTie: h.id === userClubId || a.id === userClubId,
+        showCountryFlags: true,
+      });
+    }
+  }
+  return ties;
+}
+
 export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps) {
   const {
+    language,
     currency,
     userClubId,
     clubs,
@@ -32,6 +109,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
     afcCoefficients,
   } = useGameStore(
     useShallow((s) => ({
+      language: s.language,
       currency: s.currency,
       userClubId: s.userClubId,
       clubs: s.clubs,
@@ -40,6 +118,12 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
       afcCoefficients: s.afcCoefficients,
     }))
   );
+
+  const t = getT(language);
+  const comp = t.competitions;
+  const tr = t.transfers;
+  const locale = language === 'en' ? 'en-US' : 'id-ID';
+
   const clubMap = useMemo(() => new Map(clubs.map((c) => [c.id, c])), [clubs]);
   const userClub = clubs.find((c) => c.id === userClubId);
   const userCountryCode = userClub ? getCountryByLeagueId(userClub.leagueId).code : 'idn';
@@ -50,18 +134,20 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
   );
 
   const userTourn = useMemo(
-    () => afcTournaments.find((t) => t.groups.some((g) => g.clubIds.includes(userClubId ?? ''))),
+    () => afcTournaments.find((tourn) => tourn.groups.some((g) => g.clubIds.includes(userClubId ?? ''))),
     [afcTournaments, userClubId]
   );
 
   const [activeId, setActiveId] = useState<AfcCompetitionId>(userTourn?.id ?? 'ACLE');
-  const [tab, setTab] = useState<'groups' | 'knockout' | 'fixtures' | 'coefficients' | 'info'>('groups');
+  const [tab, setTab] = useState<'groups' | 'knockout' | 'fixtures' | 'coefficients' | 'info'>(
+    'groups'
+  );
   const [coeffRegionFilter, setCoeffRegionFilter] = useState<'ALL' | 'WEST' | 'EAST'>('ALL');
   const [coeffViewMode, setCoeffViewMode] = useState<'compact' | 'full8'>('compact');
   const [selectedTrigger, setSelectedTrigger] = useState<number>(3);
+  const [koDisplayMode, setKoDisplayMode] = useState<'bracket' | 'list'>('bracket');
 
-  const activeTournament =
-    afcTournaments.find((t) => t.id === activeId) ?? afcTournaments[0];
+  const activeTournament = afcTournaments.find((trItem) => trItem.id === activeId) ?? afcTournaments[0];
 
   if (!activeTournament) {
     const filteredHistory = afcChampionsHistory.filter((ch) => ch.competitionId === activeId);
@@ -74,19 +160,20 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
 
     return (
       <div className="space-y-4">
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-200">
-          <strong>Mode Ringkas AFC:</strong> Karena kamu sedang melatih di Eropa (UEFA), kompetisi AFC (ACLE / ACL2 / ACGL) tidak disimulasikan tiap pekan agar performa game tetap cepat. Juara AFC tiap musim tetap ditentukan otomatis di akhir musim.
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs text-amber-950 dark:text-amber-200">
+          <strong>{comp.afcCompactTitle}</strong> {comp.afcCompactDesc}
         </div>
 
-        <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-3 flex flex-wrap gap-1.5">
+        <div className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-3 flex flex-wrap gap-1.5">
           {(['ACLE', 'ACL2', 'ACGL'] as AfcCompetitionId[]).map((cid) => (
             <button
               key={cid}
+              type="button"
               onClick={() => setActiveId(cid)}
-              className={`px-3 py-1.5 text-xs font-bold border cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
                 activeId === cid
                   ? 'bg-sky-700 text-white border-sky-700'
-                  : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  : 'bg-white dark:bg-[#181C22] border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800'
               }`}
             >
               {cid === 'ACLE'
@@ -98,19 +185,19 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           ))}
         </div>
 
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-2.5">
+        <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-2.5">
           <div className="flex items-center justify-between">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-zinc-500">
-              Riwayat Juara — {activeTitle}
+            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-white">
+              {comp.infoChampionsHistory} — {activeTitle}
             </h3>
-            <span className="text-[10px] font-mono text-zinc-400">
-              {filteredHistory.length} Edisi
+            <span className="text-[11px] font-mono text-[#475569] dark:text-zinc-400">
+              {comp.uefaEditions.replace('{count}', String(filteredHistory.length))}
             </span>
           </div>
           {filteredHistory.length === 0 ? (
-            <p className="text-xs text-zinc-400">Belum ada riwayat juara tercatat.</p>
+            <p className="text-xs text-[#475569] dark:text-zinc-400">{comp.infoNoChampions}</p>
           ) : (
-            <div className="divide-y divide-zinc-100 dark:divide-zinc-800 text-xs">
+            <div className="divide-y divide-slate-100 dark:divide-zinc-800 text-xs">
               {filteredHistory.map((ch, idx) => {
                 const c = clubMap.get(ch.clubId);
                 const ct = c ? getCountryByLeagueId(c.leagueId) : null;
@@ -119,15 +206,17 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                     key={`${ch.season}-${ch.competitionId}-${idx}`}
                     onClick={() => c && onInspectClub(c.id)}
                     className={`py-2 flex items-center justify-between gap-2 px-1 ${
-                      c ? 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40' : ''
+                      c ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-800/40' : ''
                     }`}
                   >
-                    <span className="font-mono font-bold text-zinc-500">{ch.season}</span>
-                    <div className="flex items-center gap-2 font-bold">
+                    <span className="font-mono font-bold text-[#475569] dark:text-zinc-400">
+                      {ch.season}
+                    </span>
+                    <div className="flex items-center gap-2 font-bold text-[#0F172A] dark:text-white">
                       {c && <ClubBadge club={c} size="xs" />}
                       <span>{ch.clubName}</span>
                       {ct && (
-                        <span className="text-[10px] font-mono font-normal text-zinc-400">
+                        <span className="text-[10px] font-mono font-normal text-[#475569] dark:text-zinc-400">
                           {ct.fifaCode}
                         </span>
                       )}
@@ -139,23 +228,23 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           )}
         </section>
 
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider">
-              Peringkat Koefisien Asosiasi AFC
+        <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-[#0F172A] dark:text-white">
+              {comp.afcCoeffTitle}
             </h3>
-            <span className="text-[10px] font-mono text-zinc-500">
-              {coeffRankings.length} Asosiasi Anggota
+            <span className="text-[11px] font-mono text-[#475569] dark:text-zinc-400">
+              {coeffRankings.length} {language === 'en' ? 'Member Associations' : 'Asosiasi Anggota'}
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                <tr className="border-b border-[#E2E8F0] dark:border-zinc-800 text-[10px] font-mono uppercase text-[#475569] dark:text-zinc-400">
                   <th className="py-2 pl-3 pr-1 text-left w-8">#</th>
-                  <th className="py-2 px-1.5 text-left">Negara</th>
-                  <th className="py-2 px-1.5 text-left">Zona</th>
-                  <th className="py-2 px-1.5 text-right">Poin</th>
+                  <th className="py-2 px-1.5 text-left">{tr.nationLabel}</th>
+                  <th className="py-2 px-1.5 text-left">{tr.zoneLabel}</th>
+                  <th className="py-2 px-1.5 text-right">{comp.pts}</th>
                   <th className="py-2 px-1.5 text-right">ACLE</th>
                   <th className="py-2 px-1.5 text-right">ACL2</th>
                   <th className="py-2 pl-1.5 pr-3 text-right">ACGL</th>
@@ -165,28 +254,30 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                 {coeffRankings.slice(0, 24).map((r: CountryCoefficientRow) => (
                   <tr
                     key={r.countryCode}
-                    className="border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0"
+                    className="border-b border-slate-100 dark:border-zinc-800/70 last:border-b-0"
                   >
-                    <td className="py-2 pl-3 pr-1 font-mono text-zinc-500 tabular-nums">
+                    <td className="py-2 pl-3 pr-1 font-mono text-[#475569] dark:text-zinc-400 tabular-nums">
                       {r.overallRank}
                     </td>
                     <td className="py-2 px-1.5">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 text-[#0F172A] dark:text-zinc-100">
                         <CountryFlag code={r.fifaCode} size="xs" />
-                        <span>{r.countryName}</span>
+                        <span>{getCountryName(r.fifaCode, language)}</span>
                       </div>
                     </td>
-                    <td className="py-2 px-1.5 font-mono text-[10px] text-zinc-500">{r.region}</td>
-                    <td className="py-2 px-1.5 text-right font-mono font-bold tabular-nums">
+                    <td className="py-2 px-1.5 font-mono text-[10px] text-[#475569] dark:text-zinc-400">
+                      {r.region}
+                    </td>
+                    <td className="py-2 px-1.5 text-right font-mono font-bold tabular-nums text-[#0F172A] dark:text-white">
                       {r.weightedTotal.toFixed(2)}
                     </td>
-                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400 font-semibold">
                       {r.slots.acle}
                     </td>
-                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
+                    <td className="py-2 px-1.5 text-right font-mono tabular-nums text-sky-700 dark:text-sky-400 font-semibold">
                       {r.slots.acl2}
                     </td>
-                    <td className="py-2 pl-1.5 pr-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                    <td className="py-2 pl-1.5 pr-3 text-right font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
                       {r.slots.acgl}
                     </td>
                   </tr>
@@ -203,8 +294,12 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
     (m) => m.stage !== 'GROUP' && m.stage !== 'LEAGUE' && m.stage !== 'PLAYOFF'
   );
   const playoffMatches = activeTournament.matches.filter((m) => m.stage === 'PLAYOFF');
-  const champClub = activeTournament.championId ? clubMap.get(activeTournament.championId) : undefined;
-  const runnerClub = activeTournament.runnerUpId ? clubMap.get(activeTournament.runnerUpId) : undefined;
+  const champClub = activeTournament.championId
+    ? clubMap.get(activeTournament.championId)
+    : undefined;
+  const runnerClub = activeTournament.runnerUpId
+    ? clubMap.get(activeTournament.runnerUpId)
+    : undefined;
 
   const triggerOptions = Array.from(
     new Set(activeTournament.matches.map((m) => m.matchdayTrigger))
@@ -220,206 +315,38 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
 
   const isLeagueStage = activeTournament.id === 'ACLE';
 
-  const renderKnockoutStage = (
-    stage: 'FINAL' | 'SF' | 'QF' | 'R16',
-    stageMatches: AfcMatch[]
-  ) => {
-    const isTwoLeg = stageMatches.some((m) => m.tieId);
-    const stageTitle =
-      stage === 'FINAL'
-        ? activeTournament.id === 'ACLE'
-          ? 'Final ACLE (1 Leg • Arab Saudi)'
-          : `Final ${activeTournament.shortName} (1 Leg)`
-        : stage === 'SF'
-        ? activeTournament.id === 'ACLE'
-          ? 'Semifinal ACLE (1 Leg • Arab Saudi)'
-          : 'Semifinal Wilayah (2 Leg)'
-        : stage === 'QF'
-        ? activeTournament.id === 'ACLE'
-          ? 'Perempat Final ACLE (1 Leg • Arab Saudi • Lintas Wilayah)'
-          : 'Perempat Final Wilayah (2 Leg)'
-        : 'Babak 16 Besar (2 Leg • Per Wilayah)';
-
-    if (isTwoLeg) {
-      // Group Leg 1 + Leg 2 by tieId
-      const tieIds = Array.from(new Set(stageMatches.map((m) => m.tieId!)));
-      const leg1Md = stageMatches.find((m) => m.leg === 1)?.matchdayTrigger;
-      const leg2Md = stageMatches.find((m) => m.leg === 2)?.matchdayTrigger;
-
-      return (
-        <section
-          key={stage}
-          className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
-        >
-          <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
-            <span>{stageTitle}</span>
-            <span>
-              Leg 1: P{leg1Md} • Leg 2: P{leg2Md}
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
-            {tieIds.map((tieId) => {
-              const l1 = stageMatches.find((m) => m.tieId === tieId && m.leg === 1);
-              const l2 = stageMatches.find((m) => m.tieId === tieId && m.leg === 2);
-              if (!l1 || !l2) return null;
-              // Club A = Leg 2 home (higher seed), Club B = Leg 1 home (lower seed)
-              const clubA = clubMap.get(l2.homeClubId);
-              const clubB = clubMap.get(l1.homeClubId);
-              if (!clubA || !clubB) return null;
-              const ctA = getCountryByLeagueId(clubA.leagueId);
-              const ctB = getCountryByLeagueId(clubB.leagueId);
-              const aggA = (l1.played ? l1.awayGoals ?? 0 : 0) + (l2.played ? l2.homeGoals ?? 0 : 0);
-              const aggB = (l1.played ? l1.homeGoals ?? 0 : 0) + (l2.played ? l2.awayGoals ?? 0 : 0);
-              const winnerId = l2.winnerId;
-
-              return (
-                <div
-                  key={tieId}
-                  className="bg-white dark:bg-[#13161B] p-3 space-y-1.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      onClick={() => onInspectClub(clubA.id)}
-                      className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                        winnerId === clubA.id
-                          ? 'font-black text-emerald-700 dark:text-emerald-400'
-                          : ''
-                      }`}
-                    >
-                      <CountryFlag code={ctA.fifaCode} size="xs" />
-                      <ClubBadge club={clubA} size="xs" />
-                      <span className="truncate">{clubA.name}</span>
-                    </button>
-
-                    <div className="font-mono font-black px-2.5 py-1 bg-zinc-100 dark:bg-zinc-800 text-center shrink-0">
-                      {l1.played || l2.played ? (
-                        <span>
-                          {aggA} – {aggB}
-                          {l2.penalties
-                            ? ` (${l2.penalties.home}-${l2.penalties.away}p)`
-                            : ''}
-                        </span>
-                      ) : (
-                        <span className="text-zinc-400">VS</span>
-                      )}
-                    </div>
-
-                    <button
-                      onClick={() => onInspectClub(clubB.id)}
-                      className={`flex items-center justify-end gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                        winnerId === clubB.id
-                          ? 'font-black text-emerald-700 dark:text-emerald-400'
-                          : ''
-                      }`}
-                    >
-                      <span className="truncate text-right">{clubB.name}</span>
-                      <ClubBadge club={clubB} size="xs" />
-                      <CountryFlag code={ctB.fifaCode} size="xs" />
-                    </button>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-zinc-400">
-                    <span>
-                      Leg 1 ({clubB.shortCode}):{' '}
-                      {l1.played ? `${l1.homeGoals}-${l1.awayGoals}` : `Pekan ${l1.matchdayTrigger}`}
-                    </span>
-                    <span>
-                      Leg 2 ({clubA.shortCode}):{' '}
-                      {l2.played ? `${l2.homeGoals}-${l2.awayGoals}` : `Pekan ${l2.matchdayTrigger}`}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      );
-    }
-
-    return (
-      <section
-        key={stage}
-        className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
-      >
-        <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs font-mono font-bold uppercase text-zinc-500">
-          <span>{stageTitle}</span>
-          <span>Pekan {stageMatches[0].matchdayTrigger}</span>
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
-          {stageMatches.map((m) => {
-            const h = clubMap.get(m.homeClubId);
-            const a = clubMap.get(m.awayClubId);
-            if (!h || !a) return null;
-            const hCt = getCountryByLeagueId(h.leagueId);
-            const aCt = getCountryByLeagueId(a.leagueId);
-            return (
-              <div
-                key={m.id}
-                className="bg-white dark:bg-[#13161B] p-3 flex items-center justify-between gap-2 text-xs"
-              >
-                <button
-                  onClick={() => onInspectClub(h.id)}
-                  className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                    m.winnerId === h.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
-                  }`}
-                >
-                  <CountryFlag code={hCt.fifaCode} size="xs" />
-                  <ClubBadge club={h} size="xs" />
-                  <span className="truncate">{h.name}</span>
-                </button>
-
-                <div className="font-mono font-black px-2.5 py-1 bg-zinc-100 dark:bg-zinc-800 text-center shrink-0">
-                  {m.played ? (
-                    <span>
-                      {m.homeGoals} – {m.awayGoals}
-                      {m.penalties ? ` (${m.penalties.home}-${m.penalties.away}p)` : ''}
-                    </span>
-                  ) : (
-                    <span className="text-zinc-400">VS</span>
-                  )}
-                </div>
-
-                <button
-                  onClick={() => onInspectClub(a.id)}
-                  className={`flex items-center justify-end gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                    m.winnerId === a.id ? 'font-black text-emerald-700 dark:text-emerald-400' : ''
-                  }`}
-                >
-                  <span className="truncate text-right">{a.name}</span>
-                  <ClubBadge club={a} size="xs" />
-                  <CountryFlag code={aCt.fifaCode} size="xs" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    );
+  const getStageLabel = (stage: 'FINAL' | 'SF' | 'QF' | 'R16'): string => {
+    if (stage === 'FINAL') return comp.stageFinal;
+    if (stage === 'SF') return comp.stageSF;
+    if (stage === 'QF') return comp.stageQF;
+    return comp.stageR16;
   };
 
   return (
     <div className="space-y-4">
       {/* Tournament Selector & Sub-tabs */}
-      <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3">
+      <div className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
-            {afcTournaments.map((t) => {
-              const isUserIn = t.groups.some((g) => g.clubIds.includes(userClubId ?? ''));
-              const compLogo = t.logoUrl || `/logos/competitions/${t.id.toLowerCase()}.webp`;
+            {afcTournaments.map((tourn) => {
+              const isUserIn = tourn.groups.some((g) => g.clubIds.includes(userClubId ?? ''));
+              const compLogo = tourn.logoUrl || `/logos/competitions/${tourn.id.toLowerCase()}.webp`;
               return (
                 <button
-                  key={t.id}
-                  onClick={() => setActiveId(t.id)}
-                  className={`px-3.5 py-2 text-xs font-bold border inline-flex items-center gap-2 cursor-pointer ${
-                    activeTournament.id === t.id
+                  key={tourn.id}
+                  type="button"
+                  onClick={() => setActiveId(tourn.id)}
+                  className={`px-3.5 py-2 text-xs font-bold border inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                    activeTournament.id === tourn.id
                       ? 'bg-sky-700 text-white border-sky-700'
-                      : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700 hover:border-zinc-400'
+                      : 'bg-white dark:bg-[#181C22] border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800'
                   }`}
                 >
-                  <CompetitionLogo logoUrl={compLogo} name={t.name} size="xs" />
-                  <span>{t.shortName}</span>
+                  <CompetitionLogo logoUrl={compLogo} name={tourn.name} size="xs" />
+                  <span>{tourn.shortName}</span>
                   {isUserIn && (
-                    <span className="px-1 py-0.5 text-[9px] font-mono bg-emerald-500 text-white">
-                      KLUBMU
+                    <span className="px-1.5 py-0.5 text-[9px] font-mono bg-emerald-500 text-white font-bold uppercase">
+                      {comp.yourClubTag}
                     </span>
                   )}
                 </button>
@@ -430,20 +357,21 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           <div className="flex flex-wrap gap-1">
             {(
               [
-                ['groups', isLeagueStage ? 'League Stage' : 'Klasemen Grup'],
-                ['knockout', 'Fase Gugur'],
-                ['fixtures', 'Jadwal & Hasil'],
-                ['coefficients', 'Ranking Koefisien'],
-                ['info', 'Info & Juara'],
+                ['groups', isLeagueStage ? comp.afcLeagueStage : comp.afcGroupStandings],
+                ['knockout', comp.uefaKnockoutTab],
+                ['fixtures', comp.fixtures],
+                ['coefficients', comp.afcCoeffTab],
+                ['info', comp.afcInfoTab],
               ] as const
             ).map(([k, label]) => (
               <button
                 key={k}
+                type="button"
                 onClick={() => setTab(k)}
-                className={`px-3 py-1.5 text-xs font-semibold border cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
                   tab === k
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white dark:bg-[#181C22] border-zinc-200 dark:border-zinc-700'
+                    ? 'bg-[#059669] text-white border-[#059669]'
+                    : 'bg-white dark:bg-[#181C22] border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800'
                 }`}
               >
                 {label}
@@ -452,7 +380,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500 border-t border-zinc-100 dark:border-zinc-800 pt-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] dark:text-zinc-400 border-t border-slate-100 dark:border-zinc-800 pt-2.5">
           <div className="flex items-center gap-2.5">
             <CompetitionLogo
               logoUrl={
@@ -463,13 +391,13 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
               size="md"
             />
             <div>
-              <strong className="text-zinc-900 dark:text-zinc-100">{activeTournament.name}</strong>{' '}
-              • Musim {activeTournament.season} • {activeTournament.formatLabel}
+              <strong className="text-[#0F172A] dark:text-white">{activeTournament.name}</strong> •{' '}
+              {t.common.season} {activeTournament.season} • {activeTournament.formatLabel}
             </div>
           </div>
           <div className="font-mono">
-            Hadiah Juara:{' '}
-            <strong className="text-emerald-600">
+            {comp.afcChampion}:{' '}
+            <strong className="text-emerald-700 dark:text-emerald-400">
               {formatMoney(activeTournament.prizeChampionEur, currency)}
             </strong>
           </div>
@@ -477,10 +405,13 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
 
         {champClub && (
           <div className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-700 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
-              <span className="font-bold">Juara {activeTournament.shortName}:</span>
+            <div className="flex items-center gap-2 text-xs text-amber-950 dark:text-amber-200">
+              <span className="font-bold">
+                {comp.afcChampion} {activeTournament.shortName}:
+              </span>
               <ClubBadge club={champClub} size="xs" />
               <button
+                type="button"
                 onClick={() => onInspectClub(champClub.id)}
                 className="font-black hover:underline cursor-pointer"
               >
@@ -488,44 +419,51 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
               </button>
             </div>
             {runnerClub && (
-              <div className="text-[11px] text-zinc-500">
-                Runner-up: <strong>{runnerClub.name}</strong>
+              <div className="text-[11px] text-[#475569] dark:text-zinc-400">
+                {comp.afcRunnerUp}: <strong>{runnerClub.name}</strong>
               </div>
             )}
           </div>
         )}
       </div>
 
-      {/* TAB 1: LEAGUE STAGE (ACLE) / GROUP STANDINGS (ACL2 & ACGL) */}
+      {/* TAB 1: LEAGUE STAGE / GROUP STANDINGS */}
       {tab === 'groups' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {activeTournament.groups.map((grp) => {
             const rows = computeAfcGroupStandings(activeTournament, grp.id);
             const qualLabel = grp.bestRunnerUpEligible
-              ? 'JUARA GRUP (+1 RUNNER-UP TERBAIK)'
+              ? language === 'en'
+                ? 'GROUP WINNER (+1 BEST 2ND)'
+                : 'JUARA GRUP (+1 RUNNER-UP TERBAIK)'
+              : language === 'en'
+              ? `TOP ${grp.qualifyTop} ADVANCE`
               : `TOP ${grp.qualifyTop} LOLOS`;
+
             return (
               <section
                 key={grp.id}
-                className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800"
+                className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden"
               >
-                <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-mono font-bold uppercase">{grp.name}</h3>
-                  <span className="text-[10px] font-mono text-emerald-600 font-bold">
+                <div className="px-4 py-2.5 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+                    {grp.name}
+                  </h3>
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
                     {qualLabel}
                   </span>
                 </div>
                 <table className="w-full text-xs">
                   <thead>
-                    <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
-                      <th className="py-2 pl-3 pr-1 text-left w-7">#</th>
-                      <th className="py-2 px-1.5 text-left">Klub</th>
-                      <th className="py-2 px-1.5 text-right">M</th>
-                      <th className="py-2 px-1.5 text-right">W</th>
-                      <th className="py-2 px-1.5 text-right">D</th>
-                      <th className="py-2 px-1.5 text-right">L</th>
-                      <th className="py-2 px-1.5 text-right">SG</th>
-                      <th className="py-2 pl-1.5 pr-3 text-right">PTS</th>
+                    <tr className="border-b border-[#E2E8F0] dark:border-zinc-800 text-[10px] font-mono uppercase text-[#475569] dark:text-zinc-400">
+                      <th className="py-2 pl-3 pr-1 text-left w-7">{comp.pos}</th>
+                      <th className="py-2 px-1.5 text-left">{comp.club}</th>
+                      <th className="py-2 px-1.5 text-right">{comp.played}</th>
+                      <th className="py-2 px-1.5 text-right">{comp.won}</th>
+                      <th className="py-2 px-1.5 text-right">{comp.drawn}</th>
+                      <th className="py-2 px-1.5 text-right">{comp.lost}</th>
+                      <th className="py-2 px-1.5 text-right">{comp.gd}</th>
+                      <th className="py-2 pl-1.5 pr-3 text-right">{comp.pts}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -544,26 +482,36 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                         <tr
                           key={club.id}
                           onClick={() => onInspectClub(club.id)}
-                          className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40 ${barClass} ${
-                            isUser ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold' : ''
+                          className={`border-b border-slate-100 dark:border-zinc-800/70 last:border-b-0 cursor-pointer hover:bg-slate-50 dark:hover:bg-zinc-800/40 ${barClass} ${
+                            isUser ? 'bg-emerald-50/80 dark:bg-emerald-950/30 font-bold' : ''
                           }`}
                         >
-                          <td className="py-2 pl-2.5 pr-1 font-mono text-zinc-500">{idx + 1}</td>
+                          <td className="py-2 pl-2.5 pr-1 font-mono text-[#475569] dark:text-zinc-400">
+                            {idx + 1}
+                          </td>
                           <td className="py-2 px-1.5">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 text-[#0F172A] dark:text-zinc-100">
                               <CountryFlag code={ct.fifaCode} size="xs" />
                               <ClubBadge club={club} size="xs" />
                               <span className="truncate hover:underline">{club.name}</span>
                             </div>
                           </td>
-                          <td className="py-2 px-1.5 text-right font-mono">{row.played}</td>
-                          <td className="py-2 px-1.5 text-right font-mono">{row.won}</td>
-                          <td className="py-2 px-1.5 text-right font-mono">{row.drawn}</td>
-                          <td className="py-2 px-1.5 text-right font-mono">{row.lost}</td>
-                          <td className="py-2 px-1.5 text-right font-mono">
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {row.played}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {row.won}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {row.drawn}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
+                            {row.lost}
+                          </td>
+                          <td className="py-2 px-1.5 text-right font-mono tabular-nums">
                             {row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}
                           </td>
-                          <td className="py-2 pl-1.5 pr-3 text-right font-mono font-black">
+                          <td className="py-2 pl-1.5 pr-3 text-right font-mono font-black tabular-nums text-[#0F172A] dark:text-white">
                             {row.points}
                           </td>
                         </tr>
@@ -581,68 +529,143 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
       {tab === 'knockout' && (
         <div className="space-y-4">
           {knockoutMatches.length === 0 ? (
-            <div className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-8 text-center text-xs text-zinc-500">
-              Menunggu {isLeagueStage ? 'League Stage' : 'Fase Grup'} selesai.
+            <div className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-8 text-center text-xs text-[#475569] dark:text-zinc-400">
+              {comp.afcWaitingKo.replace(
+                '{stage}',
+                isLeagueStage ? comp.afcLeagueStage : comp.afcGroupStandings
+              )}
             </div>
           ) : (
-            (['FINAL', 'SF', 'QF', 'R16'] as const).map((stage) => {
-              const stageMatches = knockoutMatches.filter((m) => m.stage === stage);
-              if (stageMatches.length === 0) return null;
-              return renderKnockoutStage(stage, stageMatches);
-            })
+            (() => {
+              const stageList = (['FINAL', 'SF', 'QF', 'R16'] as const)
+                .map((stage) => {
+                  const stageMatches = knockoutMatches.filter((m) => m.stage === stage);
+                  return {
+                    stage,
+                    label: getStageLabel(stage),
+                    matches: stageMatches,
+                    ties: groupAfcStageToTies(stageMatches, clubMap, userClubId),
+                  };
+                })
+                .filter((s) => s.ties.length > 0);
+
+              const qfSec = stageList.find((s) => s.stage === 'QF');
+              const sfSec = stageList.find((s) => s.stage === 'SF');
+              const finalSec = stageList.find((s) => s.stage === 'FINAL');
+              const r16Sec = stageList.find((s) => s.stage === 'R16');
+              const hasBracket = Boolean(qfSec || sfSec || finalSec);
+
+              return (
+                <>
+                  {hasBracket && (
+                    <div className="flex justify-end">
+                      <div className="inline-flex border border-[#CBD5E1] dark:border-zinc-700 bg-white dark:bg-[#13161B]">
+                        <button
+                          type="button"
+                          onClick={() => setKoDisplayMode('bracket')}
+                          className={`px-3 py-1.5 text-xs font-mono font-bold cursor-pointer ${
+                            koDisplayMode === 'bracket'
+                              ? 'bg-[#0F172A] text-white dark:bg-emerald-600'
+                              : 'text-[#475569] dark:text-zinc-300'
+                          }`}
+                        >
+                          {comp.uefaBracketView}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setKoDisplayMode('list')}
+                          className={`px-3 py-1.5 text-xs font-mono font-bold border-l border-[#CBD5E1] dark:border-zinc-700 cursor-pointer ${
+                            koDisplayMode === 'list'
+                              ? 'bg-[#0F172A] text-white dark:bg-emerald-600'
+                              : 'text-[#475569] dark:text-zinc-300'
+                          }`}
+                        >
+                          {comp.uefaListView}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {hasBracket && koDisplayMode === 'bracket' ? (
+                    <>
+                      <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4">
+                        <KnockoutBracketView
+                          language={language}
+                          onInspectClub={onInspectClub}
+                          columns={[
+                            ...(qfSec ? [{ id: 'QF', title: comp.stageQF, ties: qfSec.ties }] : []),
+                            ...(sfSec ? [{ id: 'SF', title: comp.stageSF, ties: sfSec.ties }] : []),
+                            ...(finalSec
+                              ? [{ id: 'FINAL', title: comp.stageFinal, ties: finalSec.ties }]
+                              : []),
+                          ]}
+                        />
+                      </section>
+                      {r16Sec && (
+                        <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800">
+                          <div className="px-4 py-2.5 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex items-center justify-between text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+                            <span>{r16Sec.label}</span>
+                            <span className="text-[#475569] dark:text-zinc-400">
+                              {r16Sec.ties.length} {language === 'en' ? 'Ties' : 'Pertemuan'}
+                            </span>
+                          </div>
+                          <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {r16Sec.ties.map((tie) => (
+                              <KnockoutTieCard
+                                key={tie.id}
+                                tie={tie}
+                                language={language}
+                                onInspectClub={onInspectClub}
+                              />
+                            ))}
+                          </div>
+                        </section>
+                      )}
+                    </>
+                  ) : (
+                    stageList.map((sec) => (
+                      <section
+                        key={sec.stage}
+                        className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800"
+                      >
+                        <div className="px-4 py-2.5 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex items-center justify-between text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+                          <span>{sec.label}</span>
+                          <span className="text-[#475569] dark:text-zinc-400">
+                            {t.common.matchday} {sec.matches[0].matchdayTrigger}
+                          </span>
+                        </div>
+                        <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {sec.ties.map((tie) => (
+                            <KnockoutTieCard
+                              key={tie.id}
+                              tie={tie}
+                              language={language}
+                              onInspectClub={onInspectClub}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))
+                  )}
+                </>
+              );
+            })()
           )}
 
           {playoffMatches.length > 0 && (
-            <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-              <div className="px-4 py-2.5 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-bold uppercase text-zinc-500">
-                <span>Hasil Babak Play-off Kualifikasi {activeTournament.shortName}</span>
-                <span className="text-[10px] font-normal">
-                  {activeTournament.id === 'ACLE'
-                    ? 'Kalah otomatis turun ke Fase Grup ACL2'
-                    : activeTournament.id === 'ACL2'
-                    ? 'Kalah otomatis turun ke Fase Grup ACGL'
-                    : 'Pemenang masuk Fase Grup ACGL'}
-                </span>
+            <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800">
+              <div className="px-4 py-2.5 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex flex-wrap items-center justify-between gap-2 text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+                <span>{comp.afcPlayoffResults.replace('{comp}', activeTournament.shortName)}</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-zinc-100 dark:bg-zinc-800">
-                {playoffMatches.map((m) => {
-                  const h = clubMap.get(m.homeClubId);
-                  const a = clubMap.get(m.awayClubId);
-                  if (!h || !a) return null;
-                  const hCt = getCountryByLeagueId(h.leagueId);
-                  const aCt = getCountryByLeagueId(a.leagueId);
-                  return (
-                    <div
-                      key={m.id}
-                      className="bg-white dark:bg-[#13161B] p-3 flex items-center justify-between gap-2 text-xs"
-                    >
-                      <button
-                        onClick={() => onInspectClub(h.id)}
-                        className={`flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                          m.winnerId === h.id ? 'font-black text-emerald-700 dark:text-emerald-400' : 'text-zinc-500'
-                        }`}
-                      >
-                        <CountryFlag code={hCt.fifaCode} size="xs" />
-                        <ClubBadge club={h} size="xs" />
-                        <span className="truncate">{h.name}</span>
-                      </button>
-                      <div className="font-mono font-black px-2 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-center shrink-0">
-                        {m.homeGoals} – {m.awayGoals}
-                        {m.penalties ? ` (${m.penalties.home}-${m.penalties.away}p)` : ''}
-                      </div>
-                      <button
-                        onClick={() => onInspectClub(a.id)}
-                        className={`flex items-center justify-end gap-1.5 min-w-0 flex-1 cursor-pointer hover:underline ${
-                          m.winnerId === a.id ? 'font-black text-emerald-700 dark:text-emerald-400' : 'text-zinc-500'
-                        }`}
-                      >
-                        <span className="truncate text-right">{a.name}</span>
-                        <ClubBadge club={a} size="xs" />
-                        <CountryFlag code={aCt.fifaCode} size="xs" />
-                      </button>
-                    </div>
-                  );
-                })}
+              <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                {groupAfcStageToTies(playoffMatches, clubMap, userClubId).map((tie) => (
+                  <KnockoutTieCard
+                    key={tie.id}
+                    tie={tie}
+                    language={language}
+                    onInspectClub={onInspectClub}
+                  />
+                ))}
               </div>
             </section>
           )}
@@ -651,121 +674,114 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
 
       {/* TAB 3: FIXTURES & RESULTS */}
       {tab === 'fixtures' && (
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800">
-          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-mono font-bold uppercase">
-              Jadwal & Hasil • Pekan {currentTrigger}
+        <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800">
+          <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+              {comp.fixtures} • {t.common.matchday} {currentTrigger}
             </h3>
             <div className="flex flex-wrap gap-1">
-              {triggerOptions.map((tr) => (
+              {triggerOptions.map((md) => (
                 <button
-                  key={tr}
-                  onClick={() => setSelectedTrigger(tr)}
+                  key={md}
+                  type="button"
+                  onClick={() => setSelectedTrigger(md)}
                   className={`px-2 py-1 text-[10px] font-mono font-bold border cursor-pointer ${
-                    currentTrigger === tr
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
-                      : 'border-zinc-200 dark:border-zinc-700'
+                    currentTrigger === md
+                      ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A]'
+                      : 'border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200'
                   }`}
                 >
-                  P{tr}
+                  {t.nav.matchdayShortPrefix}
+                  {md}
                 </button>
               ))}
             </div>
           </div>
-          <div className="divide-y divide-zinc-100 dark:divide-zinc-800/70">
+          <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
             {triggerMatches.map((m) => {
               const h = clubMap.get(m.homeClubId);
               const a = clubMap.get(m.awayClubId);
               if (!h || !a) return null;
-              const hCt = getCountryByLeagueId(h.leagueId);
-              const aCt = getCountryByLeagueId(a.leagueId);
-              const isUserMatch = m.homeClubId === userClubId || m.awayClubId === userClubId;
+              const tie: KnockoutTieData = {
+                id: m.id,
+                clubA: h,
+                clubB: a,
+                isTwoLeg: false,
+                leg1A: m.homeGoals,
+                leg1B: m.awayGoals,
+                leg1Played: m.played,
+                winnerId: m.winnerId,
+                metaLabel: m.groupId ? m.groupId.split('-')[1] : m.roundName,
+                isUserTie: h.id === userClubId || a.id === userClubId,
+                showCountryFlags: true,
+              };
               return (
-                <div
+                <KnockoutTieCard
                   key={m.id}
-                  className={`px-4 py-2.5 flex items-center justify-between gap-2 text-xs ${
-                    isUserMatch ? 'bg-emerald-50/60 dark:bg-emerald-950/25' : ''
-                  }`}
-                >
-                  <div className="text-[10px] font-mono text-zinc-400 w-28 shrink-0 truncate">
-                    {m.groupId ? m.groupId.split('-')[1] : m.roundName}
-                  </div>
-                  <button
-                    onClick={() => onInspectClub(h.id)}
-                    className="flex items-center justify-end gap-1.5 flex-1 min-w-0 cursor-pointer hover:underline"
-                  >
-                    <span className="truncate font-semibold">{h.name}</span>
-                    <ClubBadge club={h} size="xs" />
-                    <CountryFlag code={hCt.fifaCode} size="xs" />
-                  </button>
-                  <div className="font-mono font-black w-20 text-center shrink-0">
-                    {m.played ? `${m.homeGoals} – ${m.awayGoals}` : 'vs'}
-                  </div>
-                  <button
-                    onClick={() => onInspectClub(a.id)}
-                    className="flex items-center gap-1.5 flex-1 min-w-0 cursor-pointer hover:underline"
-                  >
-                    <CountryFlag code={aCt.fifaCode} size="xs" />
-                    <ClubBadge club={a} size="xs" />
-                    <span className="truncate font-semibold">{a.name}</span>
-                  </button>
-                </div>
+                  tie={tie}
+                  language={language}
+                  onInspectClub={onInspectClub}
+                  compact
+                />
               );
             })}
           </div>
         </section>
       )}
 
-      {/* TAB 4: AFC MEMBER ASSOCIATION COEFFICIENT RANKING (THOUSAND-SCALE, ROLLING 8 YEARS) */}
+      {/* TAB 4: AFC COEFFICIENTS */}
       {tab === 'coefficients' && (
-        <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 space-y-3">
-          <div className="px-4 py-3 border-b border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-xs font-mono font-bold uppercase">
-              Ranking Koefisien Asosiasi AFC (8 Musim)
+        <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E2E8F0] dark:border-zinc-800 bg-[#F8FAFC] dark:bg-[#0F1319] flex flex-wrap items-center justify-between gap-3">
+            <h3 className="text-xs font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+              {comp.afcCoeffTitle}
             </h3>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex gap-1">
                 <button
+                  type="button"
                   onClick={() => setCoeffViewMode('compact')}
                   className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
                     coeffViewMode === 'compact'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'border-zinc-200 dark:border-zinc-700'
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200'
                   }`}
                 >
-                  Ringkas
+                  {comp.afcCompactBtn}
                 </button>
                 <button
+                  type="button"
                   onClick={() => setCoeffViewMode('full8')}
                   className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
                     coeffViewMode === 'full8'
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'border-zinc-200 dark:border-zinc-700'
+                      ? 'bg-[#059669] text-white border-[#059669]'
+                      : 'border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200'
                   }`}
                 >
-                  Lengkap (8 Musim)
+                  {comp.afcFull8Btn}
                 </button>
               </div>
               <div className="flex gap-1">
-              {(
-                [
-                  ['ALL', 'Semua (47)'],
-                  ['WEST', 'Barat (25)'],
-                  ['EAST', 'Timur (22)'],
-                ] as const
-              ).map(([rk, label]) => (
-                <button
-                  key={rk}
-                  onClick={() => setCoeffRegionFilter(rk)}
-                  className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
-                    coeffRegionFilter === rk
-                      ? 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950'
-                      : 'border-zinc-200 dark:border-zinc-700'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+                {(
+                  [
+                    ['ALL', comp.afcAllRegions],
+                    ['WEST', comp.afcWest],
+                    ['EAST', comp.afcEast],
+                  ] as const
+                ).map(([rk, label]) => (
+                  <button
+                    key={rk}
+                    type="button"
+                    onClick={() => setCoeffRegionFilter(rk)}
+                    className={`px-2.5 py-1 text-[11px] font-mono font-bold border cursor-pointer ${
+                      coeffRegionFilter === rk
+                        ? 'bg-[#0F172A] text-white border-[#0F172A] dark:bg-white dark:text-[#0F172A]'
+                        : 'border-[#CBD5E1] dark:border-zinc-700 text-[#0F172A] dark:text-zinc-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
@@ -773,22 +789,22 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[10px] font-mono uppercase text-zinc-500">
+                <tr className="border-b border-[#E2E8F0] dark:border-zinc-800 text-[10px] font-mono uppercase text-[#475569] dark:text-zinc-400">
                   <th className="py-2 pl-4 pr-1 text-left w-10">AFC</th>
-                  <th className="py-2 px-1.5 text-left w-12">Wil.</th>
-                  <th className="py-2 px-1.5 text-left">Negara / Zona</th>
-                  <th className="py-2 px-1.5 text-right">Wakil</th>
+                  <th className="py-2 px-1.5 text-left w-12">{tr.zoneLabel}</th>
+                  <th className="py-2 px-1.5 text-left">{tr.nationLabel}</th>
+                  <th className="py-2 px-1.5 text-right">{comp.clubsUnit}</th>
                   <th className="py-2 px-1.5 text-right">
-                    {coeffViewMode === 'full8' ? 'M-0 (100%)' : 'Musim Ini'}
+                    {coeffViewMode === 'full8' ? 'S-0 (100%)' : language === 'en' ? 'Live' : 'Kini'}
                   </th>
                   {coeffViewMode === 'full8' &&
                     [90, 80, 70, 60, 50, 40, 30].map((w, idx) => (
                       <th key={w} className="py-2 px-1.5 text-right whitespace-nowrap">
-                        M-{idx + 1} ({w}%)
+                        S-{idx + 1} ({w}%)
                       </th>
                     ))}
-                  <th className="py-2 px-1.5 text-right">Total 8 Musim</th>
-                  <th className="py-2 pl-1.5 pr-4 text-right">Slot Musim Depan</th>
+                  <th className="py-2 px-1.5 text-right">Total</th>
+                  <th className="py-2 pl-1.5 pr-4 text-right">Slots</th>
                 </tr>
               </thead>
               <tbody>
@@ -802,39 +818,41 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                     return (
                       <tr
                         key={r.countryCode}
-                        className={`border-b border-zinc-100 dark:border-zinc-800/70 last:border-b-0 ${
+                        className={`border-b border-slate-100 dark:border-zinc-800/70 last:border-b-0 ${
                           isUserCountry
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30 font-bold'
-                            : 'hover:bg-zinc-50 dark:hover:bg-zinc-800/30'
+                            ? 'bg-emerald-50/80 dark:bg-emerald-950/30 font-bold'
+                            : 'hover:bg-slate-50 dark:hover:bg-zinc-800/30'
                         }`}
                       >
-                        <td className="py-2 pl-4 pr-1 font-mono font-bold text-zinc-500">
+                        <td className="py-2 pl-4 pr-1 font-mono font-bold text-[#475569] dark:text-zinc-400">
                           #{r.overallRank}
                         </td>
                         <td className="py-2 px-1.5 font-mono text-[11px]">
                           <span
                             className={`px-1.5 py-0.5 font-bold ${
                               r.region === 'WEST'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                : 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300'
+                                ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300'
+                                : 'bg-sky-100 text-sky-900 dark:bg-sky-950/60 dark:text-sky-300'
                             }`}
                           >
-                            {r.region === 'WEST' ? 'B' : 'T'}#{r.regionRank}
+                            {r.region === 'WEST' ? 'W' : 'E'}#{r.regionRank}
                           </span>
                         </td>
                         <td className="py-2 px-1.5 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 text-[#0F172A] dark:text-zinc-100">
                             <CountryFlag code={r.fifaCode} size="xs" />
-                            <span>{r.countryName}</span>
-                            <span className="text-[10px] font-mono text-zinc-400">{r.zone}</span>
+                            <span>{getCountryName(r.fifaCode, language)}</span>
+                            <span className="text-[10px] font-mono text-[#475569] dark:text-zinc-400">
+                              {r.zone}
+                            </span>
                           </div>
                         </td>
-                        <td className="py-2 px-1.5 text-right font-mono text-zinc-500">
+                        <td className="py-2 px-1.5 text-right font-mono text-[#475569] dark:text-zinc-400">
                           {r.activeClubsCount > 0 ? r.activeClubsCount : '–'}
                         </td>
-                        <td className="py-2 px-1.5 text-right font-mono text-emerald-600 font-semibold">
+                        <td className="py-2 px-1.5 text-right font-mono text-emerald-700 dark:text-emerald-400 font-semibold tabular-nums">
                           {r.currentSeasonPoints > 0
-                            ? `+${r.currentSeasonPoints.toLocaleString('id-ID')}`
+                            ? `+${r.currentSeasonPoints.toLocaleString(locale)}`
                             : '0'}
                         </td>
                         {coeffViewMode === 'full8' &&
@@ -843,22 +861,22 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                             return (
                               <td
                                 key={`past-${idx}`}
-                                className="py-2 px-1.5 text-right font-mono text-zinc-500"
+                                className="py-2 px-1.5 text-right font-mono text-[#475569] dark:text-zinc-400 tabular-nums"
                               >
-                                {val > 0 ? val.toLocaleString('id-ID') : '–'}
+                                {val > 0 ? val.toLocaleString(locale) : '–'}
                               </td>
                             );
                           })}
-                        <td className="py-2 px-1.5 text-right font-mono font-black">
-                          {r.weightedTotal.toLocaleString('id-ID')}
+                        <td className="py-2 px-1.5 text-right font-mono font-black tabular-nums text-[#0F172A] dark:text-white">
+                          {r.weightedTotal.toLocaleString(locale)}
                         </td>
                         <td className="py-2 pl-1.5 pr-4 text-right font-mono text-[10px]">
                           {r.slots.acle + r.slots.acl2 + r.slots.acgl === 0 ? (
-                            <span className="text-zinc-400">–</span>
+                            <span className="text-[#64748B]">–</span>
                           ) : (
                             <span className="inline-flex gap-1">
                               {r.slots.acle > 0 && (
-                                <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-bold">
+                                <span className="px-1.5 py-0.5 bg-[#059669] text-white font-bold">
                                   E:{r.slots.acleDirect ?? r.slots.acle}+{r.slots.aclePlayoff ?? 0}
                                 </span>
                               )}
@@ -868,7 +886,7 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                                 </span>
                               )}
                               {r.slots.acgl > 0 && (
-                                <span className="px-1.5 py-0.5 bg-amber-500 text-zinc-950 font-bold">
+                                <span className="px-1.5 py-0.5 bg-amber-500 text-[#0F172A] font-bold">
                                   G:{r.slots.acglDirect ?? r.slots.acgl}+{r.slots.acglPlayoff ?? 0}
                                 </span>
                               )}
@@ -887,41 +905,49 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
       {/* TAB 5: INFO & HALL OF FAME */}
       {tab === 'info' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 text-xs">
-            <h3 className="font-mono font-bold uppercase text-zinc-500">
-              Hadiah & Format Resmi {activeTournament.shortName}
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3 text-xs">
+            <h3 className="font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+              {activeTournament.shortName} — {comp.tabInfo}
             </h3>
-            <p className="text-zinc-600 dark:text-zinc-400">{activeTournament.formatLabel}</p>
+            <p className="text-[#475569] dark:text-zinc-400">{activeTournament.formatLabel}</p>
             <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800">
-                <div className="text-[10px] text-zinc-500 uppercase font-mono">Juara</div>
-                <div className="font-mono font-black text-emerald-600 mt-0.5">
+              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] text-[#475569] dark:text-zinc-400 uppercase font-mono">
+                  {comp.afcChampion}
+                </div>
+                <div className="font-mono font-black text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
                   {formatMoney(activeTournament.prizeChampionEur, currency)}
                 </div>
               </div>
-              <div className="p-2.5 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800">
-                <div className="text-[10px] text-zinc-500 uppercase font-mono">Runner-Up</div>
-                <div className="font-mono font-black mt-0.5">
+              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] text-[#475569] dark:text-zinc-400 uppercase font-mono">
+                  {comp.afcRunnerUp}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
                   {formatMoney(activeTournament.prizeRunnerUpEur, currency)}
                 </div>
               </div>
-              <div className="p-2.5 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800">
-                <div className="text-[10px] text-zinc-500 uppercase font-mono">Lolos Knockout</div>
-                <div className="font-mono font-black mt-0.5">
+              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] text-[#475569] dark:text-zinc-400 uppercase font-mono">
+                  {comp.afcKnockoutPrize}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
                   {formatMoney(activeTournament.prizeKnockoutEur, currency)}
                 </div>
               </div>
-              <div className="p-2.5 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800">
-                <div className="text-[10px] text-zinc-500 uppercase font-mono">Menang Laga</div>
-                <div className="font-mono font-black mt-0.5">
+              <div className="p-2.5 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800">
+                <div className="text-[10px] text-[#475569] dark:text-zinc-400 uppercase font-mono">
+                  {comp.afcWinPrize}
+                </div>
+                <div className="font-mono font-black text-[#0F172A] dark:text-white mt-0.5 tabular-nums">
                   {formatMoney(activeTournament.prizeGroupWinEur, currency)}
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-zinc-100 dark:border-zinc-800">
-              <div className="font-mono font-bold uppercase text-[10px] text-zinc-500 mb-2">
-                Alokasi Slot Dinamis (Berdasarkan Ranking Koefisien AFC)
+            <div className="pt-2 border-t border-slate-100 dark:border-zinc-800">
+              <div className="font-mono font-bold uppercase text-[10px] text-[#475569] dark:text-zinc-400 mb-2">
+                {comp.afcDynamicSlots}
               </div>
               <div className="grid grid-cols-2 gap-1.5 text-[11px]">
                 {coeffRankings
@@ -930,13 +956,13 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
                   .map((r) => (
                     <div
                       key={r.countryCode}
-                      className="flex items-center justify-between px-2 py-1 bg-zinc-50 dark:bg-[#0F1216] border border-zinc-200 dark:border-zinc-800"
+                      className="flex items-center justify-between px-2 py-1 bg-[#F8FAFC] dark:bg-[#0F1319] border border-[#E2E8F0] dark:border-zinc-800"
                     >
-                      <span className="inline-flex items-center gap-1.5 truncate">
+                      <span className="inline-flex items-center gap-1.5 truncate text-[#0F172A] dark:text-zinc-100">
                         <CountryFlag code={r.fifaCode} size="xs" />
-                        <span className="truncate">{r.countryName}</span>
+                        <span className="truncate">{getCountryName(r.fifaCode, language)}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+                      <span className="font-mono text-[10px] text-[#475569] dark:text-zinc-400 shrink-0">
                         {r.slots.acle > 0 ? `E:${r.slots.acle} ` : ''}
                         {r.slots.acl2 > 0 ? `2:${r.slots.acl2} ` : ''}
                         {r.slots.acgl > 0 ? `G:${r.slots.acgl}` : ''}
@@ -947,23 +973,23 @@ export function AfcContinentalPanel({ onInspectClub }: AfcContinentalPanelProps)
             </div>
           </section>
 
-          <section className="bg-white dark:bg-[#13161B] border border-zinc-200 dark:border-zinc-800 p-4 space-y-3 text-xs">
-            <h3 className="font-mono font-bold uppercase text-zinc-500">
-              Riwayat Juara {activeTournament.shortName}
+          <section className="bg-white dark:bg-[#13161B] border border-[#E2E8F0] dark:border-zinc-800 p-4 space-y-3 text-xs">
+            <h3 className="font-mono font-bold uppercase text-[#0F172A] dark:text-white">
+              {comp.infoChampionsHistory} — {activeTournament.shortName}
             </h3>
             {afcChampionsHistory.filter((h) => h.competitionId === activeTournament.id).length ===
             0 ? (
-              <p className="text-zinc-500 py-4">Belum ada riwayat juara.</p>
+              <p className="text-[#475569] dark:text-zinc-400 py-4">{comp.infoNoChampions}</p>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+              <div className="divide-y divide-slate-100 dark:divide-zinc-800">
                 {afcChampionsHistory
                   .filter((h) => h.competitionId === activeTournament.id)
                   .map((h, i) => (
                     <div key={`${h.season}-${i}`} className="py-2 flex items-center justify-between">
-                      <span className="font-mono font-bold text-zinc-500">{h.season}</span>
-                      <span className="font-bold">
-                        {h.clubName}
+                      <span className="font-mono font-bold text-[#475569] dark:text-zinc-400">
+                        {h.season}
                       </span>
+                      <span className="font-bold text-[#0F172A] dark:text-white">{h.clubName}</span>
                     </div>
                   ))}
               </div>

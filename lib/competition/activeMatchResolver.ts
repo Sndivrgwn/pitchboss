@@ -125,7 +125,9 @@ export function resolveActiveUserMatch(
   if (currentMatchday === 1) {
     const fm = friendlyMatches.find((m) => !m.played);
     if (fm) {
-      const label = `${t.matchday.friendlyPrefix} • ${fm.roundName}`;
+      const matchNum = (fm.matchIndex ?? 0) + 1;
+      const friendlyRoundLabel = isEn ? `Pre-Season #${matchNum}` : `Pra-Musim #${matchNum}`;
+      const label = `${t.matchday.friendlyPrefix} • ${friendlyRoundLabel}`;
       return {
         kind: 'FRIENDLY',
         id: fm.id,
@@ -133,7 +135,7 @@ export function resolveActiveUserMatch(
         awayClubId: fm.awayClubId,
         stageLabel: label,
         badge: label,
-        buttonLabel: isEn ? `Play ${fm.roundName}` : `Mainkan ${fm.roundName}`,
+        buttonLabel: isEn ? `Play ${friendlyRoundLabel}` : `Mainkan ${friendlyRoundLabel}`,
         matchDate: getFriendlyMatchDate(season, fm.matchIndex),
         neutralVenue: false,
         allowPenalties: false,
